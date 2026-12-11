@@ -1,1 +1,8 @@
-/* Editing a text box. */
+/* Editing a text box. The editor looks like the note it edits: same fonts, sizes and places. */
+
+.box-text.editing > .box-body { padding: 0; }
+.box .cm-editor { outline: none; cursor: text; }
+.box .cm-editor .cm-scroller { font: inherit; line-height: inherit; overflow: visible; }
+.box .cm-editor .cm-content { padding: 6px 12px; font: inherit; caret-color: var(--text); }
+.box .cm-editor .cm-line { padding: 0; }
+.box .cm-editor .cm-placeholder { color: var(--muted); }
