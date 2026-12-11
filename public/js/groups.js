@@ -670,5 +670,6 @@ function ungroup(box) {
   for (const r of inside) setHome(r, null);
   removeBox(box.id);
   changed('Ungroup');
-  announce(inside.length ? `Ungrouped. ${notes(inside.length)} stay on the page.` : 'Group removed.');
+  const n = inside.length;
+  announce(n ? `Ungrouped. ${notes(n)} ${n === 1 ? 'stays' : 'stay'} on the page.` : 'Group removed.');
 }

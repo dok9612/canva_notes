@@ -70,19 +70,16 @@
 .group-bar > .icon-btn > svg { width: 62%; height: 62%; }
 .group-fold > svg { transition: rotate .15s; }
 .group-fold[aria-expanded="false"] > svg { rotate: -90deg; }
-.group-bar > .box-handle { flex: 1 0 0; min-width: 0; height: 100%; }
+.group-bar > .box-handle { flex: 1 0 var(--grip); min-width: 0; height: 100%; }
 .group-bar > .box-handle > svg { width: calc(20px * var(--far)); height: calc(10px * var(--far)); }
 .group-bar > .group-add { margin-inline-start: auto; } /* at the far end, also when the grip does not fill the room */
 
 /* What you do with a group shows while the pointer is in it, or the keyboard. Until then the
    title has the room of the buttons. (They are narrow, not gone: Tab still finds them.) */
-.group-bar > :is(.group-add, .menu-trigger, .box-handle) > svg, .box-group > .box-resize { opacity: 0; transition: opacity .12s; }
-.group-bar > :is(.group-add, .menu-trigger) { width: 0; }
-.box-group:is(.pointed, :hover, :focus-within, :has(:popover-open), :has(.dragging)) {
-  .group-bar > :is(.group-add, .menu-trigger) { width: var(--icon); }
-  .group-bar > .box-handle { flex-basis: 28px; }
-  .group-bar > :is(.group-add, .menu-trigger, .box-handle) > svg, & > .box-resize { opacity: 1; }
-}
+.box-group { --tools: 0px; --grip: 0px; --ink: 0; }
+.box-group:is(.pointed, :hover, :focus-within, :has(:popover-open), :has(.dragging)) { --tools: var(--icon); --grip: 28px; --ink: 1; }
+.group-bar > :is(.group-add, .menu-trigger) { width: var(--tools); }
+.group-bar > :is(.group-add, .menu-trigger, .box-handle) > svg, .box-group > .box-resize { opacity: var(--ink); transition: opacity .12s; }
 
 .box-group > .box-resize {
   --size: calc(16px * var(--far));
@@ -116,8 +113,7 @@
 
 /* ---------- fingers ---------- */
 @media (hover: none) {
-  .group-bar > :is(.group-add, .menu-trigger) { width: var(--icon); }
-  .group-bar > :is(.group-add, .menu-trigger, .box-handle) > svg { opacity: 1; }
+  .box-group { --tools: var(--icon); --ink: 1; }
   .group-bar > .icon-btn:hover:not(:active, .menu-trigger) { background: none; } /* it stays "hovered" after a tap */
 }
 @media (pointer: coarse) {
