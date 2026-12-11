@@ -1,1 +1,54 @@
-/* A box's edge: its line and its colour. */
+/* ---------- a box's edge ----------
+   data-edge is the line a box shows (js/box-style.js), --tint its colour if it has one.
+   The line is drawn over the box and takes no room in it, so the text stays where it is
+   whatever the edge looks like. */
+.box {
+  --edge-color: var(--tint, color-mix(in srgb, var(--muted) 75%, var(--bg)));
+  /* It grows with the canvas, but is never a hairline when zoomed out. */
+  --edge-width: max(1.5px, 1px / var(--zoom, 1));
+  --edge-radius: 10px; /* as round as a code block */
+}
+.surface .box[data-edge] { border-color: transparent; border-radius: var(--edge-radius); }
+.box[data-edge]::before {
+  content: ""; position: absolute; inset: -1px; pointer-events: none;
+  border: var(--edge-width) solid var(--edge-color); border-radius: inherit;
+}
+.box[data-edge="dashed"]::before { border-style: dashed; }
+.box[data-edge="dotted"]::before { border-style: dotted; border-width: max(2px, 1.5px / var(--zoom, 1)); }
+.box-html[data-edge] > .box-body { border-radius: calc(var(--edge-radius) - 1px); }
+
+/* An embedded file has a faint line of its own, unless its edge is turned off. */
+.box-html[data-border="none"]:not(:hover, :focus-within, :has(:popover-open)) { border-color: transparent; }
+
+/* With an edge around it the space under a last code block or table shows. */
+.md > :is(.codeblock, .table-wrap, .math-block):last-child { margin-bottom: 0; }
+
+/* The bar above the box is part of it: same line, same colour, and no round corners
+   between the two. */
+.box[data-edge] > .box-bar {
+  border-color: var(--edge-color); border-width: var(--edge-width) var(--edge-width) 0;
+  border-radius: var(--edge-radius) var(--edge-radius) 0 0;
+}
+.box[data-edge][data-color] > .box-bar { background: color-mix(in srgb, var(--tint) 14%, var(--panel)); }
+@media (hover: hover) {
+  .surface .box[data-edge]:is(:hover, :focus-within) { border-start-start-radius: 0; border-start-end-radius: 0; }
+}
+.surface .box[data-edge]:is(.editing, .touch-active, :has(:popover-open)) { border-start-start-radius: 0; border-start-end-radius: 0; }
+
+/* Being edited: the edge keeps its colour and the box gets a glow around it. */
+.box[data-edge]:is(.editing, .touch-active) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+
+/* ---------- rows of choices in a menu (js/menu.js) ---------- */
+.menu-pop hr { margin: 4px 8px; border: 0; border-top: 1px solid var(--line); }
+.menu-heading { padding: 4px 10px 2px; font-size: 12px; color: var(--muted); }
+.menu-row { display: flex; padding-inline: 4px; }
+.menu-pop .menu-row button { flex: 1; min-width: 24px; height: 28px; display: grid; place-items: center; padding: 0; }
+.menu-swatch { width: 14px; height: 14px; border-radius: 50%; background: var(--tint); forced-color-adjust: none; }
+.menu-swatch:not([data-color]) {
+  border: 1.5px solid var(--muted);
+  background: linear-gradient(to top right, transparent calc(50% - .75px), var(--muted) 0 calc(50% + .75px), transparent 0);
+}
+.menu-line { width: 26px; border-top: 2px solid var(--tint, currentColor); }
+.menu-line[data-line="dashed"] { border-top-style: dashed; }
+.menu-line[data-line="dotted"] { border-top-style: dotted; }
+.menu-row [aria-checked="true"] > span { outline: 1.5px solid var(--text); outline-offset: 2px; }
