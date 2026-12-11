@@ -11,6 +11,7 @@ const PAGE = [
   '<!-- box id=own x=60 y=360 w=300 color=red border=dashed -->\nHas an edge of its own.\n',
   '<!-- box id=off x=420 y=360 w=300 border=none -->\nNever shows an edge.\n',
 ].join('\n');
+const FRAMES = '<!-- box id=g x=60 y=60 w=420 h=260 type=group title="Ideas" -->\n\n<!-- box id=in x=90 y=130 w=300 group=g -->\nA note in a group.\n';
 
 // A browser that lacks the newest APIs (the same ones as in e2e.js).
 function makeOld() {
@@ -72,7 +73,7 @@ function tools(h) {
 const near = (a, b, by) => Math.abs(a - b) <= by;
 
 run('style', {
-  pages: { Styles: PAGE },
+  pages: { Styles: PAGE, Frames: FRAMES },
   files: { 'assets/demo.html': '<!doctype html><title>demo</title><p>An embedded page</p>' },
 }, async (t) => {
   const { page, check, until, read, boxSel } = t;
@@ -296,6 +297,33 @@ run('style', {
   check('the ring around focused text does not move it', await page.evaluate(() => document.activeElement.matches('.md:focus-visible')) && await content('a') === still);
   await setStyle(['a'], { color: null });
   check('the page file is as it was at the start', await untouched(), read('Styles'));
+
+  // ---- a group (js/groups.js): its panel has a thin line, which a chosen one replaces ----
+  if (await page.evaluate(() => import('/js/boxes.js').then(({ kinds }) => Boolean(kinds.group)))) {
+    await t.open('Frames');
+    const panel = () => page.locator(`${boxSel('g')} > .box-body`).evaluate((el) => {
+      const { borderTopStyle, borderTopColor } = getComputedStyle(el);
+      return `${borderTopStyle} ${borderTopColor}`;
+    });
+    const inTheEnd = (look) => until(async () => await panel() === look); // groups.css fades colours
+    const thin = await panel();
+    const note = await content('in');
+    await page.locator(`${boxSel('g')} .menu-trigger`).focus();
+    await page.keyboard.press('Enter');
+    await choice('Blue').click();
+    check('a colour tints the line of a group', await until(async () => /^solid /.test(await panel()) && await panel() !== thin) && await edge('g') === 'none', await panel());
+    await choice('Dashed').click();
+    check('…a line of its own has the full colour', await inTheEnd(`dashed ${await tint('blue')}`), await panel());
+    await choice('No edge').click();
+    check('…and "No edge" takes it away', await inTheEnd('solid rgba(0, 0, 0, 0)'), await panel());
+    check('…all of it in the page file', await until(() => / color=blue border=none -->/.test(read('Frames'))), read('Frames'));
+    check('…and without moving the note inside', await content('in') === note);
+    await choice('Automatic').click();
+    await choice('No colour').click();
+    check('…until both are gone again', await inTheEnd(thin) && await until(() => read('Frames') === FRAMES), `${await panel()} ${read('Frames')}`);
+    await page.keyboard.press('Escape');
+    await t.open('Styles');
+  }
 
   // ---- the colours can be told from the canvas, in both themes ----
   for (const theme of ['light', 'dark']) {
