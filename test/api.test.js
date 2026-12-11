@@ -1006,15 +1006,47 @@ describe('when things go wrong', () => {
     }
     class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
     const disk = { full: false };
+    let changes = 0;
     const store = require('../lib/store')({
+      onChange: () => { changes += 1; },
       VAULT, META_DIR: path.join(VAULT, '.canvas-notes'), HttpError, cleanPageName: (name) => name.trim(), clip: (name) => name,
       writeAtomic: async (file, data) => {
         if (disk.full) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
         await fs.promises.writeFile(file, data);
       },
     });
-    return { store, disk, VAULT, read: (...rel) => fs.readFileSync(path.join(VAULT, ...rel), 'utf8') };
+    return { store, disk, VAULT, told: () => changes, read: (...rel) => fs.readFileSync(path.join(VAULT, ...rel), 'utf8') };
   }
+
+  test('a change made of several steps has its turn to itself, and can use the store', async () => {
+    const { store, read, told } = failingStore({ 'A.md': 'a', 'DSA/B.md': 'b' });
+    let inside = false;
+    const work = store.exclusive(async () => {
+      inside = true;
+      const { name } = await store.createPage({ name: 'Made inside', folder: 'DSA' });
+      await store.renamePage(name, 'DSA/Made');
+      await sleep(50);
+      const { pages } = await store.listing();
+      inside = false;
+      return pages;
+    });
+    // Asked for a moment later, from outside: these wait until it is done.
+    const others = [store.savePage('A', 'later'), store.listing(), store.createPage({ name: 'Last' })].map((p) => p.then(() => inside));
+    assert.deepEqual(await work, ['A', 'DSA/B', 'DSA/Made']);
+    assert.deepEqual(await Promise.all(others), [false, false, false]);
+    assert.equal(read('A.md'), 'later');
+    assert.ok(told() > 0 && !store.busy());
+
+    // One that fails does not hold up the next, and what it started late has to queue.
+    let late;
+    await assert.rejects(store.exclusive(async () => {
+      late = sleep(60).then(() => store.createPage({ name: 'Late' }));
+      throw new Error('half way');
+    }), /half way/);
+    const long = store.exclusive(() => sleep(120).then(() => read('A.md')));
+    assert.equal((await late).name, 'Late');
+    assert.equal(await Promise.race([long, sleep(0).then(() => 'still waiting')]), 'later', 'the late one waited for the long one');
+  });
 
   test('a full disk loses nothing: what is done is done, and the rest is left as it was', async (t) => {
     const log = t.mock.method(console, 'error', () => {});

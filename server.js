@@ -78,10 +78,6 @@ const DISK_ERRORS = {
   ENAMETOOLONG: [400, 'That name is too long.'],
   ENOENT: [404, 'That is not there any more.'],
 };
-function explain(err) {
-  if (err instanceof HttpError) return [err.status, err.message];
-  return DISK_ERRORS[err.code] || [500, 'Something went wrong on the server.'];
-}
 
 // Cut a name to so many bytes and characters, never through the middle of a character.
 function clip(name, bytes, chars = Infinity) {
@@ -183,6 +179,14 @@ async function writeSettings(patch) {
   await store.makeDir(META_DIR);
   await writeAtomic(SETTINGS_FILE, JSON.stringify(next, null, 2));
   return next;
+}
+
+// One change at a time, or two made together would undo each other.
+let lastChange = Promise.resolve();
+function changeSettings(patch) {
+  const run = lastChange.then(() => writeSettings(patch));
+  lastChange = run.catch(() => {});
+  return run;
 }
 
 // ---------- embedded HTML files ----------
@@ -468,9 +472,7 @@ async function api(req, res, url) {
   }
   if (route === 'GET /api/settings') return sendJson(res, 200, await readSettings());
   if (route === 'PUT /api/settings') {
-    const body = await readJson(req);
-    // One change at a time, or two made together would undo each other.
-    return sendJson(res, 200, await store.exclusive(() => writeSettings(body)));
+    return sendJson(res, 200, await changeSettings(await readJson(req)));
   }
   if (route === 'POST /api/asset') {
     const raw = path.basename(String(q.get('name') || 'file').replace(/\\/g, '/')).normalize('NFC');
@@ -498,6 +500,15 @@ async function api(req, res, url) {
 }
 
 async function handle(req, res) {
+  try { await answer(req, res); } catch (err) {
+    if (!DISK_ERRORS[err.code]) throw err;
+    const [status, message] = DISK_ERRORS[err.code];
+    if (status >= 500) console.error(err.message);
+    throw new HttpError(status, message);
+  }
+}
+
+async function answer(req, res) {
   guardHost(req);
   let url;
   try { url = new URL(req.url, `http://${req.headers.host}`); } catch { throw new HttpError(400, 'Bad path'); }
@@ -577,16 +588,16 @@ async function ensureVault() {
 // ---------- start ----------
 const server = http.createServer((req, res) => {
   handle(req, res).catch((err) => {
-    const [status, message] = explain(err);
-    if (status >= 500 && !(err instanceof HttpError)) console.error(err);
+    const status = err instanceof HttpError ? err.status : 500;
+    if (status === 500) console.error(err);
     if (res.headersSent) return res.destroy();
-    sendJson(res, status, { error: message });
+    sendJson(res, status, { error: err instanceof HttpError ? err.message : 'Something went wrong on the server.' });
   });
 });
-// A long video over a slow connection takes a while: allow an hour, not Node's five minutes.
-server.requestTimeout = 60 * 60 * 1000;
 
 access.stopGracefully(server);
+// A long video over a slow connection takes a while: allow an hour, not Node's five minutes.
+server.requestTimeout = 60 * 60 * 1000;
 
 function listen() {
   server.once('error', (err) => {

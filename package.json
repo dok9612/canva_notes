@@ -6,8 +6,8 @@
   "license": "MIT",
   "engines": { "node": ">=18" },
   "scripts": {
+    "test:api": "node --test test/api.test.js",
     "start": "node server.js --open",
-    "test": "node test/e2e.js",
-    "test:api": "node --test test/api.test.js"
+    "test": "node test/e2e.js"
   }
 }
