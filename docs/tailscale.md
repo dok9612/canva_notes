@@ -133,5 +133,6 @@ scripts/phone.sh --https 8443
 `docker compose logs tailscale` shows why.
 
 - **Invalid key:** it was used before, or it expired. Make a new one, put it in `.env` and run `docker compose up -d`.
+- **There is no address, only "No serve config":** HTTPS is not on. See [Before you start](#before-you-start), then run `docker compose restart`.
 - **It worked until you restarted the computer:** run `docker compose up -d` again. Docker before version 29 does not always start the two containers in the right order.
 - **Permission denied on the notes folder:** see [docker.md](docker.md#permission-denied-on-the-notes-folder).

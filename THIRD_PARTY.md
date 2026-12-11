@@ -23,7 +23,7 @@ It applies to the following, each with its own copyright line:
   - mdurl: Copyright (c) 2015 Vitaly Puzrin, Alex Kocharin
   - punycode.js and uc.micro: Copyright Mathias Bynens <https://mathiasbynens.be/>
 - KaTeX: Copyright (c) 2013-2020 Khan Academy and other contributors
-- CodeMirror: Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin>, Adrian Heine <mail@adrianheine.de>, and others
+- CodeMirror: Copyright (C) 2018 by Marijn Haverbeke, Adrian Heine, and others
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 >

@@ -48,7 +48,7 @@ function fakeTailscale() {
       Version: '1.104.7', TUN: true, BackendState: state.backend, HaveNodeKey: on, AuthURL: '',
       Self: { ID: 'n1', HostName: 'My "Mac"', DNSName: on ? `${state.name}.` : '', OS: 'macOS', Online: on },
       Health: [], MagicDNSSuffix: 'tail1234.ts.net',
-      CurrentTailnet: on ? { Name: 'me@example.com', MagicDNSSuffix: 'tail1234.ts.net', MagicDNSEnabled: state.magicDns } : null,
+      CurrentTailnet: on ? { Name: 'my tailnet', MagicDNSSuffix: 'tail1234.ts.net', MagicDNSEnabled: state.magicDns } : null,
       CertDomains: on && state.https ? [state.name] : null, Peer: null,
     });
   }
