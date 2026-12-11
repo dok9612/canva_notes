@@ -111,7 +111,8 @@ let pointer = null;
 scroller.addEventListener('pointermove', (e) => { pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
 scroller.addEventListener('pointerleave', () => { pointer = null; });
 
-function pastePoint() {
+/** Where a paste goes: under the pointer, or near the top left of the view. */
+export function pastePoint() {
   let { x, y } = viewCorner();
   if (pointer) {
     const p = clientToSurface(pointer.x, pointer.y);

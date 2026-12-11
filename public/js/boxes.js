@@ -20,11 +20,14 @@ export const menuParts = [];
 /** The same for several selected boxes: (ids: string[]) => [menu items]. select.js shows them. */
 export const selectionParts = [];
 
-/** The person changed the page: save it soon, make room, and tell the other modules. */
+/** The person changed the page: save it soon, make room, and tell the other modules. Returns
+ *  { label, undo }: history.js adds undo(), which takes back this change and nothing else. */
 export function changed(label = '') {
+  const change = { label };
   markDirty();
   fitSurface();
-  emit('change', { label });
+  emit('change', change);
+  return change;
 }
 
 // ---------- building ----------
@@ -184,19 +187,10 @@ export function removeBox(id) {
 }
 
 /** Delete boxes, with a way back. */
-export function deleteBoxes(ids, message) {
-  const page = state.current;
-  const gone = [...ids].map((id) => state.boxes.get(id)?.box).filter(Boolean);
-  for (const { id } of gone) removeBox(id);
-  changed('Delete');
-  toast(message, {
-    label: 'Undo',
-    run: () => {
-      if (state.current !== page) return;
-      for (const box of gone) if (!state.boxes.has(box.id)) mountBox(box);
-      changed('Undo delete');
-    },
-  });
+export function deleteBoxes(ids, message, label = 'Delete') {
+  for (const id of [...ids]) removeBox(id);
+  const { undo } = changed(label);
+  toast(message, undo && { label: 'Undo', run: undo });
 }
 
 export function deleteBox(box) {
