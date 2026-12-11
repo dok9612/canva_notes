@@ -15,7 +15,7 @@ import { showStatus } from './status.js';
 const PAUSE = 500;       // a change is saved once nothing else has happened for this long (ms) …
 const LATEST = 2500;     // … and while somebody goes on working, at least this often
 const PATIENCE = 3000;   // opening another page waits this long for a save, and no longer
-const HUNG = 5000;       // a request older than this when the window wakes up is given up
+const HUNG = 5000;       // a save from before the connection came back has this long to be answered
 const PARTING = 60000;   // bytes a closing window can still send: browsers stop at 64 KB
 const MAX_ROUNDS = 20;   // merges in a row before a save takes a rest
 const GRACE = 1500;      // an interruption shorter than this is not worth a word (ms)
@@ -40,8 +40,8 @@ export const elsewhere = {
 //   neighbours  the pages there were at that time
 //   unsure      it comes from an earlier window: look at the file before sending anything
 //   sending     the round trip going on, as a promise; `turn` and `sentAt` belong to it
-//   trips       counts the round trips as they begin and end: an answer that was asked for
-//               before the last of them may be older than what the draft knows
+//   trips       counts the round trips as they begin and end, and the times it got another id:
+//               an answer that was asked for before the last of them may be out of date
 //   moving      a rename or deletion that this window asked for, as a promise
 //   trouble     why the server does not take it, as the person was told
 const drafts = new Set(); // the open page's, and those of other pages until they are saved
@@ -196,6 +196,7 @@ moves.push(({ kind, id }, answer) => {
 /** Remember which page a draft belongs to from now on. */
 export function setId(draft, id) {
   draft.id = id;
+  draft.trips = (draft.trips || 0) + 1;
   draft.keptVersion = null; // the copy in this browser has the id in it
   secure(draft);
 }
@@ -424,10 +425,19 @@ function failed(draft, err) {
 /** The window or the connection is back: what waited goes now. */
 export function wake() {
   tryAfresh();
-  // What was under way when the computer fell asleep will not come to an end any more. If it
-  // did arrive, the draft recognizes its own version in the file.
-  for (const draft of drafts) if (draft.sending && Date.now() - draft.sentAt > HUNG) endTrip(draft);
+  giveUpHung();
+  setTimeout(giveUpHung, HUNG);
   save();
+}
+
+// What was under way when the computer fell asleep, or when the connection went, may never
+// come to an end. If it did arrive, the draft recognizes its own version in the file.
+function giveUpHung() {
+  for (const draft of drafts) {
+    if (!draft.sending || Date.now() - draft.sentAt < HUNG) continue;
+    endTrip(draft);
+    flush(draft);
+  }
 }
 
 // ---------- leaving ----------

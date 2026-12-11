@@ -27,7 +27,9 @@ function buildLabel(box) {
   const text = document.createElement('span');
   text.textContent = 'Other version';
   text.title = 'This note was changed on two devices at once. This is how the other one left it.';
-  label.append(text);
+  const buttons = document.createElement('span');
+  buttons.className = 'version-buttons';
+  label.append(text, buttons);
   for (const [name, hint, run] of [
     ['Use this', 'Put this text in the note beside it', useOther],
     ['Keep both', 'Make this a note of its own', keepBoth],
@@ -38,7 +40,7 @@ function buildLabel(box) {
     button.textContent = name;
     button.title = hint;
     button.addEventListener('click', () => run(box));
-    label.append(button);
+    buttons.append(button);
   }
   return label;
 }

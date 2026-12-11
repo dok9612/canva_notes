@@ -24,6 +24,7 @@ let lookTimer = 0;
 let waitingSince = 0;
 let turn = null;       // the look going on
 let again = false;     // something changed since it began
+let patience = 5000;   // a look that takes longer than this may hang on a dead connection (ms)
 
 /** Something changed in the notes folder: look what it is, once for a burst of changes. */
 export function onExternalChange() {
@@ -32,29 +33,36 @@ export function onExternalChange() {
   lookTimer = setTimeout(look, Math.min(QUIET, Math.max(0, waitingSince + LATEST - Date.now())));
 }
 
-// One look at a time. Only a new line to the server does not wait for the one before, as that
-// may hang on a dead connection.
-async function look(isNewLine = false) {
+// One look at a time. With `afresh` it does not wait for the one before, which may hang on a
+// dead connection.
+async function look(afresh = false) {
   clearTimeout(lookTimer);
   waitingSince = 0;
   // What nobody sees need not be up to date. It is looked at when the window is seen again.
   if (!ready || document.hidden) return;
   again = true;
-  if (turn && !isNewLine) return;
+  if (turn && !afresh) return;
   const mine = {};
   turn = mine;
   const isOver = () => turn !== mine;
+  const start = Date.now();
+  const hung = setTimeout(() => { patience = Math.min(patience * 2, 40000); look(true); }, patience);
   try {
     while (again && !isOver()) {
       again = false;
       await lookOnce(isOver);
     }
+    // Where everything is slow, the next one gets more time.
+    if (!isOver()) patience = Math.max(5000, 3 * (Date.now() - start));
   } catch (err) {
     if (isOver()) return;
     if (err.offline) lost();
     if (err.status === 401) signedOut(err.data?.login);
     lookTimer = setTimeout(look, 5000);
-  } finally { if (!isOver()) turn = null; }
+  } finally {
+    clearTimeout(hung);
+    if (!isOver()) turn = null;
+  }
 }
 
 async function lookOnce(isOver) {
@@ -68,10 +76,12 @@ async function lookOnce(isOver) {
   while (draft.sending) await draft.sending;
   const isOpen = () => !isOver() && openDraft() === draft;
   if (!isOpen()) return;
+  // This window has renamed it, without a word to the page list.
+  if (state.current !== draft.id) follow({ kind: 'page', from: state.current, to: draft.id });
   const { trips, content } = draft;
 
-  // If the list does not have it, the page is found by its boxes, unless it has none.
-  let here = state.pages.includes(draft.id) || !draft.file.length ? await read(draft.id) : null;
+  // Asked for even if the list does not have it: the page may be newer than the list.
+  let here = await read(draft.id);
   // Some programs empty a file before they write it.
   if (here && !here.content.trim() && content.trim()) {
     await later(400);
@@ -192,8 +202,10 @@ async function listen() {
   const mine = { control: new AbortController(), isOpen: false, heardAt: Date.now() };
   line = mine;
   let isLost = true;
-  // The server answers at once. If nothing comes, this may be a connection that is dead.
-  const deadline = setTimeout(() => mine.control.abort(), Math.min(5000 * (tries + 1), 20000));
+  let isHung = false;
+  // The server answers at once. If nothing comes, the browser may have used a connection that
+  // is dead by now. Ending the request makes it give that one up and take another.
+  const deadline = setTimeout(() => { isHung = true; mine.control.abort(); }, tries < 6 ? 4000 : 20000);
   try {
     const res = await fetch('/api/events', { signal: mine.control.signal, cache: 'no-store' });
     clearTimeout(deadline);
@@ -215,7 +227,7 @@ async function listen() {
   mine.isOpen = false;
   // A phone cuts the line of a window that it puts aside. That is nothing to show on return.
   if (isLost && !document.hidden) lost();
-  lineTimer = setTimeout(listen, Math.min(1000 * 2 ** tries, 30000));
+  lineTimer = setTimeout(listen, isHung ? 0 : Math.min(1000 * 2 ** tries, 30000));
   tries += 1;
 }
 

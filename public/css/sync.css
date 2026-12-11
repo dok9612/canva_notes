@@ -13,16 +13,18 @@
   outline: calc(2px / var(--zoom, 1)) dashed var(--accent); outline-offset: calc(2px / var(--zoom, 1));
 }
 .version-label {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 3px 4px 3px 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 3px 4px 3px 12px;
   background: var(--soft); border-radius: 5px 5px 0 0; font-size: 13px; line-height: 1.4;
 }
-.version-label > span { margin-inline-end: auto; padding-block: 3px; font-weight: 600; }
-.version-label > button {
+.version-label > :first-child { padding: 3px 8px 3px 0; font-weight: 600; }
+/* In a narrow box the buttons have a line of their own, in line with the text. */
+.version-buttons { display: flex; flex-wrap: wrap; margin-inline-start: -8px; }
+.version-buttons > button {
   padding: 3px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--accent);
   font: inherit; cursor: pointer; white-space: nowrap;
 }
-.version-label > button:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
-@media (pointer: coarse) { .version-label > button { min-height: 40px; padding-inline: 10px; } }
+.version-buttons > button:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+@media (pointer: coarse) { .version-buttons > button { min-height: 40px; padding-inline: 10px; } }
 /* An embedded file fills its box, so there the label lies on top. */
 .box-html > .version-label { position: absolute; inset: 0 0 auto; z-index: 1; }
-@media print { .version-label > button { display: none; } }
+@media print { .version-buttons { display: none; } }
