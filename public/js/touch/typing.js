@@ -7,7 +7,7 @@ import { addTextBox } from '../boxes.js';
 import { activeEditor, commitEditing, finishEdit, startEdit } from '../editor.js';
 import { setCanvasZoom } from '../zoom.js';
 import { letGo } from './boxes.js';
-import { textButton, usingFinger } from './input.js';
+import { iconButton, textButton, usingFinger } from './input.js';
 
 const root = document.documentElement;
 const main = document.querySelector('.main');
@@ -171,14 +171,15 @@ function codeBlock(editor) {
   if (!pressKey(editor.dom, 'Enter', 13)) editor.insert('\n');
 }
 
-// What a phone's keyboard hides or lacks.
+// What a phone's keyboard hides or lacks: a name, what it does, and the drawing on the key
+// (or none, where the name says it all).
 const KEYS = [
-  ['↶', 'Undo', undo],
-  ['•', 'List', (editor) => startLine(editor, '- ')],
-  ['☐', 'Task', (editor) => startLine(editor, '- [ ] ')],
-  ['⇥', 'Tab', ({ dom, insert }) => { if (!pressKey(dom, 'Tab', 9)) insert('  '); }],
-  ['```', 'Code block', codeBlock],
-  ...['`', '(', ')', '[', ']', '{', '}'].map((c) => [c, c, ({ insert }) => insert(c)]),
+  ['Undo', undo, 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11'],
+  ['List', (editor) => startLine(editor, '- '), 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01'],
+  ['Task', (editor) => startLine(editor, '- [ ] '), 'M3 4h6v6H3zM3 17l2 2 4-4M13 7h8M13 17h8'],
+  ['Tab', ({ dom, insert }) => { if (!pressKey(dom, 'Tab', 9)) insert('  '); }, 'M3 12h13M11 7l5 5-5 5M21 5v14'],
+  ['Code block', codeBlock, '', '```'],
+  ...['`', '(', ')', '[', ']', '{', '}'].map((c) => [c, ({ insert }) => insert(c)]),
 ];
 
 const keys = document.createElement('div');
@@ -187,9 +188,9 @@ keys.setAttribute('role', 'toolbar');
 keys.setAttribute('aria-label', 'More keys');
 const strip = document.createElement('div');
 strip.className = 'keys-strip';
-for (const [sign, label, run] of KEYS) {
-  const key = textButton('key', sign);
-  if (label !== sign) { key.setAttribute('aria-label', label); key.title = label; }
+for (const [label, run, shape, sign] of KEYS) {
+  const key = shape ? iconButton('key', label, shape) : textButton('key', sign || label);
+  if (sign) key.setAttribute('aria-label', label);
   key.addEventListener('click', () => { const editor = activeEditor(); if (editor) run(editor); });
   strip.append(key);
 }

@@ -94,27 +94,34 @@ function use(record) {
 // ---------- taps ----------
 // Things in a box that do their own job with the first tap.
 const DOES_ITS_JOB = 'a, button:not(.group-title), input, select, textarea, summary, label, video, audio, [contenteditable], .menu-pop';
-const NEAR = 22;       // px around the small box of a task that still tick it
+const NEAR = 22;       // px around the small box of a task that still tick it, at full size
+const FAR = 0.5;       // on a canvas zoomed out further, nobody can aim at a link in a note
 const DOUBLE = 400;    // ms between the two taps that start a text box
 const SAME_SPOT = 40;  // px
 
 /** The box to tick that is nearest to a tap, if one is near at all. */
 function taskNear(record, { clientX, clientY }) {
+  const reach = NEAR * Math.min(1, state.zoom);
   const away = (input) => {
     const r = input.getBoundingClientRect();
     return Math.hypot(clientX - (r.left + r.width / 2), clientY - (r.top + r.height / 2));
   };
-  const near = [...record.el.querySelectorAll('.task-item input')].filter((input) => away(input) <= NEAR);
+  const near = [...record.el.querySelectorAll('.task-item input')].filter((input) => away(input) <= reach);
   return near.sort((a, b) => away(a) - away(b))[0];
 }
 
 /** A tap on a box. Says whether it was dealt with here. */
 function onBoxTap(record, e) {
-  if (record.box.id === state.editing || e.target.closest(DOES_ITS_JOB)) return false;
-  const task = taskNear(record, e);
+  const { box } = record;
+  if (box.id === state.editing) return false;
+  const far = state.zoom < FAR;
+  const own = e.target.closest(DOES_ITS_JOB);
+  if (own && !(far && own.closest('.md'))) return false;
+  const task = !far && taskNear(record, e);
+  const again = record === picked;
   if (task) task.click();
-  else if (record.frame && e.target.closest('.box-body')) use(record);
-  else if (record === picked && record.box.type === 'text') startEdit(record.box);
+  else if (record.frame && (again || !far) && e.target.closest('.box-body')) use(record);
+  else if (again && box.type === 'text') startEdit(box);
   else pick(record);
   return true;
 }

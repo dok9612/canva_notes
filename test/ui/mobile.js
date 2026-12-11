@@ -300,6 +300,15 @@ run('mobile', { pages, files }, async (t) => {
     const task = await p.centre('.box[data-id="a"] .task-item input');
     await p.tap({ x: task.x - 14, y: task.y - 6 });
     check('a tap on or near a task ticks it at once', await until(() => t.read('One').includes('- [x] first')) && (await p.picked()) === '');
+    // Zoomed out far nobody can aim at a link or a task: there a tap is for the box.
+    await p.inPage(async () => { (await import('/js/zoom.js')).setCanvasZoom(0.25); });
+    for (const small of ['.wikilink', '.task-item input']) {
+      await p.inPage(async () => { (await import('/js/touch/boxes.js')).letGo(); });
+      await p.tap(await p.centre(`.box[data-id="a"] ${small}`));
+      check(`…but on a canvas zoomed out far it picks the box (${small})`, await until(async () => (await p.picked()) === 'a') && t.read('One').includes('- [x] first') && (await p.page.title()).startsWith('One'));
+      await t.sleep(450);
+    }
+    await p.inPage(async () => { (await import('/js/zoom.js')).setCanvasZoom(1); (await import('/js/touch/boxes.js')).letGo(); scroller.scrollTo(0, 0); });
     await p.page.evaluate(() => { window.copied = ''; navigator.clipboard.writeText = async (text) => { window.copied = text; }; });
     await p.tapOn('.box[data-id="a"] .copy-btn');
     check('a copy button works at once', await until(() => p.inPage(() => window.copied.includes('let x = 1'))) && (await p.picked()) === '');
