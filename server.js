@@ -46,7 +46,7 @@ const TYPES = {
   '.bmp': 'image/bmp', '.heic': 'image/heic', '.woff2': 'font/woff2', '.woff': 'font/woff',
   '.ttf': 'font/ttf', '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.webm': 'video/webm',
   '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4',
-  '.wasm': 'application/wasm', '.csv': 'text/csv; charset=utf-8',
+  '.wasm': 'application/wasm', '.csv': 'text/csv; charset=utf-8', '.zip': 'application/zip',
 };
 
 // The app shell: only its own scripts run; embedded files are framed from /embed/.
@@ -292,6 +292,9 @@ const access = require('./lib/access')({
 });
 const { guardHost, guardApi } = access;
 
+// Import and export (zip files of notes) live in lib/transfer.js.
+const transfer = require('./lib/transfer')({ VAULT, META_DIR, HttpError, send, sendJson, cleanPageName, writeAtomic, store });
+
 // ---------- live change events ----------
 const listeners = new Set();
 let watchTimer = null;
@@ -353,6 +356,7 @@ function vaultLabel() {
 
 async function api(req, res, url) {
   guardApi(req);
+  if (await transfer.handle(req, res, url)) return;
   const route = `${req.method} ${url.pathname}`;
   const q = url.searchParams;
 
