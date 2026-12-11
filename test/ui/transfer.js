@@ -312,7 +312,9 @@ run('transfer', { pages, files, allow }, async (t) => {
     };
   });
   await open('DSA/Binary Search', phone);
-  await phone.evaluate(() => document.querySelector('.app').classList.add('drawer-open')); // the list of pages is a drawer here
+  // The list of pages is a drawer here. Until that has its button, the test pulls it out.
+  if (await phone.locator('.drawer-toggle').count()) await phone.click('.drawer-toggle');
+  else await phone.evaluate(() => document.querySelector('.app').classList.add('drawer-open'));
   await until(() => phone.isVisible('#open-transfer'));
   await openDialog(phone);
   const fits = await phone.evaluate(() => {
@@ -386,22 +388,60 @@ run('transfer', { pages, files, allow }, async (t) => {
   const printedTall = await print('Tall');
   check('a tall page runs over several upright sheets', printedTall.sheets >= 4 && !printedTall.across, JSON.stringify(printedTall));
   await page.emulateMedia({ media: 'print' });
-  const cut = await page.evaluate(() => {
+  /** The room on an upright sheet, in canvas units, by the page rule that was set. */
+  const sheetRoom = () => page.evaluate(() => {
     window.dispatchEvent(new Event('beforeprint'));
-    const zoom = Number(document.getElementById('surface').style.getPropertyValue('--print-zoom'));
-    // The room on a sheet, worked out from the page rule that was set.
     const rule = [...document.querySelectorAll('head style')].map((s) => s.textContent).find((s) => s.startsWith('@page'));
-    const sheet = /letter/.test(rule) ? 279.4 : 297;
-    const height = Math.floor((sheet - 20) * 96 / 25.4) / zoom;
-    return [...document.querySelectorAll('.box')].filter((el) => {
-      const y = parseFloat(el.style.getPropertyValue('--print-y'));
-      const h = parseFloat(el.style.getPropertyValue('--print-h'));
-      return Math.floor(y / height) !== Math.floor((y + h - 1) / height);
-    }).length;
+    const zoom = Number(document.getElementById('surface').style.getPropertyValue('--print-zoom'));
+    return Math.floor(((/letter/.test(rule) ? 279.4 : 297) - 20) * 96 / 25.4) / zoom;
   });
+  const cut = await page.evaluate((height) => [...document.querySelectorAll('.box')].filter((el) => {
+    const [y, h] = ['y', 'h'].map((name) => parseFloat(el.style.getPropertyValue(`--print-${name}`)));
+    return Math.floor(y / height) !== Math.floor((y + h - 1) / height);
+  }).length, await sheetRoom());
   check('no box is cut where one sheet ends and the next begins', cut === 0, `${cut} cut`);
-  check('only the page itself is on paper', await page.isHidden('.sidebar') && await page.isHidden('.topbar') && await page.isHidden('.box-bar') && await page.isVisible('.box'));
+  // Whatever state the canvas is in, and whatever other parts of the app draw on it.
+  const seen = await page.evaluate(() => {
+    const surface = document.getElementById('surface');
+    const box = surface.querySelector('.box');
+    for (const el of [surface, box]) el.append(Object.assign(document.createElement('div'), { className: 'a-mark', textContent: 'mark' }));
+    box.classList.add('touch-active', 'selected');
+    surface.style.scale = '0.5'; // how the canvas is zoomed in Safari
+    const shows = (el) => el.checkVisibility();
+    const answer = {
+      extra: ['.sidebar', '.topbar', '.box-bar', '.box-resize', '.a-mark'].filter((s) => [...document.querySelectorAll(s)].some(shows)),
+      box: shows(box), content: shows(box.querySelector('iframe')), scale: getComputedStyle(surface).scale, line: getComputedStyle(box).outlineStyle,
+    };
+    document.querySelectorAll('.a-mark').forEach((el) => el.remove());
+    box.classList.remove('touch-active', 'selected');
+    surface.style.scale = '';
+    return answer;
+  });
+  check('only the boxes are on paper, without handles or marks', JSON.stringify(seen) === JSON.stringify({ extra: [], box: true, content: true, scale: 'none', line: 'none' }), JSON.stringify(seen));
+  /** Where everything goes on paper, worked out with the canvas at some zoom. */
+  const layout = (zoom) => page.evaluate(async (zoom) => {
+    (await import('/js/zoom.js')).setCanvasZoom(zoom);
+    window.dispatchEvent(new Event('beforeprint'));
+    return [...document.querySelectorAll('.surface, .box')].map((el) => ['zoom', 'x', 'y', 'h'].map((name) => el.style.getPropertyValue(`--print-${name}`)).join(' ')).join(' | ');
+  }, zoom);
+  await open('Wide');
+  const layouts = [await layout(0.4), await layout(3), await layout(1)];
+  check('the zoom of the canvas makes no difference on paper', new Set(layouts).size === 1 && layouts[0].length > 60, layouts.join('\n'));
+  if (await page.evaluate(async () => Boolean((await import('/js/boxes.js')).kinds.group))) {
+    t.write('Grouped', ['<!-- box id=g x=100 y=1300 w=1000 h=600 type=group title="Sorting" -->',
+      '<!-- box id=above x=100 y=100 w=420 h=300 type=html -->\n![[assets/widget.html]]',
+      '<!-- box id=first x=140 y=1360 w=420 h=400 type=html group=g -->\n![[assets/widget.html]]', ''].join('\n'));
+    await open('Grouped');
+    const sheet = await sheetRoom();
+    const [group, first] = await page.evaluate(() => ['g', 'first'].map((id) => parseFloat(document.querySelector(`.box[data-id="${id}"]`).style.getPropertyValue('--print-y'))));
+    check('a group’s title goes to the next sheet with its first box', Math.abs(group - sheet - 1) < 0.01 && Math.abs(first - group - 60) < 0.01, `${group} ${first} ${sheet}`);
+    check('…and is on paper, without its buttons', await page.evaluate(() => {
+      const bar = document.querySelector('.box[data-id="g"] .group-bar');
+      return [...bar.children].filter((el) => el.checkVisibility()).map((el) => el.textContent).join() === 'Sorting';
+    }));
+  }
   await page.emulateMedia({ media: null });
+  await open('Tall');
   await page.evaluate(() => { window.print = () => { window.printed = document.title; }; });
   await openDialog();
   await press('print');

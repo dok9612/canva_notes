@@ -82,6 +82,9 @@
 
 /* ---------- print ----------
    Only the canvas is left. js/print.js works out the --print-… measures just before. */
+/* While js/print.js measures. */
+.surface.as-printed { zoom: var(--print-zoom) !important; --zoom: var(--print-zoom) !important; }
+
 @media print {
   /* Always the light colours. */
   :root, :root[data-theme] {
@@ -100,12 +103,22 @@
   .main :focus-visible { outline: none !important; }
   .surface {
     width: var(--print-w) !important; height: var(--print-h) !important; min-width: 0; min-height: 0;
-    zoom: var(--print-zoom) !important; background: none;
+    position: relative !important; scale: none !important; transform: none !important;
+    zoom: var(--print-zoom) !important; --zoom: var(--print-zoom) !important; background: none;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
-  .box { left: var(--print-x) !important; top: var(--print-y) !important; outline: 0 !important; box-shadow: none !important; }
+  .surface, .surface *, .surface ::before { transition: none !important; animation: none !important; }
+  /* Of the canvas only its boxes, and of a box only what is in it (and a group's title): no
+     bars, handles, guides or marks, whoever draws them. */
+  .surface > :not(.box), .box > :not(.box-body, .group-bar), .group-bar > :not(.group-title, .group-count),
+  .group-hint, .md .copy-btn { display: none !important; }
+  .box { left: var(--print-x) !important; top: var(--print-y) !important; }
   .box:not(.box-text) { height: var(--print-h) !important; }
-  .box-bar, .box-resize, .md .copy-btn { display: none !important; }
+  /* No box looks picked, pointed at or in use. */
+  .box, .box::before { outline: 0 !important; box-shadow: none !important; }
+  .surface > .box { border-color: transparent !important; }
+  .surface > .box-html:not([data-edge], [data-border="none"]) { border-color: var(--line) !important; }
+  .surface > .box[data-edge] { border-radius: 10px !important; }
   .print-fit { overflow: hidden !important; }
   .print-fit > * { zoom: var(--print-fit); }
   .md pre code { white-space: pre-wrap; overflow-wrap: anywhere; }

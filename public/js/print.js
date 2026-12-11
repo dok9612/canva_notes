@@ -45,23 +45,44 @@ export function sheetStarts(rects, top, bottom, height) {
 
 const pageRule = document.createElement('style');
 
+/** The boxes that show, and the rectangle around them. The line around a box runs one unit outside it. */
+function boxesNow() {
+  const items = [...state.boxes.values()].map((record) => ({ ...rectOf(record), box: record.box, el: record.el })).filter((r) => r.w);
+  const left = Math.min(...items.map((r) => r.x)) - 1;
+  const right = Math.max(...items.map((r) => r.x + r.w)) + 1;
+  return { items, left, width: right - left, top: Math.min(...items.map((r) => r.y)), bottom: Math.max(...items.map((r) => r.y + r.h)) };
+}
+
 function measure() {
   commitEditing();
-  const items = [...state.boxes.values()].map((record) => ({ ...rectOf(record), box: record.box, el: record.el })).filter((r) => r.w);
+  const { items, width, top, bottom } = boxesNow();
   if (!items.length) return;
-  const left = Math.min(...items.map((r) => r.x));
-  const top = Math.min(...items.map((r) => r.y));
-  const width = Math.max(...items.map((r) => r.x + r.w)) - left;
-  const bottom = Math.max(...items.map((r) => r.y + r.h));
-
   let sheet = paper(false);
   if (width > sheet.w && width > bottom - top) sheet = paper(true);
   // Scaled down to fit, never up.
   const zoom = Math.min(1, sheet.w / width);
+  surface.style.setProperty('--print-zoom', zoom);
+  // Measured at the zoom of the paper: a thin line is never less than a pixel, so the
+  // smaller the boxes are drawn, the more room their lines take in them.
+  surface.classList.add('as-printed');
+  layOut(sheet, zoom);
+  surface.classList.remove('as-printed');
+  pageRule.textContent = sheet.rule;
+  document.head.append(pageRule);
+}
+window.addEventListener('beforeprint', measure);
+
+function layOut(sheet, zoom) {
+  const { items, left, width, top, bottom } = boxesNow();
   const height = sheet.h / zoom;
-  // A group's frame may be cut, and a box taller than a sheet has to be: the browser then
-  // breaks its text between two lines.
-  const whole = items.filter((r) => r.box.type !== 'group' && r.h <= height - 2);
+  // A group may be cut, but not between its title and its first box.
+  const uncut = (r) => {
+    if (r.box.type !== 'group') return r;
+    const first = Math.min(...items.filter(({ box }) => box.group === r.box.id).map(({ y }) => y));
+    return { ...r, h: Math.min(r.h, Math.max(40, first + 1 - r.y)) };
+  };
+  // A box taller than a sheet has to be cut: the browser breaks its text between two lines.
+  const whole = items.map(uncut).filter((r) => r.h <= height - 2);
   // One unit is kept free at the top and the bottom, for what rounding may do to a hairline.
   const starts = sheetStarts(whole, top, bottom, height - 2);
   const onPaper = (y) => {
@@ -70,7 +91,6 @@ function measure() {
   };
 
   const set = (el, name, value) => el.style.setProperty(`--print-${name}`, value);
-  set(surface, 'zoom', zoom);
   set(surface, 'w', `${width}px`);
   set(surface, 'h', `${onPaper(bottom - 1) + 1}px`);
   for (const { el, box, x, y, h } of items) {
@@ -85,10 +105,7 @@ function measure() {
     el.classList.toggle('print-fit', !fits);
     if (!fits) set(el, 'fit', Math.max(0.4, 0.95 * el.clientWidth / el.scrollWidth));
   }
-  pageRule.textContent = sheet.rule;
-  document.head.append(pageRule);
 }
-window.addEventListener('beforeprint', measure);
 
 export const canPrint = typeof window.print === 'function';
 
