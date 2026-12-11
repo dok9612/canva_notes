@@ -162,9 +162,11 @@ export function toShow(draft, live, held = new Set()) {
   const [here, before, next] = [live, draft.shown, draft.next].map(byId);
   let waiting = false;
   let changed = false;
+  // A box can still name a group that is gone. The file does not say so, and nor does `shown`.
+  const isLost = (box) => box.group !== undefined && !next.has(box.group);
   const boxes = draft.next.map((box) => {
     const current = here.get(box.id);
-    if (current && sameBox(before.get(box.id), box)) return current;
+    if (current && sameBox(before.get(box.id), box) && !isLost(current)) return current;
     if (current && held.has(box.id)) { waiting = true; return current; }
     changed = true;
     return structuredClone(box);

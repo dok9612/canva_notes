@@ -195,6 +195,21 @@ describe('a box in somebody\'s hand', () => {
     assert.deepEqual(byId(draft.next).b, { ...PAGE[1], x: 777, h: 90, text: 'Two, and more' });
   });
 
+  it('whose group was taken apart elsewhere is in no group once they let go', () => {
+    const page = [{ id: 'g', type: 'group', title: 'Group', x: 50, y: 50, w: 600, h: 300, text: '' }, note('a', 'One', { group: 'g' })];
+    const draft = open(page);
+    const live = structuredClone(parsePage(content(page)));
+    d.learn(draft, theyHave([note('a', 'One')]));
+    const first = d.toShow(draft, live, new Set(['a']));
+    assert.deepEqual([first.boxes.map((b) => b.id), first.waiting], [['a'], true]);
+    assert.equal(first.boxes[0], live[1]);
+    // It still names the group, but the page file would not say so.
+    d.wasShown(draft, first.boxes);
+    d.take(draft, first.boxes);
+    const then = d.toShow(draft, first.boxes);
+    assert.deepEqual([then.changed, 'group' in then.boxes[0]], [true, false]);
+  });
+
   it('a new box with nothing in it yet is not in the file, and not taken away', () => {
     const draft = open(PAGE);
     const live = [PAGE[0], note('n', ''), PAGE[1]];
@@ -290,13 +305,14 @@ describe('thousands of sessions over a bad connection', () => {
       w.held.clear();
     };
     w.letGo = () => { close(); w.dragged.clear(); bring(); };
-    /** A drag begins or goes on. What was written before may not have been taken in yet. */
+    /** A drag begins or goes on, and a group takes its boxes along. What was written before may
+     *  not have been taken in yet. */
     w.drag = (r) => {
       close();
       const box = w.live.find((b) => w.dragged.has(b.id)) || r.one(w.live);
       if (!box) return;
-      if (!w.dragged.size) w.dragged.set(box.id, { x: box.x, y: box.y });
-      Object.assign(box, { x: r.upTo(900), y: 30 + r.upTo(900) });
+      if (!w.dragged.size) for (const b of withMembers(w.live, box)) w.dragged.set(b.id, { x: b.x, y: b.y });
+      moveBy(w.live.filter((b) => w.dragged.has(b.id)), r);
     };
     /** It is called off: the box goes back to where it was. */
     w.callOff = () => {
@@ -338,12 +354,36 @@ describe('thousands of sessions over a bad connection', () => {
     return w;
   }
 
+  const withMembers = (boxes, box) => boxes.filter((b) => b === box || b.group === box.id);
+  function moveBy(boxes, r) {
+    const [dx, dy] = [r.upTo(300), r.upTo(300)];
+    for (const b of boxes) Object.assign(b, { x: b.x + dx, y: b.y + dy });
+  }
+
+  /** Make a group, take one apart, give one another title, move one, or delete one with all that is in it. */
+  function groupThings(w, r) {
+    const group = r.one(w.live.filter((b) => b.type === 'group'));
+    const what = r.upTo(group ? 6 : 1);
+    if (!what) {
+      const id = `g${word()}`;
+      for (const b of w.live) if (b.type === 'text' && !b.group && r.chance(0.5)) b.group = id;
+      w.live = [...w.live, { id, type: 'group', title: word(), x: r.upTo(900), y: 30 + r.upTo(900), w: 700, h: 400, text: '' }];
+    } else if (what === 1) {
+      for (const b of w.live) if (b.group === group.id) delete b.group;
+      w.live = w.live.filter((b) => b !== group);
+    } else if (what === 2) group.title = word();
+    else if (what === 3) { const all = withMembers(w.live, group); w.live = w.live.filter((b) => !all.includes(b)); }
+    else if (what === 4) { const b = r.one(w.live.filter((other) => other.type === 'text')); if (b) b.group = group.id; }
+    else moveBy(withMembers(w.live, group), r);
+  }
+
   /** One thing a person does. Only the box in their hand, if there is one. */
   function person(w, r) {
     const texts = w.live.filter((b) => b.type === 'text');
     const inHand = texts.find((b) => w.held.has(b.id));
     const box = inHand || r.one(texts);
-    const what = r.upTo(inHand ? 6 : 12);
+    const what = r.upTo(inHand ? 6 : 16);
+    if (what > 11) { groupThings(w, r); return; }
     if (!box || what === 6) { w.live = [...w.live, note(`n${word()}`, word(), { x: r.upTo(900), y: 30 + r.upTo(900) })]; return; }
     const lines = box.text.split('\n');
     const at = r.upTo(lines.length);
@@ -406,6 +446,8 @@ describe('thousands of sessions over a bad connection', () => {
       assert.equal(d.isSaved(w.draft), true, 'everything is saved');
       // (Blank lines around a text are not written to the file.)
       assert.deepEqual(parsePage(serializeBoxes(w.live)), parsePage(file), 'every window shows the file');
+      const homes = (boxes) => boxes.map((b) => `${b.id} in ${b.group}`);
+      assert.deepEqual(homes(w.live), homes(parsePage(file)), 'and has every box in the right group');
     }
     const left = new Set(allWords(parsePage(file)));
     for (const x of record.typed) if (!record.gone.has(x)) assert.ok(left.has(x), `${x} is missing`);
