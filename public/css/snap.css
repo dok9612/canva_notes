@@ -1,1 +1,117 @@
-/* Guide lines while a box snaps into place. */
+/* Snapping guides, and the sides and corners of a box that resize it. --zoom is the canvas
+   zoom (set in js/snap.js): what should be as large on screen at every zoom is divided by it. */
+
+/* ---------- guides ---------- */
+/* A colour of their own: no box has it, and it stands out on both themes. */
+:root { --guide-l: #e6007e; --guide-d: #ff5cab; --guide: var(--guide-d); }
+:root[data-theme="light"] { --guide: var(--guide-l); }
+@media (prefers-color-scheme: light) { :root[data-theme="system"] { --guide: var(--guide-l); } }
+
+/* Drawn in screen pixels from the corner of the canvas; the lines reach far outside it. */
+.snap-guides {
+  position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible;
+  transform-origin: 0 0; z-index: 6; pointer-events: none;
+}
+.guide { fill: none; stroke: var(--guide); stroke-width: 1px; }
+.guide-edge { stroke-dasharray: 2 3; shape-rendering: crispEdges; }
+/* Middles: dash, dot, dash, as on a technical drawing. */
+.guide-centre { stroke-dasharray: 9 3 2 3; shape-rendering: crispEdges; }
+
+/* The boxes a line is about show where they end, unless they have an edge to see already. */
+.box.lined-up:not([data-edge], .editing, .touch-active) { border-color: var(--line); }
+
+/* ---------- sides and corners ---------- */
+/* Strips around a box, 8 pixels wide on screen. They reach inside it only where there is
+   nothing to cover: the empty rim around a text. In the middle of each is a small mark. */
+.box-side {
+  --px: calc(1px / var(--zoom, 1));
+  --out: calc(8 * var(--px)); --in-x: 0px; --in-y: 0px; --end: calc(14 * var(--px));
+  --mark: calc(7 * var(--px)); --line-at: .5px; /* where its middle is, from the edge of the box inwards */
+  --border: 1px; --off: calc(-1 * var(--border) - var(--out));
+  --thick-x: calc(var(--border) + var(--out) + var(--in-x)); --thick-y: calc(var(--border) + var(--out) + var(--in-y));
+  position: absolute; pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none;
+}
+.box-text > .box-side { --in-x: min(4 * var(--px), 8px); --in-y: 2px; }
+.box-group > .box-side { --border: 0px; z-index: 1; } /* its panel lies over what comes before it */
+.box-side[data-side="n"], .box-side[data-side="s"] { inset-inline: var(--off); height: var(--thick-y); cursor: ns-resize; }
+.box-side[data-side="w"], .box-side[data-side="e"] { inset-block: 0; width: var(--thick-x); cursor: ew-resize; }
+.box-side[data-side^="n"] { top: var(--off); }
+.box-side[data-side^="s"] { bottom: var(--off); }
+.box-side[data-side$="w"] { left: var(--off); }
+.box-side[data-side$="e"] { right: var(--off); }
+/* A corner goes a little way along both sides that meet there. */
+.box-side:is([data-side="nw"], [data-side="ne"], [data-side="sw"], [data-side="se"]) {
+  width: var(--thick-x); height: calc(var(--thick-y) + min(var(--end), 30%));
+}
+.box-side:is([data-side="nw"], [data-side="ne"], [data-side="sw"], [data-side="se"])::before {
+  content: ""; position: absolute; width: calc(var(--thick-x) + var(--end)); height: var(--thick-y);
+}
+.box-side[data-side^="n"]::before { top: 0; }
+.box-side[data-side^="s"]::before { bottom: 0; }
+.box-side[data-side$="w"]::before { left: 0; }
+.box-side[data-side$="e"]::before { right: 0; }
+.box-side:is([data-side="nw"], [data-side="se"]) { cursor: nwse-resize; }
+.box-side:is([data-side="ne"], [data-side="sw"]) { cursor: nesw-resize; }
+/* The grip that is there for the keyboard leaves the corners of a text free. */
+.box-text > .box-resize { top: min(14px / var(--zoom, 1), 30%); bottom: min(14px / var(--zoom, 1), 30%); }
+
+/* While the bar shows, it covers the top side. Then the outside of the bar is there to drag. */
+.box-bar > .box-side { pointer-events: inherit; }
+.box-bar > .box-side[data-side="n"] { height: auto; bottom: 100%; }
+.box-bar > .box-side:is([data-side="nw"], [data-side="ne"]) { height: auto; bottom: 0; }
+
+/* The marks are quiet under the pointer and clear on a selected box. Where there is no room
+   for one between two corners, its size comes out as 0. */
+.box:is(:hover, .show-sides, .touch-active) > .box-side::after, .box-bar > .box-side::after {
+  --centre: calc(var(--out) + var(--line-at) - var(--mark) / 2);
+  content: ""; position: absolute; aspect-ratio: 1; width: var(--mark); border-radius: 50%; pointer-events: none;
+  background: var(--bg); box-shadow: inset 0 0 0 calc(1.25 * var(--px)) var(--muted);
+  transition: opacity .12s;
+}
+@starting-style { .box-side::after { opacity: 0; } }
+.box-side[data-side^="n"]::after { top: var(--centre); }
+.box-side[data-side^="s"]::after { bottom: var(--centre); }
+.box-side[data-side$="w"]::after { left: var(--centre); }
+.box-side[data-side$="e"]::after { right: var(--centre); }
+.box > .box-side:is([data-side="n"], [data-side="s"])::after, .box > .box-bar > .box-side[data-side="n"]::after {
+  left: calc(50% - var(--mark) / 2); width: clamp(0px, (100% - 50 * var(--px)) * 99, var(--mark));
+}
+.box > .box-side:is([data-side="w"], [data-side="e"])::after {
+  top: calc(50% - var(--mark) / 2); width: auto; height: clamp(0px, (100% - 34 * var(--px)) * 99, var(--mark));
+}
+.box:is(.show-sides, .touch-active) > .box-side::after, .box.show-sides > .box-bar > .box-side::after { box-shadow: inset 0 0 0 calc(1.5 * var(--px)) var(--accent); }
+.box > .box-side:hover::after, .box > .box-bar > .box-side:hover::after { background: var(--accent); box-shadow: none; }
+/* On a selected box they sit on the line around it (select.css), which takes in the bar. The
+   top of the line around the box itself would show on either side of the bar: it is painted over. */
+.box.selected > .box-side, .box.selected > .box-bar > .box-side { --line-at: calc(-3 * var(--px)); }
+:root:not(.touch) .box.selected > .box-bar {
+  --px: calc(1px / var(--zoom, 1));
+  outline: inherit; outline-offset: inherit; clip-path: inset(-200px -200px 0);
+}
+:root:not(.touch) .box.selected > .box-bar::after {
+  content: ""; position: absolute; inset: auto calc(-1px - 2 * var(--px)) 0; height: calc(5 * var(--px)); pointer-events: none;
+  background: linear-gradient(var(--bg) 0 0) 0 / calc(2 * var(--px)) no-repeat, linear-gradient(var(--bg) 0 0) 100% / calc(2 * var(--px)) no-repeat;
+}
+/* The bar has the marks of the top while it shows, and is as invisible as it when it does not. */
+.box:not(:hover, .show-sides, .touch-active) > .box-bar > .box-side::after { opacity: 0; }
+:root:not(.touch) .box:is(:hover, :focus-within, :has(:popover-open)):not(.box-group) > .box-side[data-side^="n"]::after { opacity: 0; }
+/* They take the place of what app.css draws on a side or a corner, and make way for a drag. */
+:root:not(.touch) {
+  .box-text > .box-resize:not(:focus-visible)::after { opacity: 0; }
+  .box:is(:hover, .show-sides) > .box-resize:not(:focus-visible) { background: none; }
+}
+.surface.busy .box-side::after { opacity: 0 !important; }
+
+@media (forced-colors: active) { .box-side::after { forced-color-adjust: none; } }
+
+/* A collapsed group is only its header. */
+.box-group.collapsed > .box-side { display: none; }
+
+/* ---------- fingers ---------- */
+/* Only the box that was picked has them, so they are never in the way of scrolling, and not
+   while one writes in it. Its bar floats (mobile.css): the top side is free. */
+.touch .box:is(.editing, :not(.touch-active, .show-sides)) > .box-side, .touch .box-bar > .box-side { display: none; }
+.touch .box-side { --out: calc(16 * var(--px)); --end: calc(22 * var(--px)); --mark: calc(11 * var(--px)); }
+/* An embedded file lies over what comes before it here, but not over these, nor over its bar. */
+.touch .box-html > .box-side { z-index: 1; }
+.touch .box-html > .box-bar { z-index: 2; }
