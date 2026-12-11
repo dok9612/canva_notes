@@ -469,12 +469,13 @@ scroller.before(bar);
 bar.addEventListener('mousedown', (e) => { if (!e.target.closest('[popover]')) e.preventDefault(); });
 
 // What other modules offer for the selected boxes. One or two plain things are buttons in the
-// bar; everything else is in its menu, exactly as it came.
+// bar, if there is room; everything else is in its menu, exactly as it came.
 const PLAIN = new Set(['label', 'action', 'disabled', 'danger']);
+let roomy = true;
 function offers() {
   const items = selectionParts.flatMap((part) => part([...state.selected]) || []);
   const plain = items.filter((item) => item.action && Object.keys(item).every((key) => PLAIN.has(key)));
-  const buttons = plain.length < 3 ? plain : [];
+  const buttons = roomy && plain.length < 3 ? plain : [];
   return { buttons, rest: items.filter((item) => !buttons.includes(item)) };
 }
 const more = createMenu({ label: 'More for the selected boxes', items: () => offers().rest });
@@ -491,23 +492,29 @@ function barButton({ label, action, disabled, danger }, keys) {
   return button;
 }
 
+function barNodes() {
+  const count = document.createElement('span');
+  count.className = 'selection-count';
+  count.textContent = `${state.selected.size} selected`;
+  const { buttons, rest } = offers();
+  return [
+    count,
+    ...buttons.map((item) => barButton(item)),
+    barButton({ label: 'Duplicate', action: duplicateSelection }, 'Cmd+D'),
+    barButton({ label: 'Delete', action: deleteSelection, danger: true }, 'Backspace'),
+    ...(rest.some((item) => item.action || item.choices) ? more.nodes : []),
+  ];
+}
+// All of it side by side and in view. (Under a finger the bar wraps, see mobile.css.)
+const fits = () => bar.scrollWidth <= bar.clientWidth && bar.clientHeight < 2 * bar.querySelector('button').offsetHeight;
+
 function fillBar() {
   const hadFocus = bar.contains(document.activeElement);
   bar.hidden = state.selected.size < 2;
-  if (bar.hidden) {
-    bar.replaceChildren();
-  } else {
-    const count = document.createElement('span');
-    count.className = 'selection-count';
-    count.textContent = `${state.selected.size} selected`;
-    const { buttons, rest } = offers();
-    bar.replaceChildren(
-      count,
-      ...buttons.map((item) => barButton(item)),
-      barButton({ label: 'Duplicate', action: duplicateSelection }, 'Cmd+D'),
-      barButton({ label: 'Delete', action: deleteSelection, danger: true }, 'Backspace'),
-      ...(rest.some((item) => item.action || item.choices) ? more.nodes : []),
-    );
+  roomy = true;
+  bar.replaceChildren(...(bar.hidden ? [] : barNodes()));
+  if (!bar.hidden) {
+    if (!fits()) { roomy = false; bar.replaceChildren(...barNodes()); }
     placeBar();
   }
   if (hadFocus) focusCanvas();
@@ -571,7 +578,7 @@ const refresh = () => { if (!bar.hidden) { if (isMenuOpen()) placeSoon(); else f
 for (const name of ['change', 'external']) on(name, refresh);
 for (const name of ['paint', 'zoom', 'settings']) on(name, placeSoon);
 scroller.addEventListener('scroll', placeSoon, { passive: true });
-new ResizeObserver(placeSoon).observe(scroller);
+new ResizeObserver(refresh).observe(scroller);
 // The end of a drag, also of one that was called off.
 new MutationObserver(placeSoon).observe(surface, { attributes: true, attributeFilter: ['class'] });
 
