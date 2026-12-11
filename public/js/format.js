@@ -6,16 +6,22 @@
 // in it say group=<its id> and keep their own place on the canvas:
 //   <!-- box id=g1 x=40 y=40 w=900 h=600 type=group title="Sprint ideas" color=blue -->
 //   <!-- box id=a1 x=80 y=120 w=480 color=red border=dashed group=g1 -->
-import { BORDERS, COLORS, MIN_H, MIN_W, TOP_GAP, ZOOM_MAX, ZOOM_MIN, clamp, newId } from './util.js';
+import {
+  BORDERS, COLORS, GROUP_HEAD, GROUP_MAX, GROUP_MIN_W, GROUP_PAD, MIN_H, MIN_W, TOP_GAP, ZOOM_MAX, ZOOM_MIN, clamp, newId,
+} from './util.js';
 
 const MARKER = /^<!-- box (.*?) -->\s*$/;
 const ATTR = /([a-zA-Z][\w-]*)=("[^"]*"|\S+)/g;
 const KNOWN = new Set(['id', 'x', 'y', 'w', 'h', 'zoom', 'type', 'title', 'collapsed', 'color', 'border', 'group']);
 const TYPES = new Set(['text', 'html', 'group']);
 
-/** A group's title on one line, without the characters that would end the comment or the quotes. */
-export const cleanTitle = (title) => String(title ?? '')
-  .replace(/[\u0000-\u001f]+/g, ' ').replace(/"/g, '”').replace(/--+/g, '–').trim().slice(0, 120);
+/** A group's title on one line, without the characters that would end the line, the comment
+ *  or the quotes (straight quotes become “curly” ones). Cut by whole characters, so an
+ *  emoji is never left in half. */
+export const cleanTitle = (title) => [...String(title ?? '')
+  .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim()
+  .replace(/(^|[\s([{‘])"/g, '$1“').replace(/"/g, '”').replace(/--+/g, '–')]
+  .slice(0, 120).join('').trimEnd();
 
 function num(value, fallback, min) {
   const n = value === undefined || value === '' ? NaN : Number(value);
@@ -43,6 +49,9 @@ export function parsePage(content) {
   }
   const boxes = [];
   const seen = new Set();
+  const times = new Map();  // an id in the file -> how many boxes had it so far
+  const groups = new Map(); // an id in the file -> the groups that have it
+  const members = [];       // boxes that name a group
   const looseText = loose.join('\n').trim();
   if (looseText) boxes.push({ id: newId(), type: 'text', x: 72, y: 64, w: 560, text: looseText });
   for (const { attrs, extra, lines } of blocks) {
@@ -61,9 +70,10 @@ export function parsePage(content) {
     } else if (attrs.type === 'group') {
       box.type = 'group';
       box.title = cleanTitle(attrs.title);
-      box.w = num(attrs.w, 560, MIN_W);
-      box.h = num(attrs.h, 360, MIN_H);
+      box.w = Math.min(GROUP_MAX, num(attrs.w, 560, GROUP_MIN_W));
+      box.h = Math.min(GROUP_MAX, num(attrs.h, 360, MIN_H));
       if (attrs.collapsed === '1') box.collapsed = true;
+      groups.set(attrs.id, [...(groups.get(attrs.id) || []), box]);
     } else if (attrs.h !== undefined) {
       // A text box is as tall as its text, or at least this tall.
       box.h = num(attrs.h, MIN_H, 24);
@@ -71,15 +81,36 @@ export function parsePage(content) {
     if (attrs.type && !TYPES.has(attrs.type)) extra.unshift(`type=${attrs.type}`);
     if (COLORS.includes(attrs.color)) box.color = attrs.color;
     if (BORDERS.includes(attrs.border)) box.border = attrs.border;
-    if (attrs.group) box.group = attrs.group;
     if (extra.length) box.extra = extra;
+    const nth = (attrs.id && times.get(attrs.id)) || 0; // 1 for the second box with its id
+    times.set(attrs.id, nth + 1);
+    if (attrs.group && box.type !== 'group') members.push({ box, named: attrs.group, nth });
     seen.add(box.id);
     boxes.push(box);
   }
-  // A box whose group is gone (or that claims to be in itself, or in a box) is in no group.
-  const groups = new Set(boxes.filter((b) => b.type === 'group').map((b) => b.id));
-  for (const box of boxes) if (box.group && (box.type === 'group' || !groups.has(box.group))) delete box.group;
-  return boxes;
+  // A box whose group is gone (or is not a group) is in no group. Where a whole group was
+  // copied inside the file, both have the same id: the copy got a new one above, and the
+  // copies of its boxes go with it.
+  for (const { box, named, nth } of members) {
+    const same = groups.get(named);
+    if (same) box.group = (same[nth] || same[0]).id;
+  }
+  return boxes.flatMap((box) => (box.type === 'group' ? [box, ...strayText(box, boxes, seen)] : [box]));
+}
+
+// A group has no text of its own. Text under its line (another program put it there) is kept
+// as a note below the group's boxes, with the frame made taller to hold it.
+function strayText(group, boxes, seen) {
+  const { text } = group;
+  group.text = '';
+  if (!text) return [];
+  const w = Math.max(MIN_W, group.w - 2 * GROUP_PAD);
+  const lines = text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil((line.length * 8) / (w - 26))), 0);
+  const top = boxes.some((b) => b.group === group.id) ? group.h + TOP_GAP - GROUP_PAD : GROUP_HEAD;
+  group.h = Math.min(GROUP_MAX, Math.max(group.h, top + lines * 24 + 16 + GROUP_PAD));
+  // The id is always the same, so reading the file again finds the same note.
+  const id = seen.has(`${group.id}-text`) ? newId() : `${group.id}-text`;
+  return [{ id, type: 'text', x: group.x + GROUP_PAD, y: group.y + top, w, text, group: group.id }];
 }
 
 /** Boxes -> the page file's text. Boxes with nothing new in them come out exactly as before. */

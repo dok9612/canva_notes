@@ -9,7 +9,9 @@ import { renderMarkdown, toggleTask } from './md.js';
 import { createMenu } from './menu.js';
 
 /** What each type of box is called and how it is built. groups.js adds "group".
- *  build(record) fills a framed box; mount(box) => record replaces the whole frame. */
+ *  build(record) fills a framed box; mount(box) => record replaces the whole frame.
+ *  A type that holds other boxes also has members(box) => ids (they are copied and deleted
+ *  with it), duplicate(box) and deleted(box) => what to say when it is gone. */
 export const kinds = {
   text: { label: 'text box', build: (record) => renderText(record.box), items: (box) => [{ label: 'Edit', action: () => startEdit(box) }] },
   html: { label: 'embedded file', build: buildEmbed, items: embedItems },
@@ -141,7 +143,7 @@ export function renderText(box) {
 export function boxMenuItems(box) {
   return [
     ...kinds[box.type].items(box),
-    { label: 'Duplicate', action: () => duplicateBoxes([box.id]) },
+    { label: 'Duplicate', action: () => (kinds[box.type].duplicate ? kinds[box.type].duplicate(box) : duplicateBoxes([box.id])) },
     ...menuParts.flatMap((part) => part(box)),
     { label: 'Delete', danger: true, action: () => deleteBox(box) },
   ];
@@ -160,12 +162,18 @@ export function addTextBox(x, y, text = '', width = 480) {
   return addBox({ id: newId(), type: 'text', x: Math.max(0, Math.round(x)), y: Math.max(TOP_GAP, Math.round(y)), w: width, text });
 }
 
-/** Copy boxes a little down and to the right. Copies of a group's members join its copy. */
-export function duplicateBoxes(ids) {
-  const fresh = new Map([...ids].map((id) => [id, newId()]));
+/** These boxes and the ones that go wherever they go: a group brings its members. */
+export function withMembers(ids) {
+  const records = [...ids].map((id) => state.boxes.get(id)).filter(Boolean);
+  return new Set(records.flatMap(({ box }) => [box.id, ...(kinds[box.type].members?.(box) || [])]));
+}
+
+/** Copy boxes, a little down and to the right. Copies of a group's members join its copy. */
+export function duplicateBoxes(ids, { dx = 24, dy = 24 } = {}) {
+  const fresh = new Map([...withMembers(ids)].map((id) => [id, newId()]));
   for (const [id, copyId] of fresh) {
     const { box } = state.boxes.get(id);
-    const copy = { ...structuredClone(box), id: copyId, x: box.x + 24, y: box.y + 24 };
+    const copy = { ...structuredClone(box), id: copyId, x: box.x + dx, y: box.y + dy };
     if (fresh.has(copy.group)) copy.group = fresh.get(copy.group);
     mountBox(copy);
   }
@@ -183,10 +191,10 @@ export function removeBox(id) {
   emit('unmount', record);
 }
 
-/** Delete boxes, with a way back. */
+/** Delete boxes, with a way back. The boxes in a group go with it. */
 export function deleteBoxes(ids, message) {
   const page = state.current;
-  const gone = [...ids].map((id) => state.boxes.get(id)?.box).filter(Boolean);
+  const gone = [...withMembers(ids)].map((id) => state.boxes.get(id).box);
   for (const { id } of gone) removeBox(id);
   changed('Delete');
   toast(message, {
@@ -200,7 +208,8 @@ export function deleteBoxes(ids, message) {
 }
 
 export function deleteBox(box) {
-  deleteBoxes([box.id], box.type === 'html' ? 'Embedded file removed from the page.' : 'Text box deleted.');
+  const said = kinds[box.type].deleted?.(box);
+  deleteBoxes([box.id], said || (box.type === 'html' ? 'Embedded file removed from the page.' : 'Text box deleted.'));
 }
 
 // ---------- bringing the canvas in line with a list of boxes ----------
