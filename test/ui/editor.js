@@ -27,11 +27,7 @@ run('editor', { pages: { Work: '' } }, async (t) => {
   }
   /** A fresh box on the empty canvas, with `text` in it and the cursor at "|". */
   async function fresh(text = '') {
-    if (await page.locator('.editor').count()) {
-      await keyboard.press('Meta+a');
-      await keyboard.press('Backspace');
-      await keyboard.press('Escape');
-    }
+    await clear();
     await page.locator('#surface').click({ position: { x: 700, y: 120 } });
     await page.waitForSelector('.editor');
     if (!text) return;
@@ -46,6 +42,12 @@ run('editor', { pages: { Work: '' } }, async (t) => {
       });
     }, { value: text.replaceAll('|', ''), a, b: Math.max(a, b) });
   }
+  /** Take every box off the page. */
+  const clear = () => page.evaluate(async () => {
+    const [{ state }, { removeBox }, { commitEditing }] = await Promise.all(['core', 'boxes', 'editor'].map((name) => import(`/js/${name}.js`)));
+    commitEditing();
+    for (const id of [...state.boxes.keys()]) removeBox(id);
+  });
   /** Start with a text, play some keys, compare. */
   async function run1(label, start, script, expected) {
     await fresh(start);
@@ -326,5 +328,213 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     const pair = (await page.locator('.cm-matchingBracket').allInnerTexts()).join('');
     check('matching brackets are marked', pair === '()', pair);
     check('the line of the cursor is marked', await page.locator('.code-line.active').count() === 1);
+  });
+
+  /** The names in the list of suggestions, once it is decided whether there is one. */
+  const offered = async () => {
+    const names = await page.evaluate(async () => {
+      const { EditorView, completionStatus, currentCompletions } = await import('/vendor/codemirror.mjs');
+      const view = EditorView.findFromDOM(document.querySelector('.editor'));
+      while (completionStatus(view.state) === 'pending') await new Promise((done) => { setTimeout(done, 10); });
+      return currentCompletions(view.state).map((option) => option.label);
+    });
+    // A list that just appeared does not take Enter or Tab yet, lest it swallows a key meant for the text.
+    if (names.length) await page.waitForTimeout(90);
+    return names;
+  };
+  const list = (names) => JSON.stringify(names.slice(0, 12));
+  /** After typing, the list begins with `first` and has all of `names` in it. */
+  async function offers(label, start, script, first, ...names) {
+    await fresh(start);
+    await play(script);
+    const got = await offered();
+    check(label, got[0] === first && names.every((name) => got.includes(name)), list(got));
+  }
+  async function offersNothing(label, start, script) {
+    await fresh(start);
+    await play(script);
+    const got = await offered();
+    check(label, !got.length, list(got));
+  }
+  const settings = (patch) => page.evaluate(async (p) => (await import('/js/settings.js')).applySettings(p), patch);
+
+  await part('suggestions', async () => {
+    await offersNothing('nothing after one letter', py('|'), 'w');
+    await offers('keywords after two', py('|'), 'wh', 'while');
+    await offers('names near the cursor first', py('lower = 1\nlonger = 2\n|'), 'lo', 'longer', 'lower', 'locals');
+    await offers('methods of a list', py('nums = [3, 1]\n|'), 'nums.', 'append', 'sort', 'pop', 'extend');
+    await offers('what one letter more leaves of them', py('nums = [3, 1]\n|'), 'nums.so', 'sort');
+    await offers('methods of a dict of lists', py('graph = defaultdict(list)\n|'), 'graph[a].', 'append');
+    await offers('methods of a string', py('|'), '", ".jo', 'join');
+    await offers('what is in a module', py('|'), 'heapq.', 'heappush', 'heappop', 'heapify');
+    await offers('modules after import', py('|'), 'import he', 'heapq');
+    await offers('names after from … import', py('|'), 'from collections import de', 'deque', 'defaultdict');
+    await offers('names of the usual modules', py('|'), 'q = deq', 'deque');
+    await offers('what a class of the note has', py('class Node:\n    def __init__(self, val):\n        self.val = val\n        self.next = None\n    def last(self):\n        |'), 'self.', 'val', 'next', 'last');
+    await offers('a class from another block', `${py('class Trie:\n    def insert(self, word):\n        pass')}\n\n${py('t = Trie()\n|')}`, 't.', 'insert');
+    await offers('key= where it goes', py('|'), 'sorted(a, ke', 'key=');
+    await offers('inside the braces of an f-string', py('total = 1\n|'), 'print(f"{to', 'total');
+    await offers('words of another language in the note', `${py('handle_request = 1')}\n\n\`\`\`js\n|\n\`\`\``, 'han', 'handle_request');
+    await offers('keywords of other languages', '```js\n|\n```', 'fun', 'function');
+    await offers('and their types', '```java\n|\n```', 'Arr', 'Arrays', 'ArrayList', 'ArrayDeque');
+    await offers('tags in HTML', '```html\n|\n```', '<sect', 'section');
+    await offers('properties in CSS', '```css\na {\n  |\n}\n```', 'justify-c', 'justify-content');
+    await offersNothing('nothing in a string', py('total = 1\n|'), 'x = "to');
+    await offersNothing('nothing in a comment', py('total = 1\n|'), '# to');
+    await offersNothing('nothing where a new name is made up', py('total = 1\n|'), 'def to');
+    await offersNothing('nothing in a number', py('|'), 'x = 0x1fa');
+    await offersNothing('nothing in prose', '|', 'while for def re');
+    await offersNothing('nothing when the word is complete', py('tally = 1\n|'), 'tally');
+    await offersNothing('nothing in a block without a language', '```text\nabcd\n|\n```', 'abc');
+
+    await fresh(py('nums = []\n|'));
+    await play('nums.ap');
+    await offered();
+    await play('<Enter>');
+    await is('Enter takes the suggestion', py('nums = []\nnums.append|'));
+    await play('<Meta+z>');
+    await is('undo takes it back', py('nums = []\nnums.ap|'));
+    await fresh(py('|'));
+    await play('retu');
+    await offered();
+    await play('<Tab>');
+    await is('so does Tab', py('return|'));
+    await fresh(py('nums = []\n|'));
+    await play('nums.');
+    const methods = await offered();
+    await play('<ArrowDown><ArrowDown><Enter>');
+    await is('the arrow keys choose another one', py(`nums = []\nnums.${methods[2]}|`));
+    await fresh(py('lo = 1\nlonger = 2\n|'));
+    await play('return lo');
+    const both = await offered();
+    check('a whole word is offered together with longer ones', both[0] === 'lo' && both.includes('longer'), list(both));
+    await play('<Enter>');
+    await is('but Enter after it is a new line', py('lo = 1\nlonger = 2\nreturn lo\n|'));
+    await fresh(py('lo = 1\nlonger = 2\n|'));
+    await play('return lo');
+    await offered();
+    await play('<ArrowDown><Enter>');
+    await is('unless somebody went to the list', py('lo = 1\nlonger = 2\nreturn longer|'));
+    await fresh(py('longer = 2\n|'));
+    await play('lon');
+    await offered();
+    await play('<Escape>');
+    check('Escape closes the list', !(await offered()).length && await page.locator('.editor').count() === 1);
+    await play('g');
+    check('which stays closed for this word', !(await offered()).length);
+    await play(' lon');
+    check('but not for the next one', (await offered())[0] === 'longer');
+    await play('<Escape><Escape>');
+    check('Escape without a list ends editing', await page.locator('.editor').count() === 0);
+
+    await fresh(py('|'));
+    await play('whi');
+    await offered();
+    await play('<Tab>');
+    await is('a snippet, with the first place to fill in selected', py('while |condition|:\n    pass'));
+    await play('lo < hi<Tab>');
+    await is('Tab goes to the next one', py('while lo < hi:\n    |pass|'));
+    await play('lo += 1');
+    await is('where typing replaces it', py('while lo < hi:\n    lo += 1|'));
+    await fresh(py('|'));
+    await play('binary');
+    await offered();
+    await play('<Tab>');
+    const search = (lead, nums) => ['lo, hi = 0, len(NUMS) - 1', 'while lo <= hi:', '    mid = (lo + hi) // 2', '    if NUMS[mid] == target:', '        return mid',
+      '    if NUMS[mid] < target:', '        lo = mid + 1', '    else:', '        hi = mid - 1', 'return -1'].map((line) => lead + line.replace('NUMS', nums)).join('\n');
+    const text = async () => page.locator('.editor').evaluate((el) => el.value);
+    check('binary search comes as a function', await text() === py(`def binary_search(nums, target):\n${search('    ', 'nums')}`), JSON.stringify(await text()));
+    await play('a');
+    check('a name in several places is typed once', await text() === py(`def binary_search(a, target):\n${search('    ', 'a')}`), JSON.stringify(await text()));
+    await fresh(py('def find(self, nums, target):\n    |'));
+    await play('binary');
+    await offered();
+    await play('<Tab>');
+    check('inside a function only what goes there', await text() === py(`def find(self, nums, target):\n${search('    ', 'nums')}`), JSON.stringify(await text()));
+    await fresh(py('|'));
+    await play('bfs');
+    await offered();
+    await play('<Tab>');
+    check('what a snippet needs is imported', (await text()).startsWith('```python\nfrom collections import deque\n\n\ndef bfs(graph, start):\n    queue = deque([start])\n'), JSON.stringify(await text()));
+    await fresh('> ```python\n> |\n> ```');
+    await play('whi');
+    await offered();
+    await play('<Tab>');
+    await is('a snippet in a quote keeps the marks', '> ```python\n> while |condition|:\n>     pass\n> ```');
+    await fresh('- ```python\n  |\n  ```');
+    await play('whi');
+    await offered();
+    await play('<Tab>');
+    await is('and in a list the blanks', '- ```python\n  while |condition|:\n      pass\n  ```');
+
+    await fresh(py('nums = []\n|'));
+    await play('nums.');
+    await offered();
+    const popup = page.locator('.cm-tooltip.suggestions');
+    await popup.locator('li', { hasText: 'extend' }).click();
+    await is('a click takes a suggestion, and editing goes on', py('nums = []\nnums.extend|'));
+    await settings({ autocomplete: false });
+    await offersNothing('the setting turns it off', py('|'), 'whil');
+    await play('<Control+Space>');
+    check('though one can still ask for it', (await offered())[0] === 'while');
+    await settings({ autocomplete: true });
+
+    await offers('pages after [[', '|', 'see [[', 'Work');
+    await play('<Enter>');
+    await is('Enter closes the link', 'see [[Work]]|');
+    await run1('a link typed by hand stays as typed', '|', '[[Work]] and [[Work|that]]', '[[Work]] and [[Work|that]]|');
+  });
+
+  await part('languages', async () => {
+    const button = page.locator('.code-lang');
+    const picker = page.locator('.lang-picker');
+    const entries = () => picker.locator('[role=option]').allInnerTexts();
+    const focused = () => page.evaluate(() => document.activeElement.className);
+    await fresh(py('a = 1|'));
+    check('the first line of a block has a button with its language', await button.innerText() === 'Python');
+    await button.click();
+    check('a click opens the list', await picker.isVisible() && (await entries()).length > 20 && await picker.locator('.current').innerText() === 'Python');
+    check('with the focus in its field', await picker.locator('input').evaluate((el) => el === document.activeElement));
+    await keyboard.type('ja');
+    check('typing makes it shorter', JSON.stringify((await entries()).slice(0, 2)) === '["JavaScript","Java"]' || JSON.stringify((await entries()).slice(0, 2)) === '["Java","JavaScript"]', JSON.stringify(await entries()));
+    await play('<ArrowDown><ArrowUp>');
+    const name = await picker.locator('[aria-selected=true]').innerText();
+    await play('<Enter>');
+    await is('Enter takes the language; the cursor is where it was', `\`\`\`${name.toLowerCase()}\na = 1|\n\`\`\``);
+    check('and writing goes on', (await focused()).includes('editor') && await button.innerText() === name);
+    await play('<Meta+a><ArrowRight><Enter>```');
+    await is('the next block in this box has that language too', `\`\`\`${name.toLowerCase()}\na = 1\n\`\`\`\n\`\`\`${name.toLowerCase()}\n|\n\`\`\``);
+
+    await fresh('```py|\nx\n```');
+    await play('<Tab>');
+    check('Tab on that line goes to the button', (await focused()).includes('code-lang'));
+    await play('<Enter>rus<Enter>');
+    await is('Enter opens the list', '```rust\n|x\n```');
+    await button.click();
+    await play('<Escape>');
+    check('Escape closes it and nothing else', !await picker.isVisible() && (await focused()).includes('editor'));
+    await button.click();
+    await play('elixir<Enter>');
+    await is('any other word will do', '```elixir\n|x\n```');
+    await button.click();
+    await button.click();
+    check('a second click closes it', !await picker.isVisible() && (await focused()).includes('editor'));
+    await button.click();
+    await page.locator('#surface').click({ position: { x: 700, y: 620 } });
+    check('a click elsewhere ends it all', !await picker.isVisible() && await page.locator('.codeblock').count() === 1
+      && await page.locator('.editor').evaluate((el) => el.value) === '');
+
+    await fresh('```|py|\nx = 1\n```');
+    await play('ja');
+    const names = await offered();
+    check('names of languages while typing one', JSON.stringify(names) === '["java","javascript"]' || JSON.stringify(names) === '["javascript","java"]', list(names));
+    await play('va<Enter>');
+    await is('Enter after a whole name goes on to the code', '```java\n|x = 1\n```');
+    await fresh('```py|\n\n```');
+    await play('<Backspace><Backspace>js');
+    await play('<Enter>');
+    await is('also into an empty block', '```js\n|\n```');
+    await play('a<Meta+a><ArrowRight><Enter>```');
+    await is('a name typed by hand counts for the next block', '```js\na\n```\n```js\n|\n```');
   });
 });

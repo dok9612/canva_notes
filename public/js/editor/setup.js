@@ -4,11 +4,13 @@ import {
   rectangularSelection,
 } from '../../vendor/codemirror.mjs';
 import { codeEditing } from './code.js';
+import { completion } from './complete.js';
 import { fences } from './fence.js';
 import { keys } from './keys.js';
 import { look } from './look.js';
 import { notes } from './markdown.js';
 import { codeBlockAt, noteField } from './note.js';
+import { languageButtons } from './picker.js';
 import { wrapSelection } from './prose.js';
 import { settings } from '../settings.js';
 
@@ -44,6 +46,8 @@ export function extensions({ boxId, finish, onChange, onPaste, onBlur }) {
     placeholder('Type here. Markdown works.'),
     contentAttributes,
     fences(boxId),
+    completion(boxId),
+    languageButtons({ boxId, left: (to) => onBlur({ relatedTarget: to }) }),
     keys({ boxId, finish }),
     bySettings.of(chosen()),
     look,

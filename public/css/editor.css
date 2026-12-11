@@ -91,6 +91,18 @@
 .box .cm-editor .code-foot { padding: 0 12px; font: 8px/12px var(--mono); letter-spacing: 1px; color: var(--muted); }
 .cm-editor .code-line .md-code { all: unset; }
 
+/* The language, at the right end of the first line, where the rendered note has "Copy". */
+.cm-editor .code-lang {
+  position: absolute; inset-block: 3px; inset-inline-end: 4px; padding: 0 22px 0 8px; border: 0; border-radius: 6px;
+  font: 12px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--muted); cursor: pointer; background: transparent;
+}
+.cm-editor .code-lang::after {
+  content: ""; position: absolute; inset-inline-end: 9px; top: calc(50% - 4px); width: 5px; height: 5px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg;
+}
+.cm-editor .code-lang:hover, .cm-editor .code-lang[aria-expanded=true] { color: var(--text); background: var(--soft); }
+.cm-editor .code-lang:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; color: var(--text); }
+
 /* What belongs to the cursor: brackets, the same word elsewhere, further cursors. */
 .box .cm-editor .cm-selectionMatch, .box .cm-editor .cm-matchingBracket, .box .cm-editor .cm-nonmatchingBracket { background: none; color: inherit; }
 .box .cm-editor .code-line .cm-selectionMatch { background: color-mix(in srgb, var(--accent) 24%, transparent); border-radius: 2px; }
@@ -103,3 +115,66 @@
 }
 @keyframes extra-cursor { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .cm-editor .extra-cursor { animation: none; } }
+.box .cm-editor .cm-snippetField { background: color-mix(in srgb, var(--accent) 18%, transparent); border-radius: 2px; }
+.box .cm-editor .cm-snippetFieldPosition { border-color: var(--accent); }
+
+/* ---------- suggestions ---------- */
+/* They live in the page, not in the box: no box covers them or cuts them off. */
+.editor-popups { position: fixed; z-index: 50; }
+.cm-tooltip.suggestions {
+  padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text);
+  box-shadow: 0 8px 28px rgb(0 0 0 / .28); overflow: hidden;
+}
+.cm-tooltip.suggestions > ul {
+  min-width: 240px; max-width: min(480px, 94vw); max-height: min(268px, 45vh); scrollbar-width: thin;
+  font: 13px/20px ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+.cm-tooltip.suggestions > ul > li { display: flex; align-items: center; gap: 8px; padding: 3px 8px 3px 4px; border-radius: 6px; line-height: 20px; }
+.cm-tooltip.suggestions > ul > li[aria-selected] { background: var(--soft); color: var(--text); }
+.suggestions .cm-completionMatchedText { text-decoration: none; color: var(--accent); font-weight: 600; }
+.suggestions .cm-completionDetail {
+  flex: 0 1 auto; min-width: 0; margin: 0 0 0 auto; padding-inline-start: 18px; overflow: hidden; text-overflow: ellipsis;
+  font-style: normal; font-size: 12px; color: var(--muted);
+}
+.sign {
+  --sign: var(--muted); flex: none; width: 18px; height: 18px; border-radius: 5px; font-size: 11px; line-height: 18px; text-align: center;
+  color: var(--sign); background: color-mix(in srgb, var(--sign) 15%, transparent);
+}
+.sign-keyword { --sign: var(--tok-keyword); }
+.sign-function, .sign-method { --sign: var(--tok-title); }
+.sign-class, .sign-type, .sign-constant { --sign: var(--tok-number); }
+.sign-variable, .sign-parameter, .sign-property { --sign: var(--tok-attr); }
+.sign-snippet, .sign-language, .sign-page, .sign-module { --sign: var(--accent); }
+
+/* ---------- the list of languages ---------- */
+.lang-picker {
+  box-sizing: border-box; width: 230px; padding: 6px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg); color: var(--text); box-shadow: 0 8px 28px rgb(0 0 0 / .28);
+}
+.lang-picker input {
+  box-sizing: border-box; width: 100%; padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); outline-offset: 0;
+}
+.lang-picker ul { margin: 6px 0 0; padding: 0; max-height: min(264px, 45vh); overflow: auto; overscroll-behavior: contain; list-style: none; scrollbar-width: thin; }
+.lang-picker li { padding: 5px 10px; border-radius: 6px; line-height: 20px; cursor: pointer; }
+.lang-picker li:hover { background: var(--panel); }
+.lang-picker li[aria-selected=true] { background: var(--soft); }
+.lang-picker li.current::after { content: "\2713"; float: inline-end; color: var(--accent); }
+.lang-picker li.none { color: var(--muted); cursor: default; background: none; }
+@supports (position-area: block-end) {
+  .lang-picker:not(.js-pos) {
+    inset: auto; margin: 4px 0; position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+.lang-picker.js-pos { position: fixed; inset: auto; margin: 0; }
+/* Room for a finger; and where the keyboard takes half of the screen, the list is at the top. */
+@media (pointer: coarse) {
+  .cm-tooltip.suggestions > ul > li { padding-block: 9px; }
+  .lang-picker li { padding-block: 11px; }
+  .lang-picker input { font-size: 16px; padding-block: 9px; }
+  .cm-editor .code-lang { padding-inline: 12px 26px; }
+}
+@media (pointer: coarse) and (max-width: 640px) {
+  .lang-picker, .lang-picker:not(.js-pos) { position: fixed; position-area: none; inset: 8px 8px auto; width: auto; margin: 0; }
+  .lang-picker ul { max-height: 34vh; }
+}

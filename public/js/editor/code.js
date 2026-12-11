@@ -240,7 +240,7 @@ const PAIRS = {
   html: ['"', "'"], xml: ['"', "'"],
 };
 // In f"|" the quote that follows ends the string: a bracket may close itself in front of it.
-const IN_FSTRING = /^(?:[^'"#]|(['"])(?:\\.|(?!\1).)*\1)*\b(?:[ft]r?|r[ft])(['"])(?:\\.|(?!\2).)*$/i;
+export const IN_FSTRING = /^(?:[^'"#]|(['"])(?:\\.|(?!\1)[^\\])*\1)*\b(?:[ft]r?|r[ft])(['"])(?:\\.|(?!\2)[^\\])*$/i;
 const pairsIn = (id, text) => ({
   brackets: PAIRS[id] || ['(', '[', '{', '"', "'"],
   before: `)]}:;>,${id === 'python' && IN_FSTRING.test(text) ? '"\'' : ''}`,

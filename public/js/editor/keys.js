@@ -1,11 +1,13 @@
 // Which key does what. What a key means depends on where the cursor is: in code or in prose.
 import {
-  Prec, closeCompletion, defaultKeymap, historyKeymap, keymap, selectNextOccurrence, simplifySelection,
+  Prec, defaultKeymap, historyKeymap, keymap, selectNextOccurrence, simplifySelection,
 } from '../../vendor/codemirror.mjs';
 import * as code from './code.js';
+import { acceptOnEnter, acceptOnTab, closeList } from './complete.js';
 import { enterAtFence } from './fence.js';
 import * as lines from './lines.js';
 import { codeBlockAt } from './note.js';
+import { toLanguage } from './picker.js';
 import * as prose from './prose.js';
 
 // Pick the command for where the cursor is.
@@ -19,11 +21,17 @@ const mine = (bindings) => bindings.map((binding) => ({ ...binding, preventDefau
 export function keys({ boxId, finish }) {
   const done = (view) => { finish(view); return true; };
   // Escape closes a popup or drops the extra cursors first.
-  const escape = (view) => closeCompletion(view) || (view.state.selection.ranges.length > 1 && simplifySelection(view)) || done(view);
+  const escape = (view) => closeList(view) || (view.state.selection.ranges.length > 1 && simplifySelection(view)) || done(view);
   return [
     Prec.high(keymap.of([
-      { key: 'Enter', run: (view) => enterAtFence(view, boxId) || either(code.enter, prose.enter)(view), shift: either(code.enter, prose.breakLine) },
-      { key: 'Tab', run: either(code.tab, prose.tab), shift: either(code.shiftTab, prose.shiftTab) },
+      {
+        key: 'Enter', run: (view) => acceptOnEnter(view) || enterAtFence(view, boxId) || either(code.enter, prose.enter)(view),
+        shift: either(code.enter, prose.breakLine),
+      },
+      {
+        key: 'Tab', run: (view) => acceptOnTab(view) || toLanguage(view) || either(code.tab, prose.tab)(view),
+        shift: either(code.shiftTab, prose.shiftTab),
+      },
       { key: 'Backspace', run: either(code.backspace, prose.backspace), shift: either(code.backspace, prose.backspace) },
       { key: 'Delete', run: either(code.deleteForward, no) },
       { mac: 'Mod-Backspace', run: either(code.clearLine, no) },

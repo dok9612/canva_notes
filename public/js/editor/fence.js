@@ -24,8 +24,37 @@ const madeBlock = StateField.define({
 // ---------- the language of the next block ----------
 // Each box remembers what was chosen in it last, for as long as the app is open.
 const chosen = new Map();
-export const rememberLanguage = (boxId, word) => chosen.set(boxId, word);
-export const nextLanguage = (boxId) => chosen.get(boxId) ?? settings.codeLang;
+const rememberLanguage = (boxId, word) => chosen.set(boxId, word);
+const nextLanguage = (boxId) => chosen.get(boxId) ?? settings.codeLang;
+
+// A name typed by hand on the first line of a block counts as chosen, too.
+const noteLanguage = (boxId) => EditorView.updateListener.of(({ docChanged, state, transactions }) => {
+  if (!docChanged || !transactions.some((tr) => tr.isUserEvent('input.type') || tr.isUserEvent('delete'))) return;
+  const at = cursorOf(state);
+  const block = at && noteOf(state).info[at.line].block;
+  if (block?.kind !== 'code' || at.line !== block.open || at.ch < block.wordFrom || at.ch > block.wordTo) return;
+  const word = at.text.slice(block.wordFrom, block.wordTo);
+  if (findLanguage(word)) rememberLanguage(boxId, word);
+});
+
+/** Make `word` the language of the block that begins on line `n`. */
+export function setLanguage(view, boxId, n, word) {
+  const { state } = view;
+  const { block } = noteOf(state).info[n];
+  const line = state.doc.line(n + 1);
+  const changes = state.changes({ from: line.from + block.wordFrom, to: line.from + block.wordTo, insert: word });
+  const { head } = state.selection.main;
+  const spec = { changes, userEvent: 'input.complete', scrollIntoView: true };
+  // From the first line the cursor goes on to the code; in the code it stays where it was.
+  if (head >= line.from && head <= line.to && block.close !== n + 1 && n + 1 < state.doc.lines) {
+    spec.selection = { anchor: changes.mapPos(codeStart(state, n + 1)) };
+  }
+  rememberLanguage(boxId, word);
+  view.dispatch(spec);
+}
+
+// Where the code of line `n` begins, behind what a list or quote puts in front of it.
+const codeStart = (state, n) => state.doc.line(n + 1).from + noteOf(state).info[n].start;
 
 // ---------- the third backtick ----------
 const splice = (lines, from, count, ...fresh) => [...lines.slice(0, from), ...fresh, ...lines.slice(from + count)];
@@ -166,6 +195,13 @@ export function enterAtFence(view, boxId) {
     return true;
   }
 
+  // At the end of the first line of a block, with an empty line below: go there.
+  if (block?.kind === 'code' && at.line === block.open && at.ch === at.text.length && at.line + 1 < note.lines.length
+    && at.line + 1 !== block.close && !note.lines[at.line + 1].slice(note.info[at.line + 1].start).trim()) {
+    view.dispatch({ selection: EditorSelection.cursor(codeStart(state, at.line + 1)), scrollIntoView: true, userEvent: 'select' });
+    return true;
+  }
+
   // $$ on its own line.
   const text = at.text.slice(note.info[at.line].start);
   if (text.trim() === '$$' && at.ch === at.text.length && opensFormula(note, at.line)) {
@@ -206,6 +242,7 @@ function opensFormula(note, n) {
 export function fences(boxId) {
   return [
     madeBlock,
+    noteLanguage(boxId),
     Prec.highest(EditorView.inputHandler.of((view, from, to, text, insert) => (
       text === '`' && !composing(view) && !view.state.readOnly && onBacktick(view, boxId, from, to, insert)
     ))),

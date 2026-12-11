@@ -582,3 +582,129 @@ test('from a character of the rendered text to its place in the Markdown', async
   assert.equal(map('nothing alike', 'xyz| xyz'), null);
   for (const line of ['a `b` $c$ ![d](e) [f](g) [[h]] <i> &amp; \\*', '`` ` `` <https://x.y> [a][b]']) assert.equal(bare(line).length, line.length);
 });
+
+test('Python: what is in front of a dot', async () => {
+  const { analyse, typeBefore } = await load('python-types.js');
+  // "|" is where the dot was typed (unless it stands between blanks, as in "int | None").
+  const kind = (code) => {
+    const at = code.search(/\|(?! None)/);
+    const lines = `${code.slice(0, at)}.${code.slice(at + 1)}`.split('\n');
+    const row = code.slice(0, at).split('\n').length - 1;
+    const show = (type) => (type ? type.kind + (type.name ? `:${type.name}` : '') : null);
+    return show(typeBefore(analyse(lines), row, at - (code.lastIndexOf('\n', at - 1) + 1)));
+  };
+  const is = (code, expected) => assert.equal(kind(code), expected, code);
+  is('x = []\nx|', 'list');
+  is('x = [0] * n\nx|', 'list');
+  is('x = [[0] * m for _ in range(n)]\nx[0]|', 'list');
+  is('x = {}\nx|', 'dict');
+  is('x = {1: "a"}\nx[1]|', 'str');
+  is('x = {1, 2}\nx|', 'set');
+  is('x = {c: [] for c in s}\nx[c]|', 'list');
+  is('x = {c for c in s}\nx|', 'set');
+  is('x = set()\nx|', 'set');
+  is('x = "a b"\nx|', 'str');
+  is('x = f"{a}"\nx|', 'str');
+  is('"".join(a)|', 'str');
+  is('", "|', 'str');
+  is('words = line.strip().split()\nwords|', null);
+  is('line = input()\nline.strip().split()|', 'list');
+  is('line = input()\nfor word in line.split():\n    word|', 'str');
+  is('x = (1, "a")\nx|', 'tuple');
+  is('a, b = [], {}\nb|', 'dict');
+  is('a = b = set()\na|', 'set');
+  is('q = deque([root])\nq|', 'deque');
+  is('q = collections.deque()\nq|', 'deque');
+  is('import collections as c\nq = c.Counter(s)\nq|', 'Counter');
+  is('count = Counter(words)\nfor word, n in count.most_common(3):\n    n|', 'int');
+  is('graph = defaultdict(list)\ngraph[a]|', 'list');
+  is('graph = defaultdict(lambda: defaultdict(set))\ngraph[a][b]|', 'set');
+  is('graph = defaultdict(list)\nfor node in graph[a]:\n    node|', null);
+  is('heap = [(0, "a")]\ncost, name = heapq.heappop(heap)\nname|', 'str');
+  is('heapq|', 'module:heapq');
+  is('import heapq as hq\nhq|', 'module:heapq');
+  is('def f(nums: List[List[int]], s: str = ""):\n    nums[0]|', 'list');
+  is('def f(nums: List[List[int]], s: str = ""):\n    s|', 'str');
+  is('def f(a=[]):\n    a|', 'list');
+  is('def f(a: "Optional[Dict[str, int]]"):\n    a|', 'dict');
+  is('def f(a: dict[str, set[int]] | None):\n    for k, v in a.items():\n        v|', 'set');
+  is('def f() -> list[str]:\n    pass\nf()[0]|', 'str');
+  is('def f():\n    out = []\n    return out\nf()|', 'list');
+  is('class Node:\n    def __init__(self):\n        self.kids = {}\n        self|', 'instance');
+  is('class Node:\n    def __init__(self):\n        self.kids = {}\n    def add(self):\n        self.kids|', 'dict');
+  is('class Node:\n    def __init__(self):\n        self.kids = {}\nnode = Node()\nnode.kids|', 'dict');
+  is('class A:\n    def __init__(self):\n        self.x = []\nclass B(A):\n    pass\nB().x|', 'list');
+  is('def f(head: Optional[ListNode]):\n    head.next|', 'ListNode');
+  is('node = root\nwhile node:\n    node = node.left\n    node|', null);
+  is('def f(node: TreeNode):\n    while node:\n        node = node.left\n        node|', 'TreeNode');
+  is('while (line := input()):\n    line|', 'str');
+  is('with open(p) as f:\n    f|', 'file');
+  is('m = re.match(p, s)\nm|', 'Match');
+  is('rows = [w.strip()| for w in open(p)]', 'str');
+  is('[w| for w in "a b".split()]', 'str');
+  is('x = sorted(d)\nx|', 'list');
+  is('x = a or []\nx|', 'list');
+  is('x = [] if a else {}\nx|', 'list');
+  is('x = n // 2\nx|', 'int');
+  is('x = a < b\nx|', 'bool');
+  // The nearest one above counts; a later one if there is none.
+  is('x = []\nx = ""\nx|\nx = {}', 'str');
+  is('x|\nx = {}', 'dict');
+  is('def f():\n    x = []\ndef g():\n    x|', null);
+  is('string = []\nstring|', 'list');
+  is('def f(string):\n    string|', null);
+  is('string|', 'module:string');
+  is('x|', null);
+  // Nothing in here may go round for ever, or trip over a name that JavaScript knows.
+  is('a = b\nb = a\na|', null);
+  is('def f():\n    return f()\nf()|', null);
+  is('constructor|', null);
+  is('toString = hasOwnProperty()\ntoString|', null);
+  // While a bracket is still open, the lines below are read all the same.
+  is('x = foo(y|\ny = []', 'list');
+});
+
+test('Python: names that can be used', async () => {
+  const { analyse, membersOf, namesAt, typeBefore, isImported } = await load('python-types.js');
+  const names = (code, row, indent) => namesAt(analyse(code.split('\n')), row, indent).map((n) => `${n.name}${n.args || ''}${n.type ? `: ${n.type}` : ''}`);
+  const code = 'import heapq\nfrom collections import deque\nLIMIT = 10\ndef solve(nums: List[int], *rest, k=0):\n    seen = set()\n    for i, n in enumerate(nums):\n        n\n\nclass Tree(Base):\n    size = 0\n    def add(self, value):\n        self.root = value\n        val';
+  assert.deepEqual(names(code, 6, 8), ['nums: list', 'rest: tuple', 'k: int', 'seen: set', 'i: int', 'n: int', 'heapq: module', 'deque: known', 'LIMIT: int', 'solve(nums, *rest, k): function', 'Tree: class']);
+  assert.deepEqual(names(code, 12, 8).slice(0, 2), ['self: instance', 'value']);
+  assert.deepEqual(names(code, 7, 0)[0], 'heapq: module');
+  assert.deepEqual(names('def f(a):\n', 1, 4), ['a', 'f(a): function']);
+  const model = analyse(`${code}\n        self.`.split('\n'));
+  const members = membersOf(typeBefore(model, 13, 12));
+  assert.deepEqual(members.map((m) => `${m.kind} ${m.name}${m.args || ''}`), ['property root', 'property size', 'method add(value)']);
+  assert.equal(isImported(model, 'deque'), true);
+  assert.equal(isImported(model, 'Counter'), false);
+  assert.equal(isImported(analyse(['from collections import *']), 'Counter'), true);
+});
+
+test('Python: half-written code never makes the suggestions fail', async () => {
+  const { analyse, membersOf, namesAt, typeBefore } = await load('python-types.js');
+  const code = `from collections import (deque,
+    Counter as C)
+@cache
+class A(B, metaclass=M):
+    x: int = 3
+    async def f(self, *, a: "List[int]" = [1, 2], **kw) -> Dict[str, 'A']:
+        """Docs "quoted" """
+        with open(a) as f, lock: self.y, (z, *w) = f"{a!r:>{b}}", [*q, (1,)]
+        for i, (j, k) in enumerate(zip(a, b)): yield {**kw, 'a': lambda x, y=1: x[y:]}
+        return [x := 1 for c in d if not e for g in h] or {1: 2}[0].get(a)[::2] if t else -b ** 2
+    z = y = not x and 1.5e3 is 0x1f
+del x; global q
+try: pass
+except (A, B) as err: print(err, sep='')`;
+  for (let cut = 0; cut <= code.length; cut++) {
+    for (const text of [code.slice(0, cut), `${code.slice(0, cut)}.${code.slice(cut)}`, code.slice(cut)]) {
+      const lines = text.split('\n');
+      const row = code.slice(0, cut).split('\n').length - 1;
+      const at = Math.min(row, lines.length - 1);
+      const model = analyse(lines);
+      const type = typeBefore(model, at, cut - (code.lastIndexOf('\n', cut - 1) + 1));
+      if (type) membersOf(type);
+      namesAt(model, at, 0);
+    }
+  }
+});
