@@ -234,6 +234,10 @@ run('mobile', { pages, files }, async (t) => {
     await t.sleep(450); // not a double tap
     await p.tap(text);
     check('a second tap edits it', await until(async () => (await p.editing()) === 'a'));
+    if (await p.page.locator('.cm-content').count()) { // the new editor is told where the tap was
+      const cursor = await p.page.locator('.editor').evaluate((el) => el.selectionStart);
+      check('…with the cursor where the finger is', cursor >= 2 && cursor <= '# Hello'.length, String(cursor));
+    }
     check('the keyboard row and “Done” are there', await p.is('.keys') && await p.is('.edit-done'));
     await p.shot('editing');
     await p.page.keyboard.type(' and more');
@@ -690,12 +694,13 @@ run('mobile', { pages, files }, async (t) => {
       await t.sleep(250); // let it slide in
       const under = await p.inPage((inset) => {
         const modal = document.querySelector('dialog:modal');
-        return [...document.querySelectorAll('button, input, select, h1, h2, dialog, .lang-picker')].filter((el) => {
-          if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || el.closest('.surface, [inert], .visually-hidden, .keys-strip')) return false;
+        return [...document.querySelectorAll('button, input, select, h1, h2, dialog, .menu-pop, .lang-picker')].filter((el) => {
+          if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || el.closest('[inert], .visually-hidden, .keys-strip')) return false;
+          if (el.closest('.surface') && !el.closest('.menu-pop')) return false;
           if (modal && !modal.contains(el)) return false;
           const r = el.getBoundingClientRect();
           // What a list has scrolled out of view does not count.
-          const list = el.parentElement.closest('nav, dialog, .lang-picker')?.getBoundingClientRect();
+          const list = el.parentElement.closest('nav, dialog, .menu-pop, .lang-picker')?.getBoundingClientRect();
           if (list && (r.top < list.top || r.bottom > list.bottom)) return false;
           return r.top < inset.top || r.left < inset.left || r.right > innerWidth - inset.right || r.bottom > innerHeight - inset.bottom + 14;
         }).map((el) => `${el.tagName}.${el.className}#${el.id} ${Math.round(el.getBoundingClientRect().left)},${Math.round(el.getBoundingClientRect().top)}`).slice(0, 4).join('; ');
@@ -715,6 +720,20 @@ run('mobile', { pages, files }, async (t) => {
     await p.tapOn('.drawer-close');
     await p.tap(await p.centre('.box[data-id="a"] .md h1'));
     await until(async () => (await p.picked()) === 'a');
+    await p.tapOn('.box[data-id="a"] .menu-trigger');
+    await clear('the menu of a box');
+    await p.page.keyboard.press('Escape');
+    // From any height, also where the menu just does not fit above the finger.
+    for (let y = height - 30; y > 60; y -= 30) {
+      await p.inPage(([x, y]) => { document.querySelector('.box[data-id="a"] .box-bar').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y })); }, [width - 30, y]);
+      await p.frame();
+      await p.frame();
+      const r = await p.page.locator('.menu-pop:popover-open').boundingBox();
+      if (r.y >= inset.top && r.y + r.height <= height - inset.bottom && r.x >= inset.left && r.x + r.width <= width - inset.right) continue;
+      check(`…wherever the menu is opened (${way})`, false, `at ${y}: ${JSON.stringify(r)}`);
+      break;
+    }
+    await p.page.keyboard.press('Escape');
     await p.tapOn('.box[data-id="a"] .touch-edit');
     await until(async () => (await p.editing()) === 'a');
     await clear('writing');

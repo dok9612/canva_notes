@@ -132,6 +132,8 @@ window.addEventListener('pointercancel', () => ring.remove(), true);
 // that stays on a small screen, beside the finger instead of under it. And on a canvas that
 // is scaled with a transform (see zoom.js) "at the pointer" would be somewhere else.
 const EDGE = 8;
+/** What the clock, the camera and the line at the bottom of an iPhone cover (css/mobile.css). */
+const covered = () => getComputedStyle(document.documentElement).getPropertyValue('--safe').trim().split(/\s+/).map((px) => parseFloat(px) || 0);
 let spot = null;   // where the menu was asked for, if not with its button
 let placed = null; // the menu that was placed here
 
@@ -147,12 +149,13 @@ function place(pop, at) {
   // As large as the rest of the app, whatever the canvas zoom around it.
   pop.style.zoom = String(1 / (pop.parentElement.currentCSSZoom ?? 1));
   const { offsetWidth: w, offsetHeight: h } = pop;
-  const vw = document.documentElement.clientWidth;
-  const vh = window.visualViewport?.height ?? window.innerHeight;
+  const [safeTop, safeRight = 0, safeBottom = 0, safeLeft = 0] = covered();
+  const right = document.documentElement.clientWidth - safeRight - EDGE;
+  const bottom = (window.visualViewport?.height ?? window.innerHeight) - safeBottom - EDGE;
   const below = from.y + 4;
-  const top = below + h <= vh - EDGE ? below : (from.above ?? from.y) - 4 - h;
-  pop.style.left = `${Math.max(EDGE, Math.min(from.x, vw - w - EDGE))}px`;
-  pop.style.top = `${Math.max(EDGE, Math.min(top, vh - h - EDGE))}px`;
+  const top = below + h <= bottom ? below : (from.above ?? from.y) - 4 - h;
+  pop.style.left = `${Math.max(safeLeft + EDGE, Math.min(from.x, right - w))}px`;
+  pop.style.top = `${Math.max(safeTop + EDGE, Math.min(top, bottom - h))}px`;
 }
 
 document.addEventListener('beforetoggle', (e) => {

@@ -124,7 +124,7 @@ function onBoxTap(record, e) {
   const task = !far && taskNear(record, e);
   if (task) task.click();
   else if (record.frame && (again || !far) && e.target.closest('.box-body')) use(record);
-  else if (again && box.type === 'text') startEdit(box);
+  else if (again && box.type === 'text') startEdit(box, e); // with the cursor at the finger
   else pick(record);
   return true;
 }
