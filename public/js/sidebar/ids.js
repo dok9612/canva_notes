@@ -93,11 +93,13 @@ export function childrenOf(tree, folder) {
  * before it, else the nearest in the whole list. `stays(id)` tells which pages remain.
  */
 export function neighbourOf(tree, node, stays) {
-  const near = (ids, at) => ids.slice(Math.max(at, 0)).find(stays) || ids.slice(0, Math.max(at, 0)).findLast(stays) || null;
+  const open = (n) => n.type === 'page' && stays(n.id);
+  const near = (nodes, at) => nodes.slice(Math.max(at, 0)).find(open) || nodes.slice(0, Math.max(at, 0)).findLast(open);
   const siblings = childrenOf(tree, folderOf(node.id)) || [];
-  const all = pagesIn(tree).map((p) => p.id);
-  return near(siblings.map((n) => (n.type === 'page' ? n.id : '')), siblings.findIndex((n) => sameNode(n, node)))
-    || near(all, all.findIndex((id) => id === node.id || isInside(id, node.id)));
+  const all = pagesIn(tree);
+  const next = near(siblings, siblings.findIndex((n) => sameNode(n, node)))
+    || near(all, all.findIndex((p) => p.id === node.id || isInside(p.id, node.id)));
+  return next ? next.id : null;
 }
 
 const levelsIn = (nodes) => nodes.reduce((n, node) => (node.type === 'folder' ? Math.max(n, 1 + levelsIn(node.children)) : n), 0);

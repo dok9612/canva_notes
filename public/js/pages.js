@@ -72,8 +72,9 @@ async function findAgain(id, times) {
   return null;
 }
 
-/** A page or folder has a new id: the open page, its address, the zoom and the sidebar go along. */
-function follow(change) {
+/** A page or folder has a new id, { kind, from, to }: the open page, its address, the zoom and
+ *  the sidebar go along. */
+export function follow(change) {
   if (change.from === change.to) return;
   changes.push(change);
   for (const id of state.pages) {

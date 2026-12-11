@@ -699,6 +699,15 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
     check('and opened from it', await isOpen('DSA/Heaps', phone));
     await phone.locator('#crumbs .crumb').tap();
     check('a folder above the name opens the drawer at that folder', await until(async () => await focusedRow(phone) === 'DSA/'));
+    const drawer = phone.locator('.app.drawer-open');
+    await phone.keyboard.press(`${MOD}+\\`);
+    const closed = await drawer.count();
+    await phone.keyboard.press(`${MOD}+k`);
+    check('with a keyboard the shortcuts work on the drawer', closed === 0 && await drawer.count() === 1
+      && await phone.evaluate(() => document.activeElement.id) === 'page-filter');
+    await phone.keyboard.type('heap');
+    await phone.keyboard.press('Escape');
+    check('Escape puts it away again', await drawer.count() === 0 && await phone.evaluate(() => document.getElementById('page-filter').value) === '');
   }
   await phone.context().close();
 });

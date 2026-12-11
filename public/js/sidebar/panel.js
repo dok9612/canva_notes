@@ -16,6 +16,9 @@ const edge = $('sidebar-edge');
 const button = $('toggle-sidebar');
 // Whether the sidebar stands beside the page. css/sidebar.css decides; only there it has its button.
 const beside = () => isShown(button);
+// Where it is a drawer, js/touch/ opens and closes it, with buttons of its own.
+const drawerOpen = () => Boolean(document.querySelector('.app.drawer-open'));
+const moveDrawer = (open) => document.querySelector(open ? '.drawer-toggle' : '.drawer-close')?.click();
 
 let saved = { width: WIDTH, hidden: false };
 try { saved = { ...saved, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* nothing remembered */ }
@@ -87,7 +90,7 @@ function show(shown) {
 show(!saved.hidden);
 
 function toggleSidebar() {
-  if (!beside()) { document.querySelector('.drawer-toggle')?.click(); return; }
+  if (!beside()) { moveDrawer(!drawerOpen()); return; }
   const hidden = isShown(sidebar);
   // The keyboard must not be left inside something that is gone.
   if (hidden && sidebar.contains(document.activeElement)) button.focus();
@@ -102,10 +105,16 @@ document.addEventListener('keydown', (e) => {
   toggleSidebar();
 });
 
+let drawn = false; // the drawer was opened by peekSidebar()
 /** Make sure the sidebar can be seen, without remembering it as shown. */
 export function peekSidebar() {
-  if (beside()) show(true);
-  else if (getComputedStyle(sidebar).visibility === 'hidden') document.querySelector('.drawer-toggle')?.click();
+  if (beside()) { show(true); return; }
+  drawn = !drawerOpen();
+  moveDrawer(true);
 }
 /** Back to how it was before peekSidebar(). */
-export function endPeek() { show(!saved.hidden); }
+export function endPeek() {
+  if (beside()) show(!saved.hidden);
+  else if (drawn) moveDrawer(false);
+  drawn = false;
+}
