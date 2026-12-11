@@ -118,25 +118,32 @@ async function writeAtomic(file, data) {
 const store = require('./lib/store')({ VAULT, META_DIR, HttpError, cleanPageName, writeAtomic, onChange: announce });
 
 // App settings live in the vault, so they survive a change of port or browser.
-const THEMES = ['dark', 'light', 'system'];
-const DEFAULT_SETTINGS = { theme: 'dark', embedTheme: true };
+// Each one: its default, and the test a new value must pass.
+const bool = (v) => typeof v === 'boolean';
+const oneOf = (...list) => (v) => list.includes(v);
+const SETTINGS = {
+  theme: ['dark', oneOf('dark', 'light', 'system')],
+  embedTheme: [true, bool],
+  // The canvas: snap boxes to each other with guide lines; the edge of a box that has none of its own.
+  snap: [true, bool],
+  boxBorder: ['none', oneOf('none', 'solid', 'dashed', 'dotted')],
+  // The editor: the language a new ``` block starts with, and what it does as you type.
+  codeLang: ['python', (v) => typeof v === 'string' && /^[\w+#.-]{0,30}$/.test(v)],
+  closeBrackets: [true, bool],
+  autocomplete: [true, bool],
+  lineNumbers: [true, bool],
+};
 async function readSettings() {
   let saved = {};
-  try { saved = JSON.parse(await fsp.readFile(SETTINGS_FILE, 'utf8')) || {}; } catch { /* first run */ }
-  return {
-    theme: THEMES.includes(saved.theme) ? saved.theme : DEFAULT_SETTINGS.theme,
-    embedTheme: typeof saved.embedTheme === 'boolean' ? saved.embedTheme : DEFAULT_SETTINGS.embedTheme,
-  };
+  try { saved = JSON.parse(await fsp.readFile(SETTINGS_FILE, 'utf8')) || {}; } catch { /* first run, or a damaged file */ }
+  return Object.fromEntries(Object.entries(SETTINGS).map(([key, [fallback, ok]]) => [key, ok(saved[key]) ? saved[key] : fallback]));
 }
 async function writeSettings(patch) {
   const next = await readSettings();
-  if ('theme' in patch) {
-    if (!THEMES.includes(patch.theme)) throw new HttpError(400, 'Unknown theme');
-    next.theme = patch.theme;
-  }
-  if ('embedTheme' in patch) {
-    if (typeof patch.embedTheme !== 'boolean') throw new HttpError(400, 'embedTheme must be true or false');
-    next.embedTheme = patch.embedTheme;
+  for (const [key, [, ok]] of Object.entries(SETTINGS)) {
+    if (!(key in patch)) continue;
+    if (!ok(patch[key])) throw new HttpError(400, `That is not a valid value for ${key}.`);
+    next[key] = patch[key];
   }
   await fsp.mkdir(META_DIR, { recursive: true });
   await writeAtomic(SETTINGS_FILE, JSON.stringify(next, null, 2));
