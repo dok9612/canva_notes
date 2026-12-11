@@ -904,7 +904,7 @@ async function otherPages(t) {
 
   await page.locator('#page-title').fill('Renamed');
   await page.keyboard.press('Enter');
-  await t.until(() => fs.existsSync(path.join(t.vault, 'Renamed.md')));
+  await t.until(() => page.evaluate(() => document.title.startsWith('Renamed') && location.hash.endsWith('/Renamed')));
   await t.open('Other');
   await t.open('Renamed');
   await h.key('Meta+z', 2);
