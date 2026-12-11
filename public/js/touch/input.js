@@ -14,7 +14,7 @@ export const usingFinger = () => finger;
 
 function notice(e) {
   const next = e.pointerType !== 'mouse';
-  if (next === finger) return;
+  if (next === finger || !e.isTrusted) return; // (a script can press things too)
   finger = next;
   root.classList.toggle('touch', finger);
 }

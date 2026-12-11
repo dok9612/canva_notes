@@ -368,7 +368,8 @@ run('mobile', { pages, files }, async (t) => {
     await t.sleep(300);
     check('…which stays when the finger goes up', await menu().count() === 1 && (await p.picked()) === '');
     const r = await menu().boundingBox();
-    check('…next to the finger and all on screen', Math.abs(r.x - heading.x) < 60 && r.x >= 0 && r.x + r.width <= 412 && r.y > 0 && r.y + r.height <= 839, JSON.stringify([heading, r]));
+    const beside = r.y >= heading.y || r.y + r.height <= heading.y;
+    check('…next to the finger and all on screen', beside && r.x <= heading.x && r.x + r.width >= heading.x && r.x >= 0 && r.x + r.width <= 412 && r.y > 0 && r.y + r.height <= 839, JSON.stringify([heading, r]));
     await p.tap({ x: 380, y: 800 });
     check('a tap beside it closes it', await until(async () => !(await menu().count())));
     const still = await p.scroll();
@@ -557,18 +558,19 @@ run('mobile', { pages, files }, async (t) => {
     await until(async () => (await p.picked()) === 'a');
     await p.tapOn('.box[data-id="a"] .touch-edit');
     await until(async () => (await p.editing()) === 'a');
-    await p.inPage(() => {
-      const put = EventTarget.prototype.dispatchEvent;
-      window.calls = [];
+    const calls = await p.inPage(async () => {
+      const calls = [];
       const real = window.fetch;
       window.fetch = (url, options) => { calls.push({ method: options?.method, keepalive: Boolean(options?.keepalive) }); return real(url, options); };
-      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
-      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
       document.querySelector('.editor').focus();
       document.execCommand('insertText', false, ' on the train');
-      put.call(document, new Event('visibilitychange'));
+      await new Promise((done) => { setTimeout(done, 50); }); // much less than the pause that saves
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await 0;
+      return calls;
     });
-    const calls = await p.inPage(() => window.calls);
     check('switching to another app saves at once what was typed', calls.some((c) => c.method === 'PUT') && await until(() => t.read('One').includes('on the train')), JSON.stringify(calls));
     check('…in a way that outlives the page', calls.some((c) => c.method === 'PUT' && c.keepalive), JSON.stringify(calls));
     await p.close();

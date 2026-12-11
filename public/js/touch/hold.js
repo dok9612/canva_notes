@@ -1,5 +1,6 @@
-// A long press stands in for a right-click: on a box, and on a page in the list, it opens the
-// menu. Menus opened with a finger are placed here, next to it and all on screen.
+// A long press stands in for what a mouse has more buttons and keys for. On a box, and on a
+// page in the list, it opens the menu. On the empty canvas, a drag after it selects boxes.
+// Menus opened with a finger are placed here, next to it and all on screen.
 import { scroller, state, surface, toast } from '../core.js';
 import { menuParts } from '../boxes.js';
 import { usingFinger } from './input.js';
@@ -11,12 +12,13 @@ const list = document.querySelector('.sidebar nav');
 const openMenu = () => document.querySelector('.menu-pop:popover-open');
 
 // ---------- pressing ----------
-let press = null; // { target, x, y, id, timer, done }
+let press = null; // { target, x, y, id, timer, empty, done }
 
 /** Whether a long press here is ours. Links and pictures in a note keep the phone's own menu
  *  (open in a new tab, save), and text that is being edited its own way of selecting. */
 const isOurs = (target) => Boolean(target.closest('.box') || list.contains(target))
-  && !target.closest('.box-handle, .box-resize, .menu-pop, input, textarea, .box.editing, .md a, .md img');
+  && !target.closest('.box-handle, .box-resize, .box-side, .menu-pop, input, textarea, .box.editing, .md a, .md img');
+const isEmpty = (target) => Boolean(state.current) && (target === surface || target === scroller);
 
 function drop() {
   clearTimeout(press?.timer);
@@ -27,8 +29,9 @@ window.addEventListener('pointerdown', (e) => {
   const second = press && !press.done;
   drop();
   press = null;
-  if (e.pointerType !== 'touch' || second || !isOurs(e.target)) return;
-  press = { target: e.target, x: e.clientX, y: e.clientY, id: e.pointerId, done: false };
+  const empty = isEmpty(e.target);
+  if (e.pointerType !== 'touch' || second || !(empty || isOurs(e.target))) return;
+  press = { target: e.target, x: e.clientX, y: e.clientY, id: e.pointerId, empty, done: false };
   press.timer = setTimeout(held, HOLD);
 }, true);
 window.addEventListener('pointermove', (e) => {
@@ -55,8 +58,12 @@ function ask({ target, x, y }) {
 function held() {
   if (!press || press.done || state.busy) return;
   clearTimeout(press.timer);
-  ask(press);
-  if (!openMenu()) { press = null; return; }
+  if (press.empty) {
+    showRing(press);
+  } else {
+    ask(press);
+    if (!openMenu()) { press = null; return; }
+  }
   press.done = true;
   navigator.vibrate?.(8);
 }
@@ -67,7 +74,8 @@ window.addEventListener('pointerup', () => {
   const lifted = press;
   drop();
   if (!lifted?.done) return;
-  setTimeout(() => { if (!openMenu()) ask(lifted); });
+  ring.remove();
+  if (!lifted.empty) setTimeout(() => { if (!openMenu()) ask(lifted); });
   setTimeout(() => { if (press === lifted) press = null; }, 400);
 }, true);
 window.addEventListener('touchend', (e) => { if (press?.done && e.cancelable) e.preventDefault(); }, { capture: true, passive: false });
@@ -85,6 +93,33 @@ window.addEventListener('contextmenu', (e) => {
   e.stopImmediatePropagation();
   held();
 }, true);
+
+// ---------- selecting boxes ----------
+// With a mouse, a drag with Shift held draws a rectangle that selects boxes (select.js). A
+// finger has no Shift: after a long press on the empty canvas its drag is passed on as that.
+const ring = document.createElement('div'); // shows that the long press has begun to count
+ring.className = 'hold-ring';
+function showRing({ x, y }) {
+  ring.style.left = `${x}px`;
+  ring.style.top = `${y}px`;
+  document.querySelector('.main').append(ring);
+}
+
+const withShift = (type, x, y) => surface.dispatchEvent(new PointerEvent(type, {
+  bubbles: true, cancelable: true, view: window, pointerId: press.id, pointerType: 'mouse', isPrimary: true,
+  button: type === 'pointerdown' ? 0 : -1, buttons: 1, shiftKey: true, clientX: x, clientY: y,
+}));
+
+scroller.addEventListener('touchmove', (e) => {
+  if (!press?.done || !press.empty) return;
+  if (e.cancelable) e.preventDefault(); // or the browser would scroll
+  if (press.drawing) return;            // from here on select.js has the finger
+  press.drawing = true;
+  ring.remove();
+  withShift('pointerdown', press.x, press.y);
+  withShift('pointermove', e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+window.addEventListener('pointercancel', () => ring.remove(), true);
 
 // ---------- where menus go ----------
 // app.css puts a menu at its button and menu.js at the pointer. A finger needs more: a menu

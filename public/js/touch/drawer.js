@@ -88,7 +88,7 @@ sidebar.addEventListener('click', (e) => {
 // to the phone. And only where the canvas cannot scroll any further that way.
 const SWIPE = 48;
 const START = { from: 24, to: 120 };
-const SCROLLS = '.topbar, .box-handle, .box-resize, pre, .table-wrap, .math-block, input';
+const SCROLLS = '.topbar, .box-handle, .box-resize, .box-side, pre, .table-wrap, .math-block, input';
 let swipe = null;
 
 app.addEventListener('touchstart', (e) => {

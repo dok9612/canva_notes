@@ -47,8 +47,8 @@ measure();
 tools.addEventListener('beforetoggle', () => {
   tools.style.setProperty('--bar-bottom', `${Math.round(bar.getBoundingClientRect().bottom)}px`);
 });
-// What a tool does happens on the canvas, so the panel makes way first. The zoom buttons
-// stay: you press them more than once.
+// What a tool does happens on the canvas, so the panel makes way first. Not for zooming and
+// undoing: those buttons you press more than once.
 tools.addEventListener('click', (e) => {
-  if (compact && e.target.closest('button') && !e.target.closest('.zoom-control')) tools.hidePopover();
+  if (compact && e.target.closest('button') && !e.target.closest('.zoom-control, #undo-redo')) tools.hidePopover();
 }, true);

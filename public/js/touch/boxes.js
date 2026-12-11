@@ -2,7 +2,7 @@
 // embedded file takes no touches until it is tapped, so that a finger on its way over the
 // canvas is not caught in it.
 import { $, announce, on, scroller, state, surface, toast } from '../core.js';
-import { rectOf } from '../arrange.js';
+import { beginMove, rectOf } from '../arrange.js';
 import { kinds } from '../boxes.js';
 import { commitEditing, startEdit } from '../editor.js';
 import { iconButton, memory, onWayOut, textButton, usingFinger } from './input.js';
@@ -115,10 +115,11 @@ function onBoxTap(record, e) {
   const { box } = record;
   if (box.id === state.editing) return false;
   const far = state.zoom < FAR;
+  const again = record === picked;
   const own = e.target.closest(DOES_ITS_JOB);
   if (own && !(far && own.closest('.md'))) return false;
+  if (again && e.target.closest('.group-title')) return false; // groups.js lets you rename it
   const task = !far && taskNear(record, e);
-  const again = record === picked;
   if (task) task.click();
   else if (record.frame && (again || !far) && e.target.closest('.box-body')) use(record);
   else if (again && box.type === 'text') startEdit(box);
@@ -133,21 +134,34 @@ function onCanvasTap(e) {
   const twice = e.timeStamp - before.time < DOUBLE && Math.hypot(e.clientX - before.x, e.clientY - before.y) < SAME_SPOT;
   before = { time: twice ? -DOUBLE : e.timeStamp, x: e.clientX, y: e.clientY };
   if (!twice && state.selected.size) return false; // select.js takes the selection away
-  const was = letGo() || wasEditing;
+  const was = letGo() || inUse;
   commitEditing();
   if (twice) writeAt(e.clientX, e.clientY);
   else if (!was) hint();
   return true;
 }
 
-let wasEditing = false; // the tap that is under way closed an editor
-scroller.addEventListener('pointerdown', () => { wasEditing = Boolean(state.editing); }, true);
+let inUse = false; // the tap that is under way closes an editor, or ends a selection
+scroller.addEventListener('pointerdown', (e) => {
+  inUse = Boolean(state.editing || state.selected.size);
+  moveSelection(e);
+}, true);
 scroller.addEventListener('click', (e) => {
   // Without a press behind it, a click comes from the keyboard or from a script.
   if (!usingFinger() || !e.detail || !state.current) return;
   const record = state.boxes.get(e.target.closest('.box')?.dataset.id);
   if (record ? onBoxTap(record, e) : onCanvasTap(e)) { e.preventDefault(); e.stopPropagation(); }
 }, true);
+
+// ---------- several boxes ----------
+// With several boxes selected, a finger on any of them moves them all, as a mouse does.
+on('select', (ids) => surface.classList.toggle('many-selected', ids.size > 1));
+
+function moveSelection(e) {
+  if (e.pointerType !== 'touch' || !e.isPrimary || state.selected.size < 2) return;
+  const el = e.target.closest('.box:is(.selected, .with-group)');
+  if (el && !e.target.closest('.box-bar, .group-bar, .box-resize, .box-side')) beginMove(el.dataset.id, el, e);
+}
 
 // ---------- starting a text box ----------
 const add = iconButton('add-here', 'Add a text box', 'M12 5v14M5 12h14');
