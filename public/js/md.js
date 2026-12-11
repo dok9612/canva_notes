@@ -1,0 +1,333 @@
+// Markdown rendering: markdown-it + KaTeX + highlight.js, sanitized before it
+// reaches the page. Raw HTML in notes is allowed, so the output is treated as
+// untrusted and goes through the browser's Sanitizer API (DOMPurify where missing).
+import { fileUrl } from './api.js';
+
+const ELEMENTS = [
+  'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'code',
+  'ul', 'ol', 'li', 'strong', 'b', 'em', 'i', 's', 'del', 'ins', 'u', 'mark', 'sub', 'sup',
+  'kbd', 'samp', 'var', 'abbr', 'cite', 'q', 'small', 'span', 'div', 'a', 'img',
+  'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'colgroup', 'col',
+  'details', 'summary', 'figure', 'figcaption', 'dl', 'dt', 'dd', 'audio', 'video', 'source',
+];
+const ATTRIBUTES = [
+  'class', 'href', 'src', 'alt', 'title', 'width', 'height', 'align', 'colspan', 'rowspan',
+  'start', 'open', 'controls', 'lang', 'dir', 'type',
+];
+const ALLOWED = new Set(ELEMENTS);
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg|bmp|heic)$/i;
+const isRelative = (url) => !/^([a-z][a-z0-9+.-]*:|\/|#)/i.test(url);
+
+const nativeSanitizer = 'setHTML' in Element.prototype;
+let purify = null;
+
+// Load DOMPurify only where the Sanitizer API is missing (for example Safari).
+export async function initSanitizer() {
+  if (!nativeSanitizer) purify = (await import('../vendor/purify.es.mjs')).default;
+}
+
+function setSafeHTML(el, html) {
+  if (nativeSanitizer && 'parseHTML' in Document) {
+    // Parse and sanitize in an inert document, then move the clean nodes in, so
+    // nothing unsafe is ever parsed inside the live page. A full-document parse
+    // needs html/head/body in the allowlist or doc.body comes back null.
+    const doc = Document.parseHTML(html, {
+      sanitizer: { elements: ['html', 'head', 'body', ...ELEMENTS], attributes: ATTRIBUTES },
+    });
+    el.replaceChildren(...doc.body.childNodes);
+  } else if (nativeSanitizer) {
+    el.setHTML(html, { sanitizer: { elements: ELEMENTS, attributes: ATTRIBUTES } });
+  } else {
+    el.innerHTML = purify.sanitize(html, {
+      ALLOWED_TAGS: [...ELEMENTS, '#text'],
+      ALLOWED_ATTR: ATTRIBUTES,
+      // Match the native Sanitizer: no aria-*/data-*, drop disallowed elements whole.
+      ALLOW_ARIA_ATTR: false,
+      ALLOW_DATA_ATTR: false,
+      KEEP_CONTENT: false,
+    });
+  }
+}
+
+// ---------- markdown-it setup ----------
+let md = null;
+
+function mathInline(state, silent) {
+  const { src, pos } = state;
+  let open; let close; let display = false;
+  if (src.startsWith('$$', pos)) { open = close = '$$'; display = true; }
+  else if (src[pos] === '$') { open = close = '$'; }
+  else if (src.startsWith('\\(', pos)) { open = '\\('; close = '\\)'; }
+  else if (src.startsWith('\\[', pos)) { open = '\\['; close = '\\]'; display = true; }
+  else return false;
+
+  const start = pos + open.length;
+  let end = start;
+  for (;;) {
+    end = src.indexOf(close, end);
+    if (end === -1) return false;
+    if (close[0] !== '$') break;
+    let slashes = 0;
+    for (let i = end - 1; i >= start && src[i] === '\\'; i--) slashes++;
+    if (slashes % 2 === 0) break;
+    end += 1;
+  }
+  if (end === start) return false;
+  const content = src.slice(start, end);
+  if (content.includes('\n\n')) return false;
+  // "$5 and $10" is money, not math.
+  if (open === '$' && (/^\s|\s$/.test(content) || /\d/.test(src[end + 1] || ''))) return false;
+  if (!silent) {
+    const token = state.push('math', '', 0);
+    token.content = content.trim();
+    token.meta = { display };
+  }
+  state.pos = end + close.length;
+  return true;
+}
+
+function mathBlock(state, startLine, endLine, silent) {
+  if (state.sCount[startLine] - state.blkIndent >= 4) return false;
+  const lineText = (n) => state.src.slice(state.bMarks[n] + state.tShift[n], state.eMarks[n]);
+  const first = lineText(startLine);
+  let close;
+  if (first.startsWith('$$')) close = '$$';
+  else if (first.startsWith('\\[')) close = '\\]';
+  else return false;
+
+  const rest = first.slice(2).trim();
+  const lines = [];
+  let line = startLine;
+  if (rest.endsWith(close) && rest.length >= close.length) {
+    lines.push(rest.slice(0, -close.length));
+  } else {
+    if (rest.includes(close)) return false;
+    if (rest) lines.push(rest);
+    let found = false;
+    for (line = startLine + 1; line < endLine; line++) {
+      const text = lineText(line).trimEnd();
+      if (text.endsWith(close)) {
+        if (text.slice(0, -close.length).trim()) lines.push(text.slice(0, -close.length));
+        found = true;
+        break;
+      }
+      lines.push(text);
+    }
+    if (!found) return false;
+  }
+  if (silent) return true;
+  const token = state.push('math', '', 0);
+  token.block = true;
+  token.content = lines.join('\n').trim();
+  token.meta = { display: true, block: true };
+  token.map = [startLine, line + 1];
+  state.line = line + 1;
+  return true;
+}
+
+function wikilink(state, silent) {
+  const { src } = state;
+  let pos = state.pos;
+  const embed = src[pos] === '!';
+  if (embed) pos += 1;
+  if (!src.startsWith('[[', pos)) return false;
+  const end = src.indexOf(']]', pos + 2);
+  if (end < 0) return false;
+  const inner = src.slice(pos + 2, end);
+  if (!inner.trim() || /[\n[\]]/.test(inner)) return false;
+  if (!silent) {
+    const bar = inner.indexOf('|');
+    const token = state.push('wikilink', '', 0);
+    token.meta = {
+      embed,
+      target: (bar < 0 ? inner : inner.slice(0, bar)).trim(),
+      alias: bar < 0 ? '' : inner.slice(bar + 1).trim(),
+    };
+  }
+  state.pos = end + 2;
+  return true;
+}
+
+function highlightMark(state, silent) {
+  const { src, pos } = state;
+  if (!src.startsWith('==', pos)) return false;
+  const end = src.indexOf('==', pos + 2);
+  if (end < 0 || end === pos + 2) return false;
+  const content = src.slice(pos + 2, end);
+  if (/^\s|\s$|\n/.test(content)) return false;
+  if (!silent) {
+    state.push('mark_open', 'mark', 1);
+    const oldMax = state.posMax;
+    state.pos = pos + 2;
+    state.posMax = end;
+    state.md.inline.tokenize(state);
+    state.posMax = oldMax;
+    state.push('mark_close', 'mark', -1);
+  }
+  state.pos = end + 2;
+  return true;
+}
+
+function taskLists(state) {
+  const tokens = state.tokens;
+  for (let i = 2; i < tokens.length; i++) {
+    if (tokens[i].type !== 'inline' || tokens[i - 1].type !== 'paragraph_open' || tokens[i - 2].type !== 'list_item_open') continue;
+    const match = /^\[([ xX])\](?:[ \t]+|$)/.exec(tokens[i].content);
+    if (!match) continue;
+    let strip = match[0].length;
+    for (const child of tokens[i].children || []) {
+      if (!strip || child.type !== 'text') break;
+      const take = Math.min(strip, child.content.length);
+      child.content = child.content.slice(take);
+      strip -= take;
+    }
+    tokens[i - 2].attrJoin('class', match[1] === ' ' ? 'task-item' : 'task-item done');
+  }
+}
+
+// Show tags outside the allowlist (say "<T>" in prose) as text instead of letting
+// the sanitizer drop them together with everything inside.
+function escapeUnknownTags(html) {
+  return html.replace(/<(\/?)([a-zA-Z][\w:-]*)/g, (all, slash, tag) =>
+    (ALLOWED.has(tag.toLowerCase()) ? all : `&lt;${slash}${tag}`));
+}
+
+function setup() {
+  md = window.markdownit({ html: true, linkify: true, breaks: true });
+  const esc = md.utils.escapeHtml;
+
+  md.inline.ruler.before('escape', 'math', mathInline);
+  md.inline.ruler.before('link', 'wikilink', wikilink);
+  md.inline.ruler.before('emphasis', 'mark', highlightMark);
+  md.block.ruler.before('fence', 'math_block', mathBlock, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
+  md.core.ruler.after('inline', 'task_lists', taskLists);
+
+  md.renderer.rules.math = (tokens, i) => {
+    const { display, block } = tokens[i].meta;
+    const tag = block ? 'div' : 'span';
+    return `<${tag} class="${display ? 'math-block' : 'math-inline'}">${esc(tokens[i].content)}</${tag}>${block ? '\n' : ''}`;
+  };
+  md.renderer.rules.wikilink = (tokens, i) => {
+    const { embed, target, alias } = tokens[i].meta;
+    if (!embed) {
+      return `<a class="wikilink" href="#/page/${esc(encodeURIComponent(target))}">${esc(alias || target)}</a>`;
+    }
+    const rel = target.includes('/') ? target : `assets/${target}`;
+    if (IMAGE_EXT.test(target)) {
+      const width = /^\d+$/.test(alias) ? ` width="${alias}"` : '';
+      return `<img src="${esc(fileUrl(rel))}" alt="${esc(width ? target : alias || target)}"${width}>`;
+    }
+    return `<a href="${esc(fileUrl(rel))}">${esc(alias || target)}</a>`;
+  };
+  const image = md.renderer.rules.image;
+  md.renderer.rules.image = (tokens, i, options, env, self) => {
+    const src = tokens[i].attrGet('src') || '';
+    if (isRelative(src)) tokens[i].attrSet('src', `/files/${src}`);
+    return image(tokens, i, options, env, self);
+  };
+  md.renderer.rules.html_inline = (tokens, i) => escapeUnknownTags(tokens[i].content);
+  md.renderer.rules.html_block = (tokens, i) => escapeUnknownTags(tokens[i].content);
+}
+
+// ---------- after sanitizing: math, code, tasks, links ----------
+function enhance(root, { onTask } = {}) {
+  for (const el of root.querySelectorAll('.math-inline, .math-block')) {
+    const tex = el.textContent;
+    try {
+      window.katex.render(tex, el, { displayMode: el.classList.contains('math-block'), throwOnError: false, strict: 'ignore' });
+    } catch {
+      el.textContent = tex;
+    }
+  }
+
+  for (const code of root.querySelectorAll('pre > code')) {
+    const pre = code.parentElement;
+    const lang = (/(?:^|\s)language-([\w+#.-]+)/.exec(code.className) || [])[1] || '';
+    const text = code.textContent;
+    if (lang && window.hljs?.getLanguage(lang)) {
+      try {
+        // highlight.js escapes the code it is given; its output is markup we trust.
+        code.innerHTML = window.hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
+        code.classList.add('hljs');
+      } catch { /* leave it plain */ }
+    }
+    const wrap = document.createElement('div');
+    wrap.className = 'codeblock';
+    const head = document.createElement('div');
+    head.className = 'codeblock-head';
+    const label = document.createElement('span');
+    label.textContent = lang || 'text';
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'copy-btn';
+    copy.textContent = 'Copy';
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(text.replace(/\n$/, ''));
+        copy.textContent = 'Copied';
+      } catch {
+        copy.textContent = 'Copy failed';
+      }
+      setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+    });
+    head.append(label, copy);
+    pre.replaceWith(wrap);
+    wrap.append(head, pre);
+  }
+
+  for (const table of root.querySelectorAll('table')) {
+    const wrap = document.createElement('div');
+    wrap.className = 'table-wrap';
+    table.replaceWith(wrap);
+    wrap.append(table);
+  }
+
+  root.querySelectorAll('li.task-item').forEach((li, index) => {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = li.classList.contains('done');
+    box.setAttribute('aria-label', li.textContent.trim().slice(0, 80) || 'Task');
+    box.addEventListener('change', () => onTask?.(index, box.checked));
+    const first = li.firstElementChild?.tagName === 'P' ? li.firstElementChild : li;
+    first.prepend(box);
+  });
+
+  for (const a of root.querySelectorAll('a[href]')) {
+    const href = a.getAttribute('href');
+    if (href.startsWith('#')) continue;
+    if (isRelative(href)) a.setAttribute('href', `/files/${href}`);
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+  }
+  for (const el of root.querySelectorAll('img[src], video[src], audio[src], source[src]')) {
+    const src = el.getAttribute('src');
+    if (isRelative(src)) el.setAttribute('src', `/files/${src}`);
+    if (el.tagName === 'IMG') { el.loading = 'lazy'; el.draggable = false; }
+  }
+}
+
+export function renderMarkdown(el, source, options) {
+  if (!md) setup();
+  setSafeHTML(el, md.render(source));
+  enhance(el, options);
+}
+
+// Flip the nth "- [ ]" in the Markdown source (same order the renderer sees them).
+export function toggleTask(source, index, checked) {
+  let n = -1;
+  let fence = null;
+  return source.split('\n').map((line) => {
+    const f = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (f) {
+      if (!fence) fence = f[1][0];
+      else if (f[1][0] === fence) fence = null;
+      return line;
+    }
+    if (fence) return line;
+    const m = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]/.exec(line);
+    if (!m) return line;
+    n += 1;
+    if (n !== index) return line;
+    return `${m[1]}[${checked ? 'x' : ' '}]${line.slice(m[0].length)}`;
+  }).join('\n');
+}

@@ -1,0 +1,12 @@
+{
+  "name": "canvas-notes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local notes on a near-infinite canvas: click anywhere to write Markdown, embed live HTML files. Notes are plain .md files.",
+  "license": "MIT",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js --open",
+    "test": "node test/e2e.js"
+  }
+}

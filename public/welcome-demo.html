@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Embedded demo</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 20px; background: #f4f1ff; color: #1d1b2f; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  button { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid #5b4bd6; background: #5b4bd6; color: #fff; cursor: pointer; }
+  output { font-weight: 700; font-size: 20px; margin-inline-start: 12px; }
+  input[type=range] { width: 100%; margin-top: 16px; }
+  .bar { height: 14px; border-radius: 7px; background: #5b4bd6; margin-top: 8px; }
+  :root { color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #262624; color: #ececea; }
+    button { background: #a99cff; border-color: #a99cff; color: #17141f; }
+    .bar { background: #a99cff; }
+  }
+</style>
+</head>
+<body>
+  <h1>This is a live HTML file</h1>
+  <p>It runs inside its box. Drop your own .html file on the page to embed it.</p>
+  <button id="add" type="button">Count</button><output id="count">0</output>
+  <input id="size" type="range" min="5" max="100" value="40" aria-label="Bar width">
+  <div class="bar" id="bar" style="width:40%"></div>
+  <script>
+    let n = 0;
+    document.getElementById('add').addEventListener('click', () => {
+      document.getElementById('count').textContent = ++n;
+    });
+    document.getElementById('size').addEventListener('input', (e) => {
+      document.getElementById('bar').style.width = e.target.value + '%';
+    });
+  </script>
+</body>
+</html>

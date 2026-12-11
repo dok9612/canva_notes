@@ -1,0 +1,352 @@
+/* ---------- tokens ---------- */
+/* Dark is the default. Settings can switch to light or follow the Mac
+   (data-theme on <html>, set by the server from the vault's settings file).
+   The dark neutrals match the dark palette of the HTML visualizations. */
+:root {
+  --bg-l: #ffffff;        --bg-d: #1f1f1e;
+  --panel-l: #f5f5f7;     --panel-d: #262624;
+  --text-l: #1f2328;      --text-d: #ececea;
+  --muted-l: #636a75;     --muted-d: #a8a69e;
+  --line-l: #dcdde3;      --line-d: #3d3c39;
+  --dot-l: #cfd1d9;       --dot-d: #393936;
+  --accent-l: #5b4bd6;    --accent-d: #a99cff;
+  --on-accent-l: #ffffff; --on-accent-d: #17141f;
+  --soft-l: #ecebfb;      --soft-d: #302d44;
+  --code-l: #f4f4f6;      --code-d: #181817;
+  --danger-l: #c02b2b;    --danger-d: #ff8a80;
+  --tok-keyword-l: #8250df; --tok-keyword-d: #d2a8ff;
+  --tok-string-l: #0a6e3d;  --tok-string-d: #7ee787;
+  --tok-number-l: #0550ae;  --tok-number-d: #79c0ff;
+  --tok-comment-l: #6e7781; --tok-comment-d: #8b949e;
+  --tok-title-l: #953800;   --tok-title-d: #ffa657;
+  --tok-attr-l: #116329;    --tok-attr-d: #7ee787;
+
+  color-scheme: dark;
+  accent-color: var(--accent);
+  scrollbar-color: var(--line) transparent;
+  font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="system"] { color-scheme: light dark; }
+
+/* Browsers without light-dark(): choose the set by theme. */
+:root {
+  --bg: var(--bg-d); --panel: var(--panel-d); --text: var(--text-d); --muted: var(--muted-d);
+  --line: var(--line-d); --dot: var(--dot-d); --accent: var(--accent-d); --on-accent: var(--on-accent-d);
+  --soft: var(--soft-d); --code: var(--code-d); --danger: var(--danger-d);
+  --tok-keyword: var(--tok-keyword-d); --tok-string: var(--tok-string-d); --tok-number: var(--tok-number-d);
+  --tok-comment: var(--tok-comment-d); --tok-title: var(--tok-title-d); --tok-attr: var(--tok-attr-d);
+}
+:root[data-theme="light"] {
+  --bg: var(--bg-l); --panel: var(--panel-l); --text: var(--text-l); --muted: var(--muted-l);
+  --line: var(--line-l); --dot: var(--dot-l); --accent: var(--accent-l); --on-accent: var(--on-accent-l);
+  --soft: var(--soft-l); --code: var(--code-l); --danger: var(--danger-l);
+  --tok-keyword: var(--tok-keyword-l); --tok-string: var(--tok-string-l); --tok-number: var(--tok-number-l);
+  --tok-comment: var(--tok-comment-l); --tok-title: var(--tok-title-l); --tok-attr: var(--tok-attr-l);
+}
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] {
+    --bg: var(--bg-l); --panel: var(--panel-l); --text: var(--text-l); --muted: var(--muted-l);
+    --line: var(--line-l); --dot: var(--dot-l); --accent: var(--accent-l); --on-accent: var(--on-accent-l);
+    --soft: var(--soft-l); --code: var(--code-l); --danger: var(--danger-l);
+    --tok-keyword: var(--tok-keyword-l); --tok-string: var(--tok-string-l); --tok-number: var(--tok-number-l);
+    --tok-comment: var(--tok-comment-l); --tok-title: var(--tok-title-l); --tok-attr: var(--tok-attr-l);
+  }
+}
+
+/* Everywhere else, light-dark() follows the color-scheme set above. */
+@supports (color: light-dark(#000, #fff)) {
+  :root, :root[data-theme] {
+    --bg: light-dark(var(--bg-l), var(--bg-d));
+    --panel: light-dark(var(--panel-l), var(--panel-d));
+    --text: light-dark(var(--text-l), var(--text-d));
+    --muted: light-dark(var(--muted-l), var(--muted-d));
+    --line: light-dark(var(--line-l), var(--line-d));
+    --dot: light-dark(var(--dot-l), var(--dot-d));
+    --accent: light-dark(var(--accent-l), var(--accent-d));
+    --on-accent: light-dark(var(--on-accent-l), var(--on-accent-d));
+    --soft: light-dark(var(--soft-l), var(--soft-d));
+    --code: light-dark(var(--code-l), var(--code-d));
+    --danger: light-dark(var(--danger-l), var(--danger-d));
+    --tok-keyword: light-dark(var(--tok-keyword-l), var(--tok-keyword-d));
+    --tok-string: light-dark(var(--tok-string-l), var(--tok-string-d));
+    --tok-number: light-dark(var(--tok-number-l), var(--tok-number-d));
+    --tok-comment: light-dark(var(--tok-comment-l), var(--tok-comment-d));
+    --tok-title: light-dark(var(--tok-title-l), var(--tok-title-d));
+    --tok-attr: light-dark(var(--tok-attr-l), var(--tok-attr-d));
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); overflow: hidden; }
+button, input, textarea { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+
+/* ---------- layout ---------- */
+.app { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: 100%; }
+.sidebar {
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--panel); border-inline-end: 1px solid var(--line);
+}
+.sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 8px; }
+.brand { font-weight: 650; }
+.filter {
+  margin: 0 12px 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+}
+.sidebar nav { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px; }
+.page-list { list-style: none; margin: 0; padding: 0; }
+.page-list li { display: flex; align-items: center; border-radius: 8px; }
+.page-list li:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.page-list li:has([aria-current="page"]) { background: var(--soft); }
+.page-link {
+  flex: 1; min-width: 0; padding: 7px 8px; color: inherit; text-decoration: none; border-radius: 8px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.page-link[aria-current="page"] { font-weight: 600; }
+.no-match { padding: 8px; color: var(--muted); }
+.sidebar-foot { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; border-top: 1px solid var(--line); }
+.vault {
+  flex: 1; min-width: 0; margin: 0; font-size: 12px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.topbar {
+  display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line);
+}
+.page-title {
+  flex: 1; min-width: 0; font-size: 20px; font-weight: 650; padding: 4px 6px;
+  border: 1px solid transparent; border-radius: 6px; background: transparent;
+}
+.page-title:hover:not(:disabled) { border-color: var(--line); }
+.tools { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.save-status { font-size: 13px; color: var(--muted); min-width: 4.5em; text-align: end; }
+.zoom-control {
+  display: inline-flex; align-items: stretch; height: 36px;
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+}
+.zoom-control button {
+  border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; padding: 0;
+}
+.zoom-control button:hover:not(:disabled) { background: var(--soft); }
+.zoom-control button:focus-visible { outline-offset: -2px; }
+.zoom-step { width: 32px; font-size: 18px; line-height: 1; color: var(--muted) !important; }
+.zoom-step:hover:not(:disabled) { color: var(--text) !important; }
+.zoom-step:disabled { opacity: 0.35; cursor: default !important; }
+.zoom-level {
+  min-width: 4.4em; padding: 0 6px !important; font-size: 13px !important;
+  font-variant-numeric: tabular-nums; border-inline: 1px solid var(--line) !important;
+}
+
+.btn {
+  padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--soft); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.danger { color: var(--danger); border-color: currentColor; }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; fill: currentColor;
+}
+.icon-btn:hover, .icon-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+
+/* ---------- the canvas ---------- */
+.scroller { flex: 1; min-height: 0; overflow: auto; position: relative; outline-offset: -2px; }
+.surface {
+  position: relative; min-width: 100%; min-height: 100%; cursor: text;
+  background-image: radial-gradient(circle, var(--dot) 1px, transparent 1.4px);
+  background-size: 24px 24px;
+}
+.surface.panning { cursor: grabbing; }
+/* During a drag, resize or file drop, embedded frames must not swallow the pointer. */
+.surface.busy iframe, .surface.file-drag iframe { pointer-events: none; }
+.surface.busy { -webkit-user-select: none; user-select: none; }
+
+.box { position: absolute; cursor: auto; border: 1px solid transparent; border-radius: 6px; }
+.box:hover, .box:focus-within, .box.editing, .box:has(:popover-open) { border-color: var(--line); z-index: 2; }
+.box.editing { border-color: var(--accent); background: var(--bg); z-index: 3; }
+.box-html { border-color: var(--line); background: var(--bg); }
+
+/* The bar sits above the box so the note's text does not jump when it appears. */
+.box-bar {
+  position: absolute; inset-inline: -1px; bottom: 100%; height: 26px;
+  display: flex; align-items: center; gap: 2px; padding-inline: 2px;
+  background: var(--panel); border: 1px solid var(--line); border-bottom: 0; border-radius: 6px 6px 0 0;
+  opacity: 0; pointer-events: none;
+}
+.box:hover > .box-bar, .box:focus-within > .box-bar, .box:has(:popover-open) > .box-bar, .box-bar:has(.dragging) {
+  opacity: 1; pointer-events: auto;
+}
+/* No hover on touch screens: keep the controls visible there. */
+@media (hover: none) { .box-bar { opacity: 1; pointer-events: auto; } .box { border-color: var(--line); } }
+.box-bar .icon-btn { width: 26px; height: 24px; }
+
+.box-handle {
+  flex: 1; height: 24px; display: grid; place-items: center; border: 0; border-radius: 4px;
+  background: transparent; color: var(--muted);
+  cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none;
+}
+.box-handle.dragging { cursor: grabbing; }
+
+.box-resize {
+  position: absolute; border: 0; padding: 0; background: transparent;
+  touch-action: none; -webkit-user-select: none; user-select: none;
+}
+.box-text > .box-resize { top: 0; bottom: 0; right: -6px; width: 12px; cursor: ew-resize; }
+.box-html > .box-resize {
+  right: -5px; bottom: -5px; width: 20px; height: 20px; cursor: nwse-resize; border-radius: 4px;
+  background: linear-gradient(135deg, transparent 50%, var(--muted) 50%, var(--muted) 60%, transparent 60%, transparent 72%, var(--muted) 72%, var(--muted) 82%, transparent 82%);
+}
+.box-text > .box-resize::after {
+  content: ""; position: absolute; top: 20%; bottom: 20%; left: 5px; width: 3px; border-radius: 2px;
+  background: var(--accent); opacity: 0;
+}
+.box-text:hover > .box-resize::after, .box-resize:focus-visible::after, .box-resize.dragging::after { opacity: .7; }
+
+.box-body { min-height: 1.6em; }
+.box-text > .box-body { padding: 4px 12px; }
+.box-html > .box-body { height: 100%; overflow: hidden; border-radius: 5px; }
+/* The frame takes the app's color scheme. A page that does not support it gets an
+   opaque canvas in its own scheme (white for most pages), so it still reads right.
+   Zoom scales the frame the way Chrome zooms a page: crisp, and the page reflows. */
+.box-html iframe {
+  display: block; width: 100%; height: 100%; border: 0; background: transparent;
+}
+.zoom-badge {
+  flex-shrink: 0; height: 22px; padding: 0 6px; border: 0; border-radius: 4px; cursor: pointer;
+  font: 600 11px/22px system-ui, -apple-system, sans-serif; font-variant-numeric: tabular-nums;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.zoom-badge:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.zoom-flash {
+  position: absolute; top: 10px; right: 10px; z-index: 4; padding: 3px 9px; border-radius: 8px; pointer-events: none;
+  font: 600 13px/1.4 system-ui, -apple-system, sans-serif; font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--panel) 92%, transparent); color: var(--text); border: 1px solid var(--line);
+  box-shadow: 0 4px 14px rgb(0 0 0 / .25); opacity: 0; transition: opacity .25s;
+}
+.zoom-flash.show { opacity: 1; transition: none; }
+
+.editor {
+  display: block; width: 100%; height: auto; min-block-size: 1.6em; padding: 6px 0; margin: 0; border: 0; outline: 0; resize: none;
+  background: transparent; overflow: hidden;
+  font: 14px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 2;
+  field-sizing: content;
+}
+
+/* ---------- rendered Markdown ---------- */
+.md { overflow-wrap: break-word; padding: 2px 0; border-radius: 4px; cursor: text; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md blockquote, .md .table-wrap, .md .codeblock, .md details, .md dl { margin: 0 0 .8em; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 1.1em 0 .45em; line-height: 1.3; font-weight: 650; }
+.md h1 { font-size: 1.7em; } .md h2 { font-size: 1.4em; } .md h3 { font-size: 1.2em; }
+.md h4 { font-size: 1.05em; } .md h5, .md h6 { font-size: 1em; color: var(--muted); }
+.md ul, .md ol { padding-inline-start: 1.6em; }
+.md li { margin: .2em 0; }
+.md li > ul, .md li > ol { margin: .2em 0; }
+.md li.task-item { list-style: none; }
+.md li.task-item input { margin: 0 .5em 0 -1.4em; vertical-align: -1px; cursor: pointer; }
+.md li.task-item.done { color: var(--muted); text-decoration: line-through; }
+.md a { color: var(--accent); text-underline-offset: 2px; }
+.md a.wikilink { text-decoration-style: dotted; }
+.md blockquote { padding: .1em 0 .1em 1em; border-inline-start: 3px solid var(--line); color: var(--muted); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
+.md img, .md video { max-width: 100%; height: auto; border-radius: 6px; vertical-align: middle; }
+.md mark { background: color-mix(in srgb, #ffd43b 55%, transparent); color: inherit; border-radius: 3px; padding: 0 .15em; }
+.md kbd {
+  font: .85em ui-monospace, Menlo, monospace; padding: .1em .4em; border: 1px solid var(--line);
+  border-bottom-width: 2px; border-radius: 4px; background: var(--panel);
+}
+.md :not(pre) > code {
+  font: .88em ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  padding: .15em .4em; border-radius: 5px; background: var(--code); border: 1px solid var(--line);
+}
+.md .codeblock { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--code); }
+.md .codeblock-head {
+  display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 4px 12px;
+  font-size: 12px; color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.md .copy-btn { border: 0; background: transparent; color: var(--muted); padding: 4px 8px; border-radius: 6px; cursor: pointer; min-height: 24px; }
+.md .copy-btn:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+.md pre { margin: 0; padding: 12px 14px; overflow-x: auto; }
+.md pre code { font: 13px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: none; padding: 0; }
+.md .table-wrap { overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: .95em; }
+.md th, .md td { border: 1px solid var(--line); padding: 6px 12px; text-align: start; vertical-align: top; }
+.md th { background: var(--panel); font-weight: 600; }
+.md tbody tr:nth-child(even) { background: color-mix(in srgb, var(--panel) 55%, transparent); }
+.md summary { cursor: pointer; }
+.md .math-block { display: block; margin: 0 0 .8em; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+.md .katex { font-size: 1.1em; }
+
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in, .hljs-meta, .hljs-doctag { color: var(--tok-keyword); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol, .hljs-template-variable { color: var(--tok-string); }
+.hljs-number, .hljs-variable, .hljs-type, .hljs-params, .hljs-selector-class, .hljs-selector-id { color: var(--tok-number); }
+.hljs-comment, .hljs-quote, .hljs-deletion { color: var(--tok-comment); font-style: italic; }
+.hljs-title, .hljs-section, .hljs-name, .hljs-function { color: var(--tok-title); }
+.hljs-attr, .hljs-attribute, .hljs-property, .hljs-tag { color: var(--tok-attr); }
+.hljs-emphasis { font-style: italic; } .hljs-strong { font-weight: 700; }
+
+/* ---------- menus ---------- */
+.menu-anchor { position: fixed; inline-size: 0; block-size: 0; }
+.menu-pop {
+  margin: 0; inset: auto; padding: 4px; min-width: 170px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text);
+  box-shadow: 0 8px 28px rgb(0 0 0 / .18);
+}
+.menu-pop [focusgroup] { display: grid; }
+.menu-pop button {
+  text-align: start; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+}
+.menu-pop button:hover, .menu-pop button:focus { background: var(--soft); outline: 0; }
+.menu-pop button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.menu-pop button:disabled { color: var(--muted); opacity: .6; cursor: default; background: transparent; }
+.menu-pop button.danger { color: var(--danger); }
+@supports (position-area: block-end) {
+  .menu-pop:not(.js-pos) {
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+.menu-pop.js-pos { position: fixed; position-area: none; }
+
+/* ---------- dialog, toast, hints ---------- */
+dialog {
+  border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; max-width: min(440px, 90vw);
+  background: var(--bg); color: var(--text); box-shadow: 0 16px 48px rgb(0 0 0 / .3);
+}
+dialog h1 { font-size: 18px; margin: 0 0 8px; }
+dialog p { margin: 0 0 18px; color: var(--muted); }
+dialog form { display: flex; justify-content: flex-end; gap: 8px; }
+dialog form.settings-form { display: grid; gap: 16px; justify-content: stretch; }
+.setting { margin: 0; padding: 0; border: 0; display: grid; gap: 6px; }
+.setting legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.setting label, .setting-check { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.setting-check input { margin-top: 5px; }
+.setting-check small { color: var(--muted); font-size: 13px; }
+.dialog-actions { display: flex; justify-content: flex-end; }
+/* Both rules keep the page behind a modal from scrolling. */
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { background: rgb(0 0 0 / .4); overflow: hidden; overscroll-behavior: contain; }
+
+.toast {
+  position: fixed; left: 50%; bottom: 22px; translate: -50% 0; z-index: 10;
+  display: flex; align-items: center; gap: 12px; padding: 9px 14px; max-width: min(560px, 90vw);
+  background: var(--text); color: var(--bg); border-radius: 10px; box-shadow: 0 8px 28px rgb(0 0 0 / .25);
+}
+.toast .btn { background: transparent; color: inherit; border-color: currentColor; }
+
+.drop-hint {
+  position: absolute; inset: 58px 12px 12px; z-index: 5; display: grid; place-items: center; pointer-events: none;
+  border: 2px dashed var(--accent); border-radius: 14px; font-size: 18px; font-weight: 600; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 4px; color: var(--muted); }
