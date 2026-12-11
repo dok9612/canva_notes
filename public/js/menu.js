@@ -223,18 +223,22 @@ export function createMenu({ label, items }) {
   }
 
   // Letters go to the next item that starts with what was typed; the same letter again
-  // goes on to the one after it.
+  // goes on to the one after it. A letter that does not continue the word starts a new one.
   let typed = '';
   let typedAt = 0;
   function jumpTo({ key, timeStamp }) {
     if (key.length !== 1 || key === ' ') return null;
-    typed = (timeStamp - typedAt > 700 ? '' : typed) + key.toLowerCase();
+    const letter = key.toLowerCase();
+    const goOn = timeStamp - typedAt < 700;
     typedAt = timeStamp;
-    const repeated = [...typed].every((c) => c === typed[0]);
-    const wanted = repeated ? typed[0] : typed;
     const all = linesOf(group).flat();
-    const start = Math.max(0, all.indexOf(document.activeElement) + (repeated ? 1 : 0));
-    return [...all.slice(start), ...all.slice(0, start)].find((b) => shown.get(b).item.label.toLowerCase().startsWith(wanted));
+    const at = all.indexOf(document.activeElement);
+    const find = (word, start) => [...all.slice(start), ...all.slice(0, start)]
+      .find((b) => shown.get(b).item.label.toLowerCase().startsWith(word));
+    const word = goOn && typed + letter;
+    const same = word && find(word, Math.max(0, at));
+    typed = same ? word : letter;
+    return same || find(letter, at + 1);
   }
 
   function onKey(event) {
@@ -302,7 +306,8 @@ export function createMenu({ label, items }) {
       const rect = trigger.getBoundingClientRect();
       placeAt(pop, rect.left, rect.bottom + 2);
     }
-    if (enterOnOpen.delete(pop)) linesOf(group)[0]?.[0].focus();
+    // (Unless a quick key has moved it there already.)
+    if (enterOnOpen.delete(pop) && !group.contains(document.activeElement)) linesOf(group)[0]?.[0].focus();
   });
 
   function openAt(x, y) {
