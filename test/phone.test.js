@@ -15,7 +15,7 @@ const skip = process.platform === 'win32' ? 'phone.sh needs a Unix shell' : fals
 // The only things the script may ever ask of Tailscale.
 const ALLOWED = /^(status --json --peers=false|serve status --json|serve --bg( --https=\d+)? \d+|serve --https=\d+ --set-path=\/ off)$/;
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-notes-phone-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-notes-phone-sh-'));
 // Stand-ins for Canvas Notes, without and with a password: only what the script looks at.
 const apps = [false, true].map((password) => http.createServer((req, res) => {
   res.end(req.url === '/healthz' ? 'ok' : JSON.stringify({ password, signedIn: false }));
