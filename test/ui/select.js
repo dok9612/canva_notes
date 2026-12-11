@@ -1025,6 +1025,8 @@ async function atRandom(t) {
     }
     const before = states.length;
     await acts[name](box);
+    // Where another box lies on top, a press on a handle or grip goes to that one and may open it.
+    if (await page.locator('.editor').count()) await page.keyboard.press('Escape');
     await note();
     log.push(`${name}${states.length === before ? ' (nothing)' : ''}`);
   }
