@@ -79,7 +79,7 @@
 .box > .box-side:is([data-side="w"], [data-side="e"])::after {
   top: calc(50% - var(--mark) / 2); width: auto; height: clamp(0px, (100% - 34 * var(--px)) * 99, var(--mark));
 }
-.box.show-sides > .box-side::after, .box.show-sides > .box-bar > .box-side::after { box-shadow: inset 0 0 0 calc(1.5 * var(--px)) var(--accent); }
+.box:is(.show-sides, .touch-active) > .box-side::after, .box.show-sides > .box-bar > .box-side::after { box-shadow: inset 0 0 0 calc(1.5 * var(--px)) var(--accent); }
 .box > .box-side:hover::after, .box > .box-bar > .box-side:hover::after { background: var(--accent); box-shadow: none; }
 /* On a selected box they sit on the line around it (select.css), which takes in the bar. The
    top of the line around the box itself would show on either side of the bar: it is painted over. */
@@ -112,3 +112,6 @@
    while one writes in it. Its bar floats (mobile.css): the top side is free. */
 .touch .box:is(.editing, :not(.touch-active, .show-sides)) > .box-side, .touch .box-bar > .box-side { display: none; }
 .touch .box-side { --out: calc(16 * var(--px)); --end: calc(22 * var(--px)); --mark: calc(11 * var(--px)); }
+/* An embedded file lies over what comes before it here, but not over these, nor over its bar. */
+.touch .box-html > .box-side { z-index: 1; }
+.touch .box-html > .box-bar { z-index: 2; }

@@ -116,7 +116,7 @@ function pathOf({ axis, kind, at, side, from, to }) {
 // A text box has no edge one can see. Those that a guide is about show theirs while it is there.
 let linedUp = new Set();
 function showEdges(guides) {
-  const now = new Set(guides.flatMap((g) => g.boxes.map((t) => state.boxes.get(t.id).el)));
+  const now = new Set(guides.flatMap((g) => g.boxes.map((t) => state.boxes.get(t.id)?.el)).filter(Boolean));
   for (const el of linedUp) if (!now.has(el)) el.classList.remove('lined-up');
   for (const el of now) if (!linedUp.has(el)) el.classList.add('lined-up');
   linedUp = now;
