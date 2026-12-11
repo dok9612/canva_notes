@@ -93,6 +93,10 @@ async function exists(p) {
 // Replace a file in one step: readers see the old bytes or the new, never half of each.
 // The data is flushed to disk before the swap, so a power cut cannot leave an empty file.
 async function writeAtomic(file, data) {
+  // Another program may write to the file while this one gets ready. That must not be lost, so
+  // look once more right before the swap, and do both in one go: hence the Sync.
+  const bytes = () => { try { return fs.readFileSync(file); } catch { return null; } };
+  const before = bytes();
   const dir = path.dirname(file);
   // The hidden temp name is kept short, so a long page name still fits beside its suffix.
   const tmp = path.join(dir, `.${path.basename(file).slice(0, 60)}.${crypto.randomBytes(4).toString('hex')}.tmp`);
@@ -102,7 +106,9 @@ async function writeAtomic(file, data) {
       await fh.writeFile(data);
       await fh.sync();
     } finally { await fh.close(); }
-    await fsp.rename(tmp, file);
+    const now = bytes();
+    if (now && !before?.equals(now)) throw Object.assign(new HttpError(409, 'Another program is changing this file right now.'), { code: 'CHANGED' });
+    fs.renameSync(tmp, file);
   } catch (err) {
     await fsp.rm(tmp, { force: true });
     throw err;
@@ -363,7 +369,9 @@ async function api(req, res, url) {
   if (route === 'PUT /api/page') {
     const body = await readJson(req);
     if (typeof body.content !== 'string') throw new HttpError(400, 'Missing content');
-    const saved = await store.savePage(q.get('name'), body.content, body.baseRev);
+    const save = () => store.savePage(q.get('name'), body.content, body.baseRev);
+    // If another program changed it at that very moment, look again: then it is a conflict.
+    const saved = await save().catch((err) => { if (err.code !== 'CHANGED') throw err; return save(); });
     // Someone else changed the page first: hand back the file as it is now.
     if (saved.conflict) return sendJson(res, 409, { error: 'This page was changed somewhere else.', ...saved });
     return sendJson(res, 200, saved);
