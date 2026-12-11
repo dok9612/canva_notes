@@ -4,6 +4,10 @@ export const MIN_W = 140;
 export const MIN_H = 80;
 export const TOP_GAP = 30; // room for the bar that sits above each box
 export const STEP = 15;    // one press of an arrow key, in canvas units
+export const GROUP_HEAD = 60;    // room at the top of a group for its header and the bar of its first box
+export const GROUP_PAD = 24;     // room between a group's edge and its boxes
+export const GROUP_MIN_W = 220;  // enough for a group's header
+export const GROUP_MAX = 60_000; // the widest and tallest a group can be
 export const ZOOM_MIN = 0.25; // an embedded file's own zoom
 export const ZOOM_MAX = 5;
 

@@ -8,7 +8,7 @@
 //   frame   true for the frame of an open group
 //   solo    true when a group is being dragged: it cannot stand in another one
 //   inside  while a group is resized, the rectangle around the boxes in it
-import { clamp } from './util.js';
+import { GROUP_HEAD, GROUP_PAD, TOP_GAP, clamp } from './util.js';
 
 // On screen, in pixels: how near a line catches, how far it holds on (a little further, so a
 // hand that trembles at the limit does not make the box shiver), and how much nearer another
@@ -19,10 +19,8 @@ const SWITCH = 1.5;
 /** On a crowded page only this many of the nearest boxes pull at full strength. */
 export const CLOSE = 12;
 
-/** The usual space between two boxes. It leaves room for the bar above the lower one. */
-export const GAP = 32;
-/** The usual space between a group's frame and the boxes in it. */
-export const MARGIN = 24;
+/** The usual space between two boxes, the same as between a group's edge and what is in it. */
+export const GAP = GROUP_PAD;
 
 // ---------- measuring ----------
 const AXES = ['x', 'y'];
@@ -38,6 +36,8 @@ const overlap = (r, s, a) => Math.min(hi(r, a), hi(s, a)) - Math.max(lo(r, a), l
 const apart = (r, s) => Math.hypot(Math.max(0, -overlap(r, s, 'x')), Math.max(0, -overlap(r, s, 'y')));
 /** The space between two neighbours, the first one left of (or above) the second. */
 const between = ([s, t], a) => lo(t, a) - hi(s, a);
+/** The room a group keeps between its edge and its boxes. Its header is at the top. */
+const margin = (a, side) => (a === 'y' && side === lo ? GROUP_HEAD : GROUP_PAD);
 
 /** Which side is dragged along an axis: lo (left or top), hi (right or bottom), or none. */
 const sideOn = (sides, a) => {
@@ -125,9 +125,9 @@ function moveStops(rect, around, a, add) {
     add(hi(t, a) - size, t);
   }
   if (home) {
-    add(lo(home, a) + MARGIN, home);
+    add(lo(home, a) + margin(a, lo), home);
     add(mid(home, a) - size / 2, home);
-    add(hi(home, a) - MARGIN - size, home);
+    add(hi(home, a) - margin(a, hi) - size, home);
   }
   const row = rowOf(rect, around, a, HOLD * px);
   if (!row) return;
@@ -208,8 +208,8 @@ function resizeStops(rect, around, a, side, add) {
     add(mid(t, a), t);
     if (t !== home) add(left ? hi(rect, a) - len(t, a) : lo(rect, a) + len(t, a), t); // the same size
   }
-  if (home) add(left ? lo(home, a) + MARGIN : hi(home, a) - MARGIN, home);
-  if (inside) add(left ? lo(inside, a) - MARGIN : hi(inside, a) + MARGIN, inside);
+  if (home) add(left ? lo(home, a) + margin(a, lo) : hi(home, a) - margin(a, hi), home);
+  if (inside) add(left ? lo(inside, a) - margin(a, lo) : hi(inside, a) + margin(a, hi), inside);
   const row = rowOf(rect, around, a, HOLD * px);
   const next = row && (left ? row.before : row.after);
   if (!next) return;
@@ -291,7 +291,7 @@ export function snapResize(rect, sides, dx, dy, scene, { px = 1, held = {}, limi
 }
 
 /** The same rectangle on whole units, along each axis it was dragged. */
-function whole(rect, sides) {
+export function whole(rect, sides) {
   const out = { ...rect };
   for (const a of AXES) {
     if (!sideOn(sides, a)) continue;
@@ -302,13 +302,15 @@ function whole(rect, sides) {
 }
 
 // ---------- the guides ----------
-// Each guide is something that is true of the rectangle as it stands:
+// Each guide is something that is true of the rectangle as it stands. All have `boxes`: the
+// other boxes it is about.
 //   { axis, kind: 'edge' or 'centre', at, side, from, to }   a line. axis 'x' means these boxes
 //       share an x, so the line is upright: it stands at x = at and runs from y = from to
 //       y = to. side says which line of the dragged box it is: -1 left or top, 0 its middle,
 //       1 right or bottom.
 //   { axis, kind: 'gap', from, to, at }    a space as wide as others in the row, or the usual one
-//   { axis, kind: 'size', from, to, at }   a width (or height) that another box has too
+//   { axis, kind: 'size', from, to, at, side }   a width (or height) that another box has too,
+//       to be drawn beside the box: side -1 is left of x = at (or above it), 1 is right
 
 /** Every alignment in force for a rectangle. With `sides`, only those of the sides dragged. */
 export const guidesFor = (rect, scene, sides = null) => guidesAt(rect, lookAround(rect, scene, 1), sides);
@@ -317,7 +319,7 @@ function guidesAt(rect, around, sides = null) {
   return AXES.flatMap((a) => {
     const side = sides && sideOn(sides, a);
     if (sides && !side) return [];
-    return [...lineGuides(rect, around, a, side), ...gapGuides(rect, around, a, side), ...(side ? sizeGuides(rect, around, a) : [])];
+    return [...lineGuides(rect, around, a, side), ...gapGuides(rect, around, a, side), ...(side ? sizeGuides(rect, around, a, sides) : [])];
   });
 }
 
@@ -334,8 +336,9 @@ function lineGuides(rect, { boxes, home }, a, side) {
       const edge = t !== home && line !== mid
         && (near(line(t, a), at) || (near(facing(t, a), at) && (side || overlap(t, rect, b) > 0)));
       if (!edge && !((side || line === mid) && near(mid(t, a), at))) continue;
-      guide = guide || { axis: a, kind: 'centre', at, side: line === lo ? -1 : line === hi ? 1 : 0, from: lo(rect, b), to: hi(rect, b) };
+      guide = guide || { axis: a, kind: 'centre', at, side: line === lo ? -1 : line === hi ? 1 : 0, from: lo(rect, b), to: hi(rect, b), boxes: [] };
       if (edge) guide.kind = 'edge';
+      guide.boxes.push(t);
       guide.from = Math.min(guide.from, lo(t, b));
       guide.to = Math.max(guide.to, hi(t, b));
     }
@@ -348,13 +351,13 @@ function gapGuides(rect, around, a, side) {
   const { home, inside } = around;
   const b = OTHER[a];
   const marks = [];
-  const margin = (from, to, box) => {
-    if (near(to - from, MARGIN)) marks.push({ axis: a, kind: 'gap', from, to, at: mid(box, b) });
+  const room = (from, to, where, box) => {
+    if (near(to - from, margin(a, where))) marks.push({ axis: a, kind: 'gap', from, to, at: mid(box, b), boxes: home ? [home] : [] });
   };
-  if (home && side !== hi) margin(lo(home, a), lo(rect, a), rect);
-  if (home && side !== lo) margin(hi(rect, a), hi(home, a), rect);
-  if (inside && side === lo) margin(lo(rect, a), lo(inside, a), inside);
-  if (inside && side === hi) margin(hi(inside, a), hi(rect, a), inside);
+  if (home && side !== hi) room(lo(home, a), lo(rect, a), lo, rect);
+  if (home && side !== lo) room(hi(rect, a), hi(home, a), hi, rect);
+  if (inside && side === lo) room(lo(rect, a), lo(inside, a), lo, inside);
+  if (inside && side === hi) room(hi(inside, a), hi(rect, a), hi, inside);
 
   const row = rowOf(rect, around, a, 0.5);
   if (!row) return marks;
@@ -380,18 +383,26 @@ function gapGuides(rect, around, a, side) {
   const to = Math.min(...all.map((t) => hi(t, b)));
   for (const [s, t] of shown) {
     const at = to > from ? (from + to) / 2 : (Math.max(lo(s, b), lo(t, b)) + Math.min(hi(s, b), hi(t, b))) / 2;
-    marks.push({ axis: a, kind: 'gap', from: hi(s, a), to: lo(t, a), at });
+    marks.push({ axis: a, kind: 'gap', from: hi(s, a), to: lo(t, a), at, boxes: [s, t].filter((r) => r !== rect) });
   }
   return marks;
 }
 
-function sizeGuides(rect, { boxes, home }, a) {
+function sizeGuides(rect, { boxes, home }, a, sides) {
   let twin = null;
   for (const t of boxes) {
     if (t !== home && near(len(t, a), len(rect, a)) && (!twin || apart(t, rect) < apart(twin, rect))) twin = t;
   }
-  const mark = (t) => ({ axis: a, kind: 'size', from: lo(t, a), to: hi(t, a), at: hi(t, OTHER[a]) });
-  return twin ? [mark(rect), mark(twin)] : [];
+  if (!twin) return [];
+  // Beside the boxes, but not in a space that has a marker of its own: those are on the side
+  // that is being dragged. Above the box in hand there is its bar.
+  const b = OTHER[a];
+  const dragged = sideOn(sides, b);
+  const mark = (t, before) => ({
+    axis: a, kind: 'size', from: lo(t, a), to: hi(t, a), side: before ? -1 : 1, boxes: [twin],
+    at: before ? lo(t, b) - (t === rect && b === 'y' ? TOP_GAP : 0) : hi(t, b),
+  });
+  return [mark(rect, dragged === hi), mark(twin, dragged === lo)];
 }
 
 // ---------- tidying up without dragging ----------

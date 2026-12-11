@@ -5,7 +5,12 @@ const { test, describe, before } = require('node:test');
 const assert = require('node:assert/strict');
 
 let m;
-before(async () => { m = await import('../public/js/snap-math.js'); });
+let PAD;
+let HEAD;
+before(async () => {
+  m = await import('../public/js/snap-math.js');
+  ({ GROUP_PAD: PAD, GROUP_HEAD: HEAD } = await import('../public/js/util.js'));
+});
 
 const box = (id, x, y, w, h, more = {}) => ({ id, x, y, w, h, ...more });
 const scene = (...boxes) => ({ boxes });
@@ -62,6 +67,7 @@ describe('moving: lining up', () => {
       box('a', 100, 40, 300, 60), box('b', 100, 400, 200, 60), box('c', 130, 1000, 150, 60)));
     const [guide] = lines(to.guides, 'x', 'edge');
     assert.deepEqual([guide.at, guide.from, guide.to], [100, 40, 690]);
+    assert.deepEqual(guide.boxes.map((b) => b.id), ['a', 'b']);
   });
 
   test('two boxes of one size line up on both edges and in the middle', () => {
@@ -216,10 +222,21 @@ describe('moving: groups', () => {
   const fellow = box('a', 1100, 1100, 200, 100, { group: 'g' });
 
   test('a box in a group snaps to the margin inside its frame', () => {
-    const to = m.snapMove({ x: 1000 + m.MARGIN + 4, y: 1600 - m.MARGIN - 50 + 3, w: 90, h: 50 }, scene(frame, fellow));
-    assert.deepEqual([to.x, to.y], [1000 + m.MARGIN, 1600 - m.MARGIN - 50]);
-    assert.deepEqual(lines(to.guides, 'x', 'gap').map((g) => [g.from, g.to]), [[1000, 1000 + m.MARGIN]]);
-    assert.deepEqual(lines(to.guides, 'y', 'gap').map((g) => [g.from, g.to]), [[1600 - m.MARGIN, 1600]]);
+    const to = m.snapMove({ x: 1000 + PAD + 4, y: 1600 - PAD - 50 + 3, w: 90, h: 50 }, scene(frame, fellow));
+    assert.deepEqual([to.x, to.y], [1000 + PAD, 1600 - PAD - 50]);
+    assert.deepEqual(lines(to.guides, 'x', 'gap').map((g) => [g.from, g.to]), [[1000, 1000 + PAD]]);
+    assert.deepEqual(lines(to.guides, 'y', 'gap').map((g) => [g.from, g.to]), [[1600 - PAD, 1600]]);
+  });
+  test('at the top there is room for the header of the group', () => {
+    const to = m.snapMove({ x: 1207, y: 1000 + HEAD + 5, w: 90, h: 20 }, scene(frame));
+    assert.equal(to.y, 1000 + HEAD);
+    assert.deepEqual(lines(to.guides, 'y', 'gap').map((g) => [g.from, g.to]), [[1000, 1000 + HEAD]]);
+    const under = m.snapMove({ x: 1207, y: 1000 + PAD + 3, w: 90, h: 20 }, scene(frame));
+    assert.equal(under.y, 1000 + PAD + 3, 'under the header there is nothing to line up with');
+    const grown = m.snapResize({ x: 1000, y: 1000, w: 800, h: 600 }, { top: true, left: true }, 1100 - PAD - 1000 + 4, 1100 - HEAD - 1000 - 4,
+      { boxes: [], solo: true, inside: { x: 1100, y: 1100, w: 300, h: 200 } },
+      { limits: { minW: 220, max: 60000, x: 0, y: 30, height: (w, h) => Math.max(80, h) } });
+    assert.deepEqual([grown.x, grown.y], [1100 - PAD, 1100 - HEAD]);
   });
   test('and to the middle of it', () => {
     const to = m.snapMove({ x: 1400 - 45 + 5, y: 1403, w: 90, h: 50 }, scene(frame, fellow));
@@ -245,9 +262,9 @@ describe('moving: groups', () => {
     assert.equal(beside.x, 1800 + m.GAP);
   });
   test('a group being moved does not snap to the inside of another', () => {
-    const raw = { x: 1000 + m.MARGIN + 2, y: 1207, w: 300, h: 200 };
-    assert.equal(m.snapMove(raw, scene(frame)).x, 1000 + m.MARGIN);
-    assert.equal(m.snapMove(raw, { ...scene(frame), solo: true }).x, 1000 + m.MARGIN + 2);
+    const raw = { x: 1000 + PAD + 2, y: 1207, w: 300, h: 200 };
+    assert.equal(m.snapMove(raw, scene(frame)).x, 1000 + PAD);
+    assert.equal(m.snapMove(raw, { ...scene(frame), solo: true }).x, 1000 + PAD + 2);
   });
 });
 
@@ -353,9 +370,9 @@ describe('resizing', () => {
 
   test('a group fits itself around what is in it', () => {
     const inside = { x: 1060, y: 1080, w: 400, h: 300 };
-    const to = m.snapResize(start, { right: true, bottom: true }, 1460 + m.MARGIN - 1300 + 5, 1380 + m.MARGIN - 1200 - 5,
+    const to = m.snapResize(start, { right: true, bottom: true }, 1460 + PAD - 1300 + 5, 1380 + PAD - 1200 - 5,
       { boxes: [], solo: true, inside }, { limits });
-    assert.deepEqual([to.x + to.w, to.y + to.h], [1460 + m.MARGIN, 1380 + m.MARGIN]);
+    assert.deepEqual([to.x + to.w, to.y + to.h], [1460 + PAD, 1380 + PAD]);
     assert.equal(to.guides.filter((g) => g.kind === 'gap').length, 2);
   });
 
@@ -388,6 +405,15 @@ function isTrue(guide, rect, boxes, inside = []) {
   const ends = [...all.map((r) => r[p] + r[s]), ...boxes.filter((b) => b.frame).map((r) => r[p]), ...inside.map((r) => r[p] + r[s])];
   const starts = [...all.map((r) => r[p]), ...boxes.filter((b) => b.frame).map((r) => r[p] + r[s]), ...inside.map((r) => r[p])];
   return guide.to > guide.from && ends.includes(guide.from) && starts.includes(guide.to);
+}
+
+/** Markers for equal spaces come in equal sizes; one on its own has the usual size. */
+function areEqual(guides) {
+  return ['x', 'y'].every((axis) => {
+    const sizes = lines(guides, axis, 'gap').map((g) => g.to - g.from);
+    const usual = (n) => [m.GAP, PAD, HEAD].some((u) => Math.abs(u - n) < 0.51);
+    return sizes.every((n, i) => usual(n) || sizes.some((o, k) => k !== i && Math.abs(o - n) < 1.01));
+  });
 }
 
 function randomPage(d) {
@@ -426,6 +452,7 @@ describe('random pages', () => {
       }
       const at = { ...to, w: raw.w, h: raw.h };
       for (const g of to.guides) assert.ok(isTrue(g, at, page.boxes), `${label}: ${JSON.stringify({ g, at })}`);
+      assert.ok(areEqual(to.guides), `${label}: ${JSON.stringify(to.guides)}`);
       // With the hand at rest, the box is at rest.
       const again = m.snapMove(raw, page, { px, min: { x: 0, y: 30 }, held: to.held });
       assert.deepEqual([again.x, again.y, again.guides], [to.x, to.y, to.guides], label);
@@ -447,6 +474,7 @@ describe('random pages', () => {
         held = to.held;
         for (const a of ['x', 'y']) assert.ok(Math.abs(to[a] - raw[a]) <= m.HOLD + 1e-9, `drag ${i}, step ${k}`);
         for (const g of to.guides) assert.ok(isTrue(g, { ...to, ...size }, page.boxes), `drag ${i}: ${JSON.stringify(g)}`);
+        assert.ok(areEqual(to.guides), `drag ${i}: ${JSON.stringify(to.guides)}`);
       }
     }
   });
@@ -478,6 +506,7 @@ describe('random pages', () => {
       assert.ok(to.w >= 139.5 && to.h >= 79.5 && to.x >= 0 && to.y >= 30, label);
       if (ratio) assert.ok(Math.abs(to.w - to.h * ratio) <= 1 + ratio, `${label}: ${to.w} x ${to.h}`);
       for (const g of to.guides) assert.ok(isTrue(g, to, page.boxes), `${label}: ${JSON.stringify({ g, to })}`);
+      assert.ok(areEqual(to.guides), `${label}: ${JSON.stringify(to.guides)}`);
       snapped += (to.held.x !== null) + (to.held.y !== null);
     }
     assert.ok(snapped > 500, `only ${snapped} stops`);
