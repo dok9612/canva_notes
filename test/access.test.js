@@ -35,8 +35,8 @@ async function until(fn, ms = 6000) {
 // ---------- the server under test ----------
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-notes-access-'));
 // Loaded into each server first: a clock the tests can move (so a lock or a month passes
-// at once), a regular check that comes round sooner, and "everywhere" means this computer,
-// so no firewall asks about a test.
+// at once), a regular check that comes round sooner, a slow disk when a test asks for one,
+// and "everywhere" means this computer, so no firewall asks about a test.
 const PRELOAD = path.join(home, 'preload.js');
 fs.writeFileSync(PRELOAD, `
 const fs = require('node:fs');
@@ -45,6 +45,9 @@ const now = Date.now.bind(Date);
 Date.now = () => { let by = 0; try { by = Number(fs.readFileSync(process.env.TEST_CLOCK, 'utf8')) || 0; } catch {} return now() + by; };
 const every = setInterval;
 globalThis.setInterval = (fn, ms, ...rest) => every(fn, ms === 5000 ? 200 : ms, ...rest);
+const fsp = require('node:fs/promises');
+const rename = fsp.rename;
+if (process.env.TEST_SLOW_WRITES) fsp.rename = (...files) => new Promise((done) => { setTimeout(done, 400); }).then(() => rename(...files));
 const listen = net.Server.prototype.listen;
 net.Server.prototype.listen = function (port, host, ...rest) { return listen.call(this, port, host === '0.0.0.0' ? '127.0.0.1' : host, ...rest); };
 `);
@@ -208,6 +211,9 @@ async function signedIn(s, options) {
   assert.equal(r.status, 200, r.text);
   return new Jar().take(r);
 }
+/** Old cookies under the names that the new password gave them. Those are no secret: every
+ *  answer to a sign-out says them. */
+const renamed = (old, fresh) => [...fresh.held.keys()].map((name, i) => `${name}=${[...old.held.values()][i]}`).join('; ');
 const opens = async (s, cookie, headers) => (await s.api('GET', '/api/page?name=Secret', undefined, { cookie, headers })).status;
 
 // Every file in a notes folder with its contents, to prove nothing changed.
@@ -468,6 +474,18 @@ describe('behind a proxy that adds https', () => {
     assert.match(s.read('Secret.md'), /the secret note/);
     await s.stop();
   });
+
+  // Somebody on a hostile network can make up a page under the same name, only not with https.
+  test('the same name without https is another site too, in any browser', async (t) => {
+    const name = 'notes.example.com';
+    const s = await start(t, { args: ['--allow-host', name] });
+    const read = async (headers) => (await s.ask('GET', '/api/page?name=Secret', { headers: { ...overHttps(name), 'Sec-Fetch-Site': null, ...headers } })).status;
+    assert.equal(await read({}), 200);
+    assert.equal(await read({ Origin: `http://${name}` }), 403);
+    // A proxy that does not say how the browser came: then either may be right.
+    assert.equal(await read({ Origin: `http://${name}`, 'X-Forwarded-Proto': null }), 200);
+    assert.equal(await read({ 'X-Forwarded-Proto': null }), 200);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -551,7 +569,9 @@ describe('the password', () => {
     await setPassword(s.vault, 'another password');
     assert.ok(await until(async () => await opens(s, jar) === 401), 'the old session has ended');
     assert.equal((await signIn(s, PASSWORD)).status, 401);
-    assert.equal((await signIn(s, 'another password')).status, 200);
+    const fresh = new Jar().take(await signIn(s, 'another password'));
+    assert.equal(await opens(s, fresh), 200);
+    assert.equal(await opens(s, renamed(jar, fresh)), 401, 'the old session, under the new name');
 
     const off = await command(['--clear-password', '--vault', s.vault]);
     assert.equal(off.code, 0, off.out);
@@ -723,7 +743,7 @@ describe('signing in', () => {
     assert.equal(r.headers['x-frame-options'], 'DENY');
     const csp = r.headers['content-security-policy'];
     for (const rule of ["default-src 'none'", "script-src 'self'", "frame-ancestors 'none'", "form-action 'self'", "base-uri 'none'"]) assert.ok(csp.includes(rule), rule);
-    assert.equal(r.headers['referrer-policy'], 'no-referrer');
+    assert.equal(r.headers['referrer-policy'], 'same-origin', 'with "no-referrer" a form posted without script says "Origin: null"');
     assert.equal(r.headers['cache-control'], 'no-store');
     assert.ok(!r.text.includes('<script>alert'));
     assert.ok(r.text.includes('name="next" value="/%22%3E%3Cscript%3Ealert(1)%3C/script%3E"'), 'nothing breaks out of the field');
@@ -966,6 +986,21 @@ describe('guessing the password', () => {
     assert.equal(await status(s, PASSWORD, from('100.64.0.9')), 200, 'an hour later new devices get in again');
   });
 
+  test('a page under another name, or a proxy that says nothing, does not count as this computer', async (t) => {
+    const s = await start(t, { vault: lockedVault() });
+    const Host = `evil.tail6666.ts.net:${s.port}`;
+    const rebound = { headers: { Host, Origin: `http://${Host}`, 'Sec-Fetch-Site': null } };
+    assert.equal(await guessUntilClosed(s, rebound), 5);
+    assert.equal(await status(s, PASSWORD), 200, 'it closed its own door, not the one of this computer');
+    for (let i = 0; i < 60; i++) await status(s, `guess ${i}`, { headers: { ...rebound.headers, 'X-Forwarded-For': `10.0.0.${i}` } });
+    s.advance(2 * MINUTE);
+    assert.equal(await status(s, PASSWORD, rebound), 429, 'and it shares the limit of all strangers');
+    assert.equal(await status(s, PASSWORD), 200);
+    for (const header of ['X-Forwarded-For', 'X-Forwarded-Host', 'Forwarded', 'X-Real-IP', 'Via']) {
+      assert.equal(await status(s, PASSWORD, { headers: { [header]: 'x' } }), 429, header);
+    }
+  });
+
   test('a new password opens every door at once, and no longer knows the old browsers', async (t) => {
     const s = await start(t, { vault: lockedVault() });
     const phone = await signedIn(s, from('100.64.0.1'));
@@ -973,10 +1008,13 @@ describe('guessing the password', () => {
     assert.equal(await guessUntilClosed(s), 5);
     lock(s.vault, 'another password');
     s.advance(5000);
-    assert.equal(await status(s, 'another password'), 200);
+    const fresh = new Jar().take(await signIn(s, 'another password'));
     assert.equal(await status(s, 'another password', from('100.64.0.2')), 200);
     for (let i = 0; i < 60; i++) await status(s, `guess ${i}`, from(`10.0.0.${i}`));
-    assert.equal(await status(s, 'another password', { cookie: phone, ...from('100.64.0.1') }), 429);
+    for (const cookie of [phone, renamed(phone, fresh)]) {
+      assert.equal(await status(s, 'another password', { cookie, ...from('100.64.0.1') }), 429);
+    }
+    assert.equal(await status(s, 'another password', { cookie: fresh, ...from('100.64.0.1') }), 200);
   });
 
   test('another website cannot use up the tries', async (t) => {
@@ -1224,6 +1262,63 @@ describe('starting and stopping', () => {
     const s = await start(t, { port, strict: false });
     assert.equal(s.port, next);
     assert.equal(s.out().split('running at').length, 2, 'it says so once');
+  });
+
+  test('what it says about who can reach it', async (t) => {
+    const has = (s, ...parts) => { for (const part of parts) assert.ok(s.out().includes(part), `${part}\n${s.out()}`); };
+    const hasNot = (s, ...parts) => { for (const part of parts) assert.ok(!s.out().includes(part), `${part}\n${s.out()}`); };
+
+    const here = await start(t);
+    has(here, `running at http://127.0.0.1:${here.port}/`, 'Open to: this computer only.', 'Password: off.');
+    hasNot(here, 'WARNING', 'Ignored');
+
+    const network = await start(t, { args: ['--host', '0.0.0.0'] });
+    has(network, `running at http://127.0.0.1:${network.port}/`, 'Open to: every device that can reach this computer on the network.',
+      'WARNING: no password is set.', 'can read and change these notes', `node server.js --set-password --vault '${network.vault}'`);
+    const guarded = await start(t, { env: { HOST: '0.0.0.0', NOTES_PASSWORD: PASSWORD } });
+    has(guarded, 'every device', 'Password: on (from NOTES_PASSWORD).');
+    hasNot(guarded, 'WARNING', PASSWORD, 'short');
+    const short = await start(t, { env: { NOTES_PASSWORD: 'abc' } });
+    has(short, 'Password: on', 'It is short');
+    hasNot(short, 'abc');
+
+    const box = { CANVAS_NOTES_CONTAINER: '1' };
+    const container = await start(t, { env: { ...box, HOST: '0.0.0.0' } });
+    has(container, 'It runs in a container: open the address you published it at', 'WARNING: no password is set.', 'NOTES_PASSWORD in the .env file');
+    const beside = await start(t, { env: { ...box, HOST: '127.0.0.1' } });
+    has(beside, 'It runs in a container and listens only inside it', 'Password: off.');
+    hasNot(beside, 'published', 'WARNING');
+  });
+
+  test('HOST counts only when it is an address: some shells put the name of the computer in it', async (t) => {
+    const named = await start(t, { env: { HOST: os.hostname() } });
+    assert.match(named.out(), /Open to: this computer only/);
+    assert.match(named.out(), /Ignored HOST="/);
+    const local = await start(t, { args: ['--host', 'localhost'], host: 'localhost' });
+    assert.match(local.out(), new RegExp(`running at http://localhost:${local.port}/`));
+    assert.match(local.out(), /Open to: this computer only/);
+    assert.equal((await local.ask('GET', '/healthz')).status, 200);
+  });
+
+  test('SIGTERM: a save that arrived is finished, also when the sender has gone', async (t) => {
+    const s = await start(t, { env: { TEST_SLOW_WRITES: '1' } });
+    const content = 'sent just before the connection was lost';
+    const body = JSON.stringify({ content });
+    const req = http.request({
+      host: s.host, port: s.port, method: 'PUT', path: '/api/page?name=Secret', agent: false,
+      headers: { ...ownPage(s), 'Content-Type': 'application/json', 'Content-Length': body.length },
+    });
+    req.on('error', () => {});
+    const unfinished = () => fs.readdirSync(s.vault).filter((name) => name.endsWith('.tmp'));
+    req.end(body);
+    assert.ok(await until(() => unfinished().length), 'the new text is being written');
+    req.destroy();
+    await sleep(50); // time for the server to hear that the sender has gone
+    assert.ok(unfinished().length, 'and still is');
+    s.child.kill('SIGTERM');
+    assert.deepEqual(await s.gone, { code: 0, signal: null });
+    assert.equal(s.read('Secret.md'), content);
+    assert.deepEqual(unfinished(), []);
   });
 
   test('SIGTERM: a save under way is finished, and an open event stream does not hold it up', async (t) => {
