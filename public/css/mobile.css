@@ -79,6 +79,8 @@
   .toast { left: 12px; right: 12px; width: fit-content; max-width: none; margin-inline: auto; translate: none; }
   dialog { max-width: calc(100vw - 24px); padding: 18px 16px; }
   dialog form:not(.settings-form) { flex-wrap: wrap; }
+  .trash-item { flex-wrap: wrap; justify-content: flex-end; }
+  .trash-about { flex-basis: 100%; }
 }
 
 /* ---------- fingers instead of a mouse ---------- */
@@ -87,6 +89,7 @@
      Scrolling with one finger stays the browser's own. */
   html { touch-action: pan-x pan-y; -webkit-tap-highlight-color: transparent; }
   html, body { overscroll-behavior: none; }
+  #live { top: 0; } /* at the end of the page it would make that a pixel too high */
   .sidebar nav, .scroller, .keys-strip, .menu-pop, .tools[popover] { overscroll-behavior: contain; }
 
   /* At least 44px to tap, and 16px in every text field, or an iPhone zooms in on it. */
@@ -108,13 +111,12 @@
   .menu-pop { min-width: 220px; max-width: calc(100vw - 16px); max-height: calc(var(--app-height, 100dvh) - 16px); overflow-y: auto; }
   .menu-pop button { padding: 8px 14px; }
   .setting { gap: 0; }
-  .setting label, .setting-check { min-height: 44px; align-items: center; }
-  .setting label:has(select) { flex-wrap: wrap; }
+  .setting label, .setting-check { min-height: 44px; padding-block: 6px; align-items: center; }
+  .setting label:has(select) { flex-wrap: wrap; gap: 4px 12px; }
   .setting input, .setting-check input { width: 22px; height: 22px; margin: 0; flex-shrink: 0; }
 
   /* Clear of the round button, and of the row of keys. */
   .toast { bottom: calc(86px + env(safe-area-inset-bottom, 0px) + 100dvh - var(--app-height, 100dvh)); }
-  .toast .btn { min-height: 40px; }
 }
 /* The way out of a long dialog stays in view on a phone held sideways. */
 @media (pointer: coarse) and (max-height: 540px) {
@@ -199,6 +201,8 @@
   width: 250px; color: var(--muted); font-size: 16px; pointer-events: none;
 }
 
+/* A group is moved by its handle only, so a long title leaves enough of it. */
+.touch .group-bar > .box-handle { min-width: var(--icon, 44px); }
 /* What groups.js tells a mouse. */
 .touch .group-hint { font-size: 0; }
 .touch .group-hint::after { content: "Double-tap here to write, or drag notes in."; font-size: calc(14px * var(--far, 1)); }

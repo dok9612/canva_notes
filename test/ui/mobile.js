@@ -200,6 +200,14 @@ run('mobile', { pages, files }, async (t) => {
     check('a tap picks a box', await until(async () => (await p.picked()) === 'a') && (await p.editing()) === '');
     check('…and shows its bar', await p.is('.box[data-id="a"] .box-handle') && await p.inPage(() => getComputedStyle(document.querySelector('.box[data-id="a"] .box-bar')).opacity === '1'));
     await p.shot('picked');
+    const barAt = () => p.page.locator('.box[data-id="a"] .box-bar').boundingBox();
+    await t.sleep(250); // it slides into place
+    const beside = await barAt();
+    await p.scrollTo(0, 900);
+    await t.sleep(400);
+    check('…which leaves the screen with it', (await barAt()).y + beside.height < 60, JSON.stringify(await barAt()));
+    await p.scrollTo(0, 0);
+    check('…and comes back with it', await until(async () => Math.abs((await barAt()).y - beside.y) < 1), JSON.stringify([beside, await barAt()]));
     await t.sleep(450); // not a double tap
     await p.tap(text);
     check('a second tap edits it', await until(async () => (await p.editing()) === 'a'));
@@ -522,6 +530,7 @@ run('mobile', { pages, files }, async (t) => {
   const tooWide = () => {
     const out = [];
     if (document.documentElement.scrollWidth > innerWidth || scrollX) out.push(`the page is ${document.documentElement.scrollWidth}px wide`);
+    if (document.documentElement.scrollHeight > innerHeight || scrollY) out.push(`the page is ${document.documentElement.scrollHeight}px high`);
     for (const el of document.querySelectorAll('body *')) {
       if (el.closest('.surface, .keys-strip') && !el.closest('.menu-pop, .box-bar')) continue;
       if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || el.closest('.visually-hidden')) continue;

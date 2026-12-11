@@ -38,8 +38,9 @@ export function letGo() {
 
 // ---------- where its bar goes ----------
 // Above the box if there is room in view, else below it, else over it at the top of the view:
-// a box can be much larger than the screen. The bar stays as large as a finger needs it at
-// any canvas zoom (css/mobile.css), so its size on the canvas depends on the zoom.
+// a box can be much larger than the screen. One that is out of view takes its bar along. The
+// bar stays as large as a finger needs it at any canvas zoom (css/mobile.css), so its size on
+// the canvas depends on the zoom.
 function placeBar() {
   const bar = picked?.bar;
   if (!bar?.classList.contains('box-bar') || state.busy) return;
@@ -51,8 +52,9 @@ function placeBar() {
   const above = box.y - size.h - gap;
   const below = box.y + box.h + gap;
   const fits = (y) => y >= view.y && y + size.h <= view.y + view.h;
-  const top = [above, below].find(fits) ?? view.y + gap;
-  const left = Math.max(view.x + gap, Math.min(box.x, view.x + view.w - size.w - gap));
+  const shown = box.x < view.x + view.w && box.x + box.w > view.x && box.y < view.y + view.h && box.y + box.h > view.y;
+  const top = shown ? [above, below].find(fits) ?? view.y + gap : above;
+  const left = shown ? Math.max(view.x + gap, Math.min(box.x, view.x + view.w - size.w - gap)) : box.x;
   bar.style.setProperty('--bar-x', `${left - box.x}px`);
   bar.style.setProperty('--bar-y', `${top - box.y}px`);
 }
@@ -156,8 +158,12 @@ scroller.addEventListener('click', (e) => {
 }, true);
 
 // ---------- several boxes ----------
-// With several boxes selected, a finger on any of them moves them all, as a mouse does.
-on('select', (ids) => surface.classList.toggle('many-selected', ids.size > 1));
+// With several boxes selected, a finger on any of them moves them all, as a mouse does. They
+// have a bar of their own (select.js).
+on('select', (ids) => {
+  surface.classList.toggle('many-selected', ids.size > 1);
+  if (ids.size > 1) letGo();
+});
 
 function moveSelection(e) {
   if (e.pointerType !== 'touch' || !e.isPrimary || state.selected.size < 2) return;
