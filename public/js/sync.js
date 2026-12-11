@@ -6,7 +6,7 @@ import { api } from './api.js';
 import { boxesIn, isSamePage, isSaved } from './draft.js';
 import { onLeft } from './kept.js';
 import { follow, refreshPages, route } from './pages.js';
-import { drop, elsewhere, flush, hear, isDirty, lost, openDraft, reached, read, rescue, save, setId, signedOut, wake } from './save.js';
+import { drop, elsewhere, flush, hear, isAway, isDirty, lost, openDraft, reached, read, rescue, save, setId, signedOut, wake } from './save.js';
 import { tellConflicts } from './versions.js';
 
 const QUIET = 200;       // look once nothing else has changed for this long (ms) …
@@ -56,7 +56,7 @@ async function look(afresh = false) {
     if (!isOver()) patience = Math.max(5000, 3 * (Date.now() - start));
   } catch (err) {
     if (isOver()) return;
-    if (err.offline) lost();
+    if (isAway(err)) lost();
     // There is nothing to see until somebody signs in, and then the line is made again.
     if (err.status === 401) signedOut(err.data?.login);
     else lookTimer = setTimeout(look, 5000);

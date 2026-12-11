@@ -741,6 +741,16 @@ async function status(t) {
   await laptop.page.unroute('**/api/page?*');
   t.check('it is saved as soon as that is possible', await t.until(() => t.read('Status').includes('…'), 12000));
 
+  // It cannot for another reason, or cannot be reached at all.
+  await refuse({ status: 503, json: { error: 'The notes folder is not there.' } });
+  await laptop.write('a', ' and then');
+  t.check('a server that says what is wrong is not “offline”', await t.until(async () => (await laptop.toasts()).includes('Could not save: The notes folder is not there.')) && await laptop.status() === 'Not saved. Your changes are kept here.', `${await laptop.status()} ${JSON.stringify(await laptop.toasts())}`);
+  await laptop.page.unroute('**/api/page?*');
+  await refuse({ status: 502, body: 'Bad gateway' });
+  t.check('one that a proxy cannot reach is', await t.until(async () => /^Offline/.test(await laptop.status()), 12000), await laptop.status());
+  await laptop.page.unroute('**/api/page?*');
+  t.check('and everything is saved once it is there', await t.until(() => t.read('Status').includes('and then'), 12000) && await t.until(async () => await laptop.status() === 'Saved'), await laptop.status());
+
   // The password was changed.
   await refuse({ status: 401, json: { error: 'Please sign in.', login: '/login' } });
   await laptop.write('a', ' signed out');
@@ -866,7 +876,7 @@ const only = process.env.ONLY?.split(',');
 const three = (a, b, c) => [box('a', 100, 100, a), box('b', 100, 200, b), ...(c ? [box('c', 100, 400, c)] : [])].join('\n');
 run('sync', {
   // Refused and impossible requests are what this is about. Everything else in the console counts.
-  allow: /status of (40[149]|500)|ERR_(INTERNET_DISCONNECTED|CONNECTION_|EMPTY_RESPONSE|FAILED|NETWORK_CHANGED|INCOMPLETE_CHUNKED)/,
+  allow: /status of (40[149]|50[023])|ERR_(INTERNET_DISCONNECTED|CONNECTION_|EMPTY_RESPONSE|FAILED|NETWORK_CHANGED|INCOMPLETE_CHUNKED)/,
   files: { 'assets/counter.html': '<!doctype html><title>Counter</title><p>Running</p><script>window.started = Math.random();</script>' },
   pages: {
     Elsewhere: box('e', 100, 100, 'Another page'),

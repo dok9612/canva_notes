@@ -400,6 +400,10 @@ function tryAfresh() {
 }
 const flushAll = () => { for (const draft of drafts) flush(draft); };
 
+/** Whether a request failed because the server cannot be reached. A server that has a problem,
+ *  a notes folder that is gone for example, can still say so itself. */
+export const isAway = (err) => Boolean(err.offline && !err.data?.error);
+
 /** The server cannot be reached. */
 export function lost() {
   if (away) return;
@@ -435,7 +439,7 @@ export function signedOut(login = '/login') {
 }
 
 function failed(draft, err) {
-  if (err.offline) lost();
+  if (isAway(err)) lost();
   else if (err.status === 401) signedOut(err.data?.login);
   else if (draft.trouble !== err.message) {
     // Said once, not every time it is tried again.
