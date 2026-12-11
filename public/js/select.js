@@ -114,6 +114,10 @@ function focusCanvas() {
   document.getSelection().removeAllRanges();
   scroller.focus({ preventScroll: true });
 }
+// The ring around the canvas is for people who got there with Tab. After a click the browser
+// would draw it as soon as Shift goes down.
+window.addEventListener('pointerdown', () => scroller.classList.add('by-pointer'), true);
+window.addEventListener('keydown', (e) => { if (e.key === 'Tab') scroller.classList.remove('by-pointer'); }, true);
 
 // ---------- bringing things into view ----------
 const viewNow = () => ({
@@ -195,9 +199,12 @@ scroller.addEventListener('pointerdown', (e) => {
   press = { event: e, at: clientToSurface(e.clientX, e.clientY), id, part: partOf(e.target, id), held: modified(e), down: true };
 }, true);
 
-// A press that selects or moves boxes selects no text and drags no link away.
+// A press that selects or moves boxes selects no text and drags no link away. Text that was
+// selected before is let go, as with any other press.
 scroller.addEventListener('mousedown', (e) => {
-  if (press?.down && (press.held || isGrab(press))) e.preventDefault();
+  if (!press?.down || !(press.held || isGrab(press))) return;
+  e.preventDefault();
+  document.getSelection().removeAllRanges();
 }, true);
 
 // On a Mac, Ctrl+press is a right-click too: it would open a menu. Here it selects. A real

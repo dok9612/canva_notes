@@ -17,6 +17,9 @@
 /* Shift, Cmd or Ctrl is down: a drag would draw a rectangle. */
 .surface.picking, .surface.picking > .box > .box-body, .surface.picking > .box .md { cursor: crosshair; }
 
+/* Focused by the mouse, the canvas has no ring (see select.js). */
+.scroller.by-pointer { outline: 0; }
+
 .select-rect {
   position: absolute; z-index: 5; pointer-events: none;
   border: calc(1px / var(--zoom, 1)) solid var(--accent);
