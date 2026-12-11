@@ -61,7 +61,7 @@ dialog.innerHTML = `
       <label><input type="radio" name="conflict" value="skip">
         <span>Skip it <small>Your page stays and the new one is left out.</small></span></label>
       <label><input type="radio" name="conflict" value="replace">
-        <span>Replace mine <small>The new page takes the place of yours. This cannot be undone.</small></span></label>
+        <span>Replace mine <small>The new page takes the place of yours, which goes to the trash.</small></span></label>
     </fieldset>
     <div class="transfer-actions">
       <button type="button" class="btn" data-do="attach">Attach to this page instead</button>

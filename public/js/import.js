@@ -3,7 +3,7 @@
 
 // Types as well as endings, because phones go by the type.
 export const ACCEPT = '.zip,.md,.markdown,.txt,application/zip,text/markdown,text/plain';
-const MAX_SIZE = 2 * 1024 ** 3; // the most the server takes at once
+const MAX_SIZE = 4 * 1024 ** 3; // the most the server takes at once
 
 export const isZip = (file) => /\.zip$/i.test(file.name);
 const isNote = (file) => /\.(md|markdown|txt)$/i.test(file.name);
@@ -11,7 +11,7 @@ const isNote = (file) => /\.(md|markdown|txt)$/i.test(file.name);
 /** Why a file cannot be imported and what to do about it, or '' if it can. */
 export function refusal(file) {
   if (isZip(file) || isNote(file)) {
-    return file.size > MAX_SIZE ? 'It is over 2 GB, the most one import can take. Split it into smaller .zip files.' : '';
+    return file.size > MAX_SIZE ? 'It is over 4 GB, the most one import can take. Split it into smaller .zip files.' : '';
   }
   const folder = !/\.[^.\s]+$/.test(file.name); // a dropped folder is a file without an ending
   return `Only .zip, .md, .markdown and .txt files can be imported. ${folder
@@ -21,10 +21,16 @@ export function refusal(file) {
 
 // ---------- sending ----------
 /** The server says what is wrong; this adds what to do, where its sentence does not. */
-function advice(file, status, problem) {
+export function advice(status, problem) {
   if (/\b(Split|Make|Unzip) it\b/.test(problem)) return '';
-  if (status === 413) return ' Split it into smaller files and import them one by one.';
-  return status === 400 && isZip(file) ? ' Make or download the .zip again, then try once more.' : '';
+  if (status === 413) {
+    return /” in this zip/.test(problem)
+      ? ' Leave that file out of the .zip, then try once more.'
+      : ' Split it into smaller files and import them one by one.';
+  }
+  if (/names .*too long/.test(problem)) return ' Shorten them and make the .zip again.';
+  return /damaged|look like a zip|the zip says|unsafe path|split archive/.test(problem)
+    ? ' Make or download the .zip again, then try once more.' : '';
 }
 
 /** Upload one file. Uses XMLHttpRequest, since fetch cannot tell how far an upload is. */
@@ -42,7 +48,7 @@ function send(file, { folder, conflict, signal }, { onProgress, onSent }) {
     xhr.addEventListener('load', () => {
       if (xhr.status === 200 && xhr.response) { resolve(xhr.response); return; }
       const problem = xhr.response?.error || `The notes server could not take it (error ${xhr.status}).`;
-      reject(new Error(problem + advice(file, xhr.status, problem)));
+      reject(new Error(problem + advice(xhr.status, problem)));
     });
     xhr.addEventListener('error', () => {
       const err = new Error('The connection to the notes server broke off. Check that it is still running, then try again.');
@@ -128,8 +134,11 @@ export function describe({ pages, folders, assets, renamed, replaced, skipped, u
   const said = [];
   if (stopped) said.push('Stopped.');
   if (things.length) said.push(`Added ${and.format(things)}.`);
-  if (replaced.length) said.push(`Replaced ${count(replaced.length, 'page')}: ${names(replaced)}.`);
-  if (!said.length || (stopped && said.length === 1)) said.push('Nothing was added.');
+  if (replaced.length) {
+    said.push(`Replaced ${count(replaced.length, 'page')}: ${names(replaced)}.`,
+      replaced.length === 1 ? 'The old one is in the trash.' : 'The old ones are in the trash.');
+  }
+  if (!things.length && !replaced.length) said.push('Nothing was added.');
   if (renamed.length) {
     const pairs = renamed.map(({ from, to }) => `${quoted(shown(from))} is now ${quoted(to.split('/').pop())}`);
     said.push(`${were(renamed.length)} renamed because ${taken(renamed.length)}: ${short(pairs)}.`);

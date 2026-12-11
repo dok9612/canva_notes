@@ -31,7 +31,7 @@ const files = {
   '.trash/Old.md': 'thrown away',
 };
 // Failures this test causes on purpose.
-const allow = /ERR_CONNECTION_REFUSED|ERR_INCOMPLETE_CHUNKED_ENCODING .*api\/events|\/api\/import\?name=(broken|empty)|status of 507/;
+const allow = /ERR_CONNECTION_REFUSED|ERR_INCOMPLETE_CHUNKED_ENCODING .*api\/events|\/api\/import\?name=(broken|binary|pictures)|status of 507/;
 
 run('transfer', { pages, files, allow }, async (t) => {
   const { page, check, until, vault } = t;
@@ -181,22 +181,35 @@ run('transfer', { pages, files, allow }, async (t) => {
   await closeDialog();
   await open('Ideas');
   const replaced = await importFiles([mine], { conflict: 'replace' });
-  check('“Replace mine” replaces it and says so', t.read('Ideas') === 'other ideas' && replaced === 'Replaced 1 page: “Ideas”.', replaced);
+  check('“Replace mine” replaces it and says so', t.read('Ideas') === 'other ideas' && replaced === 'Replaced 1 page: “Ideas”. The old one is in the trash.', replaced);
+  const trash = path.join(vault, '.trash');
+  check('…with the old one in the trash, as it says', fs.readdirSync(trash).some((name) => fs.readFileSync(path.join(trash, name), 'utf8') === pages.Ideas), fs.readdirSync(trash).join());
   check('…and the open page shows the new text', await until(async () => (await page.textContent('#surface')).includes('other ideas')), await page.textContent('#surface'));
   await closeDialog();
   const same = await importFiles([mine]);
   check('a page that is already there, word for word, is not doubled', !has('Ideas 3.md') && same === 'Nothing was added. 1 page was already here, exactly the same: “Ideas”.', same);
   await closeDialog();
-  const nothing = await importFiles([file('empty.md', '')]);
-  check('when nothing worked the title says so', nothing === 'Nothing was added.' && await page.textContent('#transfer-title') === 'Nothing was imported' && /empty\.md/.test(await page.textContent('.transfer-failed')), nothing);
+  const nothing = await importFiles([file('binary.md', Buffer.from([0, 1, 2, 0])), file('pictures.zip', await makeZip({ 'a.png': PNG }))]);
+  check('when nothing worked the title says so', nothing === 'Nothing was added.' && await page.textContent('#transfer-title') === 'Nothing was imported', nothing);
+  const reasons = await page.locator('.transfer-failed li').allTextContents();
+  check('…and each file has its own reason', reasons.length === 2 && /^binary\.md .*not hold text\.$/.test(reasons[0]) && /^pictures\.zip There are no notes in this zip.* files\.$/.test(reasons[1]), reasons.join(' | '));
   await closeDialog();
-
+  const advice = await page.evaluate(async () => {
+    const { advice } = await import('/js/import.js');
+    return [
+      advice(400, 'This zip file is cut short or damaged.'),
+      advice(413, 'This zip holds 90,000 files; the most Canvas Notes takes at once is 50,000.'),
+      advice(413, '“film.mp4” in this zip is 900 MB unzipped; the most one file can be is 500 MB.'),
+      advice(400, 'This zip is protected with a password. Unzip it first, then zip the folder again without a password.'),
+    ].map((text) => text.trim().split(' ').slice(0, 3).join(' '));
+  });
+  check('what to do is added where the server does not say it', advice.join() === 'Make or download,Split it into,Leave that file,', advice.join());
   const long = await page.evaluate(async () => {
     const { describe } = await import('/js/import.js');
     const pages = Array.from({ length: 1200 }, (_, i) => `Old/Page ${i}`);
     return describe({ pages, folders: ['Old'], assets: 0, renamed: [], replaced: pages.slice(0, 9), skipped: [], unchanged: [], warnings: ['A warning.'], unsent: [], stopped: false });
   });
-  check('long lists are cut short', long === 'Added 1,191 pages and 1 folder. Replaced 9 pages: “Old / Page 0”, “Old / Page 1”, “Old / Page 2”, “Old / Page 3”, “Old / Page 4” and 4 more. A warning.', long);
+  check('long lists are cut short', long === 'Added 1,191 pages and 1 folder. Replaced 9 pages: “Old / Page 0”, “Old / Page 1”, “Old / Page 2”, “Old / Page 3”, “Old / Page 4” and 4 more. The old ones are in the trash. A warning.', long);
 
   // ---------- files dropped on the app ----------
   const aZip = { name: 'dropped.zip', type: 'application/zip', data: await makeZip({ 'Dropped/From a zip.md': 'zipped' }) };
@@ -284,7 +297,7 @@ run('transfer', { pages, files, allow }, async (t) => {
   const stages = await page.evaluate(() => window.said);
   check('each stage is announced once', stages.filter((s) => s === 'Adding the pages of “big.zip”…').length === 1 && stages.length <= 2, stages.join(' | '));
   await page.click('#toast button');
-  check('“Details” shows the result', (await summary()).startsWith('Added the page “Big page”'));
+  check('“Details” shows the result, with the focus on it', (await summary()).startsWith('Added the page “Big page”') && await page.evaluate(() => document.activeElement.dataset.part) === 'summary');
   await uploadSpeed(-1);
   await closeDialog();
 
