@@ -450,10 +450,12 @@ run('groups', options, async (t) => {
   await menu('g', 'Rename');
   check('the menu can do it too', await win.locator('.group-name').count() === 1);
   await flushed();
-  t.write('Typing', t.read('Typing').replace('title="Notes"', 'title="Elsewhere"'));
-  check('a title given elsewhere ends it as well', await until(async () => !(await win.locator('.group-name').count()) && await title('g').innerText() === 'Elsewhere'));
+  // The field may close at once, or the news may wait until it is left (save.js decides).
+  const news = t.read('Typing').replace('title="Notes"', 'title="Elsewhere"').replace('\nOne\n', '\nOne, two\n');
+  t.write('Typing', news);
+  await until(async () => await win.locator(`${sel('a')} .md`).innerText() === 'One, two');
   await win.keyboard.press('Escape');
-  check('and stays', await title('g').innerText() === 'Elsewhere' && t.read('Typing').includes('title="Elsewhere"'), t.read('Typing'));
+  check('a title given elsewhere while the field was open is there once it is left', await until(async () => await title('g').innerText() === 'Elsewhere') && t.read('Typing') === news, t.read('Typing'));
 
   // ---------- writing in a group ----------
   const size = await t.box('g');
