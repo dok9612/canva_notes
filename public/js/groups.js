@@ -6,7 +6,7 @@
 // All that shows is drawn from the data, in draw(), so undo, a reload and a change made on
 // another device need nothing of their own.
 import {
-  $, GROUP_HEAD as HEAD, GROUP_MAX, GROUP_MIN_W, GROUP_PAD as PAD, TOP_GAP, announce, newId, on, scroller, state, surface,
+  $, GROUP_HEAD as HEAD, GROUP_MAX, GROUP_MIN_W, GROUP_PAD as PAD, TOP_GAP, announce, emit, newId, on, scroller, state, surface,
 } from './core.js';
 import { clientToSurface, fitSurface, place } from './canvas.js';
 import { arrange, beginMove, boundsOf, rectOf } from './arrange.js';
@@ -101,7 +101,6 @@ function titleButton(box) {
   const title = document.createElement('button');
   title.type = 'button';
   title.className = 'group-title';
-  title.title = 'Click to rename, drag to move';
   let press = { x: 0, y: 0 };
   let dragged = false;
   title.addEventListener('pointerdown', (e) => {
@@ -140,7 +139,7 @@ function draw() {
     if (isGroup(record)) continue;
     const home = homeOf(record);
     record.el.classList.toggle('in-group', Boolean(home));
-    // Out of sight, not gone: an embedded file keeps its size and runs on (see groups.css).
+    // Out of sight, not gone: an embedded file runs on, and is as it was when it comes back.
     record.el.hidden = Boolean(home?.box.collapsed);
   }
   for (const record of frames) {
@@ -154,6 +153,7 @@ function draw() {
     el.classList.toggle('empty', !n);
     el.setAttribute('aria-label', `Group: ${nameOf(box)}, ${n ? notes(n) : 'empty'}${folded ? ', collapsed' : ''}`);
     title.textContent = nameOf(box);
+    title.title = `${nameOf(box)}\nClick to rename, drag to move`;
     count.textContent = n ? notes(n) : 'Empty';
     count.hidden = !folded;
     fold.setAttribute('aria-expanded', String(!folded));
@@ -357,7 +357,8 @@ on('unmount', (record) => {
 let touched = false; // whether the person changed this page since it was opened
 const fresh = new Set();
 on('mount', (record) => { if (!isGroup(record)) fresh.add(record); });
-on('change', () => {
+on('change', ({ label }) => {
+  if (label === 'Undo') { fresh.clear(); return; } // the page is as it was, frames included
   touched = true;
   const records = [...fresh, state.boxes.get(state.editing)].filter((r) => r && state.boxes.has(r.box.id));
   fresh.clear();
@@ -374,11 +375,14 @@ const watcher = new ResizeObserver((entries) => {
   const taller = [];
   for (const { target } of entries) {
     const record = state.boxes.get(target.dataset.id);
-    if (!record || record.box.id === state.editing) continue;
+    if (!record || record.el.hidden || record.box.id === state.editing) continue;
     if (target.offsetHeight > (heights.get(target) || 0)) taller.push(record);
     heights.set(target, target.offsetHeight);
   }
-  if (touched && grow(taller)) { markDirty(); fitSurface(); }
+  if (!touched || !grow(taller)) return;
+  markDirty();
+  fitSurface();
+  emit('adjust');
 });
 on('mount', (record) => { if (!isGroup(record)) watcher.observe(record.el); });
 on('unmount', (record) => watcher.unobserve(record.el));
@@ -503,21 +507,20 @@ function rename(box, click = null) {
   input.autocomplete = 'off';
   input.spellcheck = false;
   input.setAttribute('aria-label', 'Group title. Press Enter when done.');
-  record.naming = input;
+  const naming = { input, typed: before };
+  record.naming = naming;
 
   const finish = (keepFocus) => {
-    if (record.naming !== input) return;
-    record.naming = null;
-    if (!input.isConnected) return; // the group is gone, or another page was opened
+    if (record.naming !== naming) return;
+    if (!input.isConnected) { record.naming = null; return; } // the group is gone, or the page was left
     const title = cleanTitle(input.value) || UNNAMED;
     box.title = title === (before || UNNAMED) ? before : title;
-    input.replaceWith(record.title);
-    record.title.textContent = nameOf(box);
+    closeTitle(record);
     if (keepFocus) record.title.focus({ preventScroll: true });
     if (box.title !== before) changed('Rename');
   };
   // What is typed is saved as it is typed; undo takes the whole change back in one step.
-  input.addEventListener('input', () => { box.title = cleanTitle(input.value); markDirty(); });
+  input.addEventListener('input', () => { box.title = naming.typed = cleanTitle(input.value); markDirty(); });
   input.addEventListener('keydown', (e) => {
     if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
     e.preventDefault();
@@ -535,6 +538,15 @@ function rename(box, click = null) {
   else input.select();
   show({ el: input });
 }
+
+function closeTitle(record) {
+  const { input } = record.naming;
+  record.naming = null; // first: the field loses the focus as it goes
+  record.title.textContent = nameOf(record.box);
+  input.replaceWith(record.title);
+}
+// Undo, or another device, gave the group another title while one was being typed: that counts.
+on('paint', (record) => { if (record.naming && record.box.title !== record.naming.typed) closeTitle(record); });
 
 // ---------- adding a note ----------
 /** Where the next note goes: under the shortest column, as wide as the notes in it. */
@@ -577,12 +589,6 @@ function setCollapsed(box, on) {
   if (!on) for (const r of inside) animate(r.el, { opacity: 0 }, { opacity: 1 });
   changed(on ? 'Collapse' : 'Expand');
   announce(`${nameOf(box)} ${on ? 'collapsed' : 'expanded'}, ${notes(inside.length)}`);
-}
-
-/** Bring a box out that a collapsed group hides, before scrolling to it (from a search, say). */
-export function reveal(id) {
-  const home = state.boxes.has(id) && homeOf(state.boxes.get(id));
-  if (home) setCollapsed(home.box, false);
 }
 
 // ---------- fitting and tidying ----------

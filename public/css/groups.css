@@ -15,13 +15,13 @@
   --head: min(60px, 42px * var(--far));
   --icon: min(54px, 26px * var(--far));
   --hair: calc(1px / var(--zoom, 1));
-  z-index: 0; min-width: 220px; border: 0; pointer-events: none; scroll-margin: 24px;
+  z-index: 0; min-width: 220px; border: 0; border-radius: 14px; pointer-events: none; scroll-margin: 24px;
 }
 .surface > .box.box-group.collapsed { height: var(--head) !important; }
 
 /* ---------- the panel ---------- */
 .box-group > .box-body {
-  position: absolute; inset: 0; min-height: 0; border-radius: 14px; overflow: hidden;
+  position: absolute; inset: 0; min-height: 0; border-radius: inherit; overflow: hidden;
   background: color-mix(in srgb, var(--tone) 9%, var(--bg));
   border: var(--hair) solid color-mix(in srgb, var(--tone) 36%, var(--bg));
   transition: background-color .15s, border-color .15s, box-shadow .15s;
@@ -100,10 +100,17 @@
 .surface.busy.has-groups > .box-text:has(> .box-bar > .dragging) { background: var(--bg); }
 .box-text.in-group { border-radius: 10px; background: var(--bg); }
 .box-text.in-group:is(:hover, :focus-within, .editing, :has(:popover-open)) { border-radius: 0 0 10px 10px; } /* its bar is on top */
+/* The strips to resize a box by (snap.css) reach no further than halfway to the next box, so
+   that far away they leave the header of the group alone. */
+@media (pointer: fine) { .box.in-group .box-side { --out: min(8px / var(--zoom, 1), 12px); } }
 
-/* Folded away. Hidden rather than display: none, so an embedded file keeps its size and does
-   not notice. */
-.surface > .box[hidden] { display: block !important; visibility: hidden !important; pointer-events: none !important; }
+/* ---------- paper ---------- */
+/* The title as large as the scale of the print asks for, and none of the buttons. */
+@media print {
+  .surface > .box.box-group { --zoom: var(--print-zoom, 1); }
+  .group-bar > :is(.icon-btn, .box-handle), .group-hint { display: none !important; }
+  .group-bar { padding-inline-start: 18px; }
+}
 
 /* ---------- fingers ---------- */
 @media (hover: none) {

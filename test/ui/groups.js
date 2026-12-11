@@ -284,7 +284,9 @@ run('groups', options, async (t) => {
   check('it is still folded after a reload', (await t.box('g1')).h < 60 && !(await win.locator(sel('a1')).isVisible()));
   await menu('g1', 'Expand');
   await still();
-  check('opened again, its boxes are where they went', same(await places('a1', 'a2', 'e1'), { a1: now.a1, a2: now.a2, e1: now.e1 }) && (await t.box('g1')).h === grown.h && await win.locator(sel('a2')).isVisible(), JSON.stringify(await places('g1', 'a1', 'a2', 'e1')));
+  now = await places('g1', 'a1', 'a2', 'e1');
+  check('opened again, its boxes are where they went', movedBy(was, now).every((d) => d === '40,60') && await win.locator(sel('a2')).isVisible(), movedBy(was, now).join(' '));
+  check('and as large as they were', Object.keys(was).every((id) => now[id].w === was[id].w && now[id].h === was[id].h) && now.g1.h === grown.h, JSON.stringify(now));
   check('"collapsed" is gone from the file', await saved('Sprint', (b) => !b.g1.collapsed) && !t.read('Sprint').includes('collapsed'));
   await dragGroup('g1', -40, -60);
 
@@ -630,12 +632,15 @@ run('groups', options, async (t) => {
         const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map((v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
       };
-      return [...document.querySelectorAll('.box-group')].map((el) => {
-        const [a, b] = [getComputedStyle(el.querySelector('.group-title')).color, getComputedStyle(el.querySelector('.box-body')).backgroundColor].map(light);
-        return { name: el.querySelector('.group-title').textContent, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) };
-      }).filter((c) => c.ratio < 4.5 || !c.ratio).map((c) => `${c.name} ${c.ratio.toFixed(2)}`);
+      return [...document.querySelectorAll('.box-group')].flatMap((el) => {
+        const panel = light(getComputedStyle(el.querySelector('.box-body')).backgroundColor);
+        return [['.group-title', 4.5], ['.group-count', 4.5], ['.group-hint', 4.5], ['.group-fold', 3]].map(([what, least]) => {
+          const ink = light(getComputedStyle(el.querySelector(what)).color);
+          return { what: `${el.querySelector('.group-title').textContent} ${what}`, least, ratio: (Math.max(ink, panel) + 0.05) / (Math.min(ink, panel) + 0.05) };
+        });
+      }).filter((c) => !(c.ratio >= c.least)).map((c) => `${c.what} ${c.ratio.toFixed(2)}`);
     });
-    check(`titles stand out in every colour (${theme})`, !weak.length, weak.join(', '));
+    check(`everything on a panel can be read in every colour (${theme})`, !weak.length, weak.join(', '));
     await t.shot(`7-colours-${theme}`);
   }
 });

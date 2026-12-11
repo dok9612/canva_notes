@@ -7,7 +7,7 @@
 //   <!-- box id=g1 x=40 y=40 w=900 h=600 type=group title="Sprint ideas" color=blue -->
 //   <!-- box id=a1 x=80 y=120 w=480 color=red border=dashed group=g1 -->
 import {
-  BORDERS, COLORS, GROUP_HEAD, GROUP_MAX, GROUP_PAD, MIN_H, MIN_W, TOP_GAP, ZOOM_MAX, ZOOM_MIN, clamp, newId,
+  BORDERS, COLORS, GROUP_HEAD, GROUP_MAX, GROUP_MIN_W, GROUP_PAD, MIN_H, MIN_W, TOP_GAP, ZOOM_MAX, ZOOM_MIN, clamp, newId,
 } from './util.js';
 
 const MARKER = /^<!-- box (.*?) -->\s*$/;
@@ -70,7 +70,7 @@ export function parsePage(content) {
     } else if (attrs.type === 'group') {
       box.type = 'group';
       box.title = cleanTitle(attrs.title);
-      box.w = Math.min(GROUP_MAX, num(attrs.w, 560, MIN_W));
+      box.w = Math.min(GROUP_MAX, num(attrs.w, 560, GROUP_MIN_W));
       box.h = Math.min(GROUP_MAX, num(attrs.h, 360, MIN_H));
       if (attrs.collapsed === '1') box.collapsed = true;
       groups.set(attrs.id, [...(groups.get(attrs.id) || []), box]);

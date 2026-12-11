@@ -28,6 +28,7 @@ export const state = {
 // 'mount'    record     a box was put on the canvas
 // 'paint'    record     a box's data changed: bring its look in line
 // 'unmount'  record     a box was taken off the canvas
+// 'adjust'              the page changed by itself (a group grew with a note): no step for undo
 // 'page'     { name }   a page was opened (its boxes are mounted)
 // 'external'            the open page's boxes were brought in line with a change made elsewhere
 // 'settings' settings   settings were loaded or changed

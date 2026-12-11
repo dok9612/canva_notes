@@ -91,7 +91,7 @@ describe('groups', () => {
     const [bare] = parsePage('<!-- box id=g type=group -->\n');
     assert.deepEqual([bare.x, bare.y, bare.w, bare.h, bare.title, bare.collapsed], [72, 64, 560, 360, '', undefined]);
     const [odd] = parsePage('<!-- box id=g x=-50 y=abc w=2 h=1e99 type=group title="T" color=beige border=wavy collapsed=maybe -->\n');
-    assert.deepEqual([odd.x, odd.y, odd.w, odd.h], [0, 64, util.MIN_W, util.GROUP_MAX]);
+    assert.deepEqual([odd.x, odd.y, odd.w, odd.h], [0, 64, util.GROUP_MIN_W, util.GROUP_MAX]);
     assert.deepEqual([odd.color, odd.border, odd.collapsed], [undefined, undefined, undefined]);
   });
 
