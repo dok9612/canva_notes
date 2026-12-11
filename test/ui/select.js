@@ -331,7 +331,12 @@ async function clicks(t) {
   check('Space on a handle adds its box', await h.selected() === 'b c', await h.selected());
   await page.keyboard.press('Escape');
 
-  // Selecting text in the editor and letting go outside it is not a click on the canvas.
+  // Selecting text and letting go outside the box is not a click on the canvas.
+  const word = await h.middle('.box[data-id="a"] h1');
+  await t.drag(word, { x: word.x, y: word.y + 190 });
+  check('selecting text in a box and letting go on the canvas starts no text box',
+    (await t.boxIds()).length === boxes && await page.locator('.editor').count() === 0 && await page.evaluate(() => !document.getSelection().isCollapsed), String((await t.boxIds()).length - boxes));
+  await page.evaluate(() => document.getSelection().removeAllRanges());
   await page.locator('.box[data-id="c"] .md').click();
   const ed = await h.middle('.editor');
   await t.drag(ed, { x: ed.x, y: ed.y + 160 });

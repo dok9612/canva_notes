@@ -246,8 +246,10 @@ scroller.addEventListener('click', (e) => {
     return;
   }
   // A press that selected or moved boxes follows no link, ticks no task and opens no editor.
-  // Neither does one that began in an editor: that was selecting text.
-  if (!press || press.held || press.mine) { e.preventDefault(); e.stopPropagation(); return; }
+  // Neither does one that began in an editor, or in a box and ended outside it: that was
+  // selecting text.
+  const wentOut = press?.id && e.target === surface;
+  if (!press || press.held || press.mine || wentOut) { e.preventDefault(); e.stopPropagation(); return; }
   const { id, part, moved } = press;
   if (moved) return;
   if (part === 'canvas') {
