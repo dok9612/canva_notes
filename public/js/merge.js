@@ -72,7 +72,11 @@ export function mergePages(base, mine, theirs) {
 
   const order = mergeOrder([...b.keys()], [...m.keys()], [...t.keys()], merged);
   for (const [id, other] of others) {
-    const copy = keepOther(merged, b.get(id), merged.get(id), other);
+    // My text goes on from the base, unless the base is itself the other version of an earlier
+    // conflict that I have beside my text.
+    const was = b.get(id);
+    const before = was && !copiesOf(id, m).some((box) => contentOf(box) === contentOf(was)) ? was : undefined;
+    const copy = keepOther(merged, before, merged.get(id), other);
     if (!order.includes(copy)) order.splice(order.indexOf(id) + 1, 0, copy);
     conflicts.push({ id, kind: 'both', copy });
   }
@@ -253,11 +257,13 @@ function putIn(box, spot, original, merged, shifts) {
 
 // ---------- the other version ----------
 const note = (id) => `conflict=${id}`;
+const copiesOf = (id, boxes) => [...boxes.values()].filter((box) => box.extra?.includes(note(id)));
 
-/** Make sure their version of a box is on the page, beside mine. Returns the id of its box. */
+/** Make sure their version of a box is on the page, beside mine, which was made from `was`.
+ *  Returns the id of its box. */
 function keepOther(merged, was, mine, theirs) {
   const text = theirs.type === 'group' ? theirs.title : theirs.text;
-  const copies = [...merged.values()].filter((box) => box.extra?.includes(note(mine.id)));
+  const copies = copiesOf(mine.id, merged);
   const there = copies.find((box) => contentOf(box) === contentOf(theirs));
   if (there) return there.id;
   // With two people typing in one box this comes again and again. The other version from last

@@ -1,0 +1,327 @@
+// What a window knows about a page, and several windows saving the same one over a bad
+// connection. No browser needed: node --test test/draft.test.js
+'use strict';
+const { before, describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+
+let d; // draft.js
+let parsePage;
+let serializeBoxes;
+before(async () => {
+  d = await import('../public/js/draft.js');
+  ({ parsePage, serializeBoxes } = await import('../public/js/format.js'));
+});
+
+const note = (id, text, more = {}) => ({ id, type: 'text', x: 100, y: 100, w: 300, text, ...more });
+const byId = (boxes) => Object.fromEntries(boxes.map((b) => [b.id, b]));
+const change = (boxes, id, more) => boxes.map((b) => (b.id === id ? { ...b, ...more } : b));
+const revOf = (content) => createHash('sha256').update(content).digest('hex').slice(0, 16);
+const PAGE = [note('a', 'One'), note('b', 'Two', { x: 500 })];
+const content = (boxes) => serializeBoxes(boxes);
+const open = (boxes) => d.createDraft({ id: 'Page', rev: revOf(content(boxes)), content: content(boxes) });
+const theyHave = (boxes) => ({ rev: revOf(content(boxes)), content: content(boxes) });
+
+describe('a save whose answer got lost', () => {
+  /** The person typed, it was sent, nothing came back, and they typed on. */
+  function typedOn(first, then) {
+    const draft = open(PAGE);
+    d.take(draft, first);
+    const sent = draft.next;
+    d.unanswered(draft, sent);
+    d.take(draft, then);
+    return { draft, sent };
+  }
+
+  it('it had arrived: typing on is not a conflict', () => {
+    const { draft, sent } = typedOn(change(PAGE, 'a', { text: 'One and' }), change(PAGE, 'a', { text: 'One and more' }));
+    assert.deepEqual(d.learn(draft, theyHave(sent)), []);
+    assert.deepEqual(draft.next.map((b) => b.text), ['One and more', 'Two']);
+  });
+
+  it('it had arrived, and somebody went on from there', () => {
+    const { draft, sent } = typedOn([...change(PAGE, 'a', { text: 'One\nmine' }), note('n', 'New')], [...change(PAGE, 'a', { text: 'One\nmine, more' }), note('n', 'New, more')]);
+    const theirs = change(change(sent, 'a', { text: 'One\nmine\ntheirs' }), 'b', { text: 'Two, theirs' });
+    assert.deepEqual(d.learn(draft, theyHave(theirs)), []);
+    assert.deepEqual(draft.next.map((b) => b.text), ['One\nmine, more\ntheirs', 'Two, theirs', 'New, more']);
+  });
+
+  it('it had not arrived: what they wrote does not push mine out', () => {
+    const { draft } = typedOn(change(PAGE, 'a', { text: 'One\n\nmine' }), change(PAGE, 'a', { text: 'One\n\nmine' }));
+    assert.deepEqual(d.learn(draft, theyHave(change(PAGE, 'a', { text: 'One\n\ntheirs' }))), []);
+    assert.equal(byId(draft.next).a.text, 'One\n\nmine\n\ntheirs');
+  });
+
+  it('a box that was deleted and brought back meanwhile stays', () => {
+    const { draft, sent } = typedOn(PAGE.slice(1), PAGE);
+    assert.deepEqual(d.learn(draft, theyHave(sent)), []);
+    assert.deepEqual(draft.next.map((b) => b.id).sort(), ['a', 'b']);
+  });
+
+  it('a box that was added and deleted meanwhile stays away', () => {
+    const { draft, sent } = typedOn([...PAGE, note('n', 'New')], PAGE);
+    assert.deepEqual(d.learn(draft, theyHave(sent)), []);
+    assert.deepEqual(draft.next.map((b) => b.id), ['a', 'b']);
+  });
+
+  it('only a few versions are remembered', () => {
+    const draft = open(PAGE);
+    for (let i = 0; i < 50; i += 1) { d.take(draft, change(PAGE, 'a', { text: `One ${i}` })); d.unanswered(draft, draft.next); d.unanswered(draft, draft.next); }
+    assert.equal(draft.own.length, 8);
+    assert.deepEqual(draft.own.map((v) => byId(v).a.text).filter((t) => /^One (0|1|49)$/.test(t)), ['One 0', 'One 1', 'One 49']);
+  });
+});
+
+describe('a box in somebody\'s hand', () => {
+  it('is left alone while the others are updated, and merged when they let go', () => {
+    const draft = open(PAGE);
+    const live = structuredClone(PAGE);
+    const held = new Set(['a']);
+    d.learn(draft, theyHave([note('a', 'One\ntheirs', { x: 40 }), note('b', 'Two, theirs'), note('c', 'Three')]));
+    const first = d.toShow(draft, live, held);
+    assert.deepEqual([first.changed, first.waiting], [true, true]);
+    assert.equal(first.boxes[0], live[0], 'the very same object');
+    assert.deepEqual(first.boxes.slice(1).map((b) => b.text), ['Two, theirs', 'Three']);
+    d.wasShown(draft, first.boxes);
+
+    first.boxes[0].text = 'One, mine';
+    assert.deepEqual(d.take(draft, first.boxes), []);
+    assert.equal(byId(draft.next).a.text, 'One, mine\ntheirs', 'this is what is saved meanwhile');
+    const then = d.toShow(draft, first.boxes);
+    assert.deepEqual([then.changed, then.waiting], [true, false]);
+    assert.deepEqual([then.boxes[0].text, then.boxes[0].x], ['One, mine\ntheirs', 40]);
+  });
+
+  it('that was deleted elsewhere stays until they let go, and for good if they changed it', () => {
+    for (const changed of [false, true]) {
+      const draft = open(PAGE);
+      const live = structuredClone(PAGE);
+      d.learn(draft, theyHave(PAGE.slice(1)));
+      const first = d.toShow(draft, live, new Set(['a']));
+      assert.deepEqual(first.boxes.map((b) => b.id), ['a', 'b']);
+      assert.equal(first.waiting, true);
+      d.wasShown(draft, first.boxes);
+      if (changed) live[0].text = 'One, mine';
+      assert.deepEqual(d.take(draft, first.boxes).map((c) => c.kind), changed ? ['kept'] : []);
+      assert.deepEqual(d.toShow(draft, first.boxes).boxes.map((b) => b.id), changed ? ['a', 'b'] : ['b']);
+    }
+  });
+
+  it('a drag counts once it is over', () => {
+    const draft = open(PAGE);
+    const live = change(PAGE, 'b', { x: 777 });
+    d.take(draft, live, new Set(['b']));
+    assert.equal(d.isSaved(draft), true, 'nothing to save in the middle of a drag');
+    d.learn(draft, theyHave([note('a', 'One'), note('b', 'Two, theirs', { x: 500 })]));
+    const { boxes } = d.toShow(draft, live, new Set(['b']));
+    assert.equal(boxes[1], live[1]);
+    d.wasShown(draft, boxes, new Set(['b']));
+    d.take(draft, boxes);
+    assert.deepEqual([byId(draft.next).b.x, byId(draft.next).b.text], [777, 'Two, theirs']);
+  });
+
+  it('a new box with nothing in it yet is not in the file, and not taken away', () => {
+    const draft = open(PAGE);
+    const live = [PAGE[0], note('n', ''), PAGE[1]];
+    d.take(draft, live);
+    assert.equal(d.isSaved(draft), true);
+    d.learn(draft, theyHave([PAGE[0]]));
+    const { boxes, waiting } = d.toShow(draft, live, new Set(['n']));
+    assert.deepEqual(boxes.map((b) => b.id), ['a', 'n']);
+    assert.equal(waiting, false);
+  });
+});
+
+describe('keeping a draft', () => {
+  it('comes back as it was', () => {
+    const draft = open(PAGE);
+    d.take(draft, [...change(PAGE, 'a', { text: 'One, mine' }), { id: 'g', type: 'group', x: 5, y: 40, w: 300, h: 200, title: 'G', text: '', color: 'red' }]);
+    d.unanswered(draft, draft.next);
+    const back = d.unpack(JSON.parse(JSON.stringify(d.pack(draft))));
+    assert.deepEqual(back, { ...draft, shown: draft.next });
+    assert.equal(d.textOf(back), d.textOf(draft));
+    assert.equal(d.isSaved(back), false);
+  });
+
+  it('a page that nobody touched has nothing to save, however it is written', () => {
+    for (const text of ['Just text', '\n\n<!-- box id=a x=5 y=1 w=20 -->\n\n\nOne   \n\n', '']) {
+      const draft = d.createDraft({ id: 'P', rev: 'r', content: text });
+      d.take(draft, parsePage(text));
+      assert.equal(d.isSaved(draft), true, JSON.stringify(text));
+    }
+  });
+});
+
+// ---------- several windows and a bad connection ----------
+describe('thousands of sessions over a bad connection', () => {
+  let words = 0;
+  const word = () => `w${words += 1}`;
+  const allWords = (boxes) => boxes.flatMap((b) => `${b.text || ''} ${b.title || ''}`.match(/w\d+/g) || []);
+
+  function dice(seed) {
+    words = 0;
+    let n = seed * 2654435761;
+    const next = () => {
+      n = (n + 0x6d2b79f5) | 0;
+      let t = Math.imul(n ^ (n >>> 15), 1 | n);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    return { upTo: (max) => Math.floor(next() * max), one: (list) => list[Math.floor(next() * list.length)], chance: (p) => next() < p };
+  }
+
+  /** The server's side of PUT and GET /api/page. */
+  function createServer(first) {
+    let file = first;
+    return {
+      get: () => ({ rev: revOf(file), content: file }),
+      put({ text, baseRev }) {
+        if (text !== file && baseRev !== revOf(file)) return { conflict: true, rev: revOf(file), content: file };
+        file = text;
+        return { rev: revOf(file) };
+      },
+    };
+  }
+
+  /** A window: the canvas, what it holds, and its one save at a time. */
+  function createWindow(server, record) {
+    const w = { held: new Set(), request: null, reply: null };
+    const load = () => { const page = server.get(); w.draft = d.createDraft({ id: 'P', ...page }); w.live = parsePage(page.content); };
+    load();
+
+    const show = () => {
+      const { boxes, waiting } = d.toShow(w.draft, w.live, w.held);
+      w.live = boxes;
+      w.waiting = waiting;
+      d.wasShown(w.draft, boxes);
+    };
+    const bring = () => { d.take(w.draft, w.live); show(); };
+
+    w.edit = (r, count) => {
+      for (let i = r.upTo(count) + 1; i > 0; i -= 1) {
+        const before = allWords(w.live);
+        person(w, r);
+        const left = allWords(w.live);
+        for (const x of left) record.typed.add(x);
+        for (const x of before) if (left.includes(x)) left.splice(left.indexOf(x), 1); else record.gone.add(x);
+      }
+    };
+    w.hold = (r) => { w.letGo(); const box = r.one(w.live.filter((b) => b.type === 'text')); if (box) w.held.add(box.id); };
+    w.letGo = () => {
+      // What the editor does when it closes: an empty box goes.
+      for (const id of w.held) w.live = w.live.filter((b) => b.id !== id || b.text.trim());
+      w.held.clear();
+      bring();
+    };
+    w.send = () => {
+      if (w.request) return;
+      bring();
+      if (d.isSaved(w.draft)) return;
+      d.unanswered(w.draft, w.draft.next);
+      w.request = { version: w.draft.next, text: d.textOf(w.draft), baseRev: w.draft.rev };
+    };
+    /** The request reaches the server. */
+    w.reach = () => { if (w.request && !w.reply) w.reply = server.put(w.request); };
+    /** The answer reaches the window. */
+    w.hear = () => {
+      if (!w.reply) return;
+      const { request, reply } = w;
+      w.request = w.reply = null;
+      if (reply.conflict) { d.take(w.draft, w.live); d.learn(w.draft, reply); show(); } else d.arrived(w.draft, request.version, reply.rev);
+    };
+    /** The window gives up waiting. The request may still reach the server later. */
+    w.giveUp = () => { const late = w.request; const arrived = Boolean(w.reply); w.request = w.reply = null; return late && !arrived ? late : null; };
+    /** The window asks for the page, as it does when something changed. */
+    w.look = () => { if (w.request) return; const page = server.get(); if (page.rev === w.draft.rev) return; d.take(w.draft, w.live); d.learn(w.draft, page); show(); };
+    /** The browser crashed. What was kept is merged into the page when it opens again. */
+    w.crash = (r) => {
+      d.take(w.draft, w.live);
+      const kept = JSON.parse(JSON.stringify(d.pack(w.draft)));
+      w.request = w.reply = null;
+      w.held.clear();
+      load();
+      if (r.chance(0.5)) { w.draft = d.unpack(kept); d.learn(w.draft, server.get()); w.live = parsePage(server.get().content); w.draft.shown = d.createDraft({ id: 'P', ...server.get() }).file; show(); return; }
+      // Or in the background, while the person already works on the page again.
+      record.background.push(d.unpack(kept));
+    };
+    return w;
+  }
+
+  /** One thing a person does. Only the box in their hand, if there is one. */
+  function person(w, r) {
+    const texts = w.live.filter((b) => b.type === 'text');
+    const inHand = texts.find((b) => w.held.has(b.id));
+    const box = inHand || r.one(texts);
+    const what = r.upTo(inHand ? 6 : 12);
+    if (!box || what === 6) { w.live = [...w.live, note(`n${word()}`, word(), { x: r.upTo(900), y: 30 + r.upTo(900) })]; return; }
+    const lines = box.text.split('\n');
+    const at = r.upTo(lines.length);
+    if (what <= 1) box.text += `${r.one(['\n', '\n\n', ' '])}${word()}`;
+    else if (what === 2) { lines.splice(at, 0, word()); box.text = lines.join('\n'); }
+    else if (what === 3) { lines[at] += ` ${word()}`; box.text = lines.join('\n'); }
+    else if (what === 4) { lines.splice(at, 1); box.text = lines.join('\n'); if (!inHand && !box.text.trim()) w.live = w.live.filter((b) => b !== box); }
+    else if (what === 5) { lines[at] = word(); box.text = lines.join('\n'); }
+    else if (what === 7) w.live = w.live.filter((b) => b !== box);
+    else if (what === 8) box.color = r.one(['red', 'blue']);
+    else Object.assign(box, { x: r.upTo(900), y: 30 + r.upTo(900) });
+  }
+
+  function saveInBackground(server, drafts) {
+    for (const draft of drafts.splice(0)) {
+      for (let i = 0; i < 5; i += 1) {
+        d.learn(draft, server.get());
+        if (d.isSaved(draft)) break;
+        const version = draft.next;
+        const reply = server.put({ text: d.textOf(draft), baseRev: draft.rev });
+        assert.ok(!reply.conflict);
+        d.arrived(draft, version, reply.rev);
+      }
+    }
+  }
+
+  function session(seed) {
+    const r = dice(seed);
+    const first = serializeBoxes(Array.from({ length: r.upTo(4) }, () => note(`b${word()}`, `${word()}\n${word()}\n${word()}`, { x: r.upTo(900) })));
+    const server = createServer(first);
+    const record = { typed: new Set(allWords(parsePage(first))), gone: new Set(), background: [] };
+    const windows = Array.from({ length: 2 + r.upTo(2) }, () => createWindow(server, record));
+    const late = [];
+    for (let i = 0; i < 80; i += 1) {
+      const w = r.one(windows);
+      const what = r.upTo(100);
+      if (what < 30) w.edit(r, 3);
+      else if (what < 38) w.hold(r);
+      else if (what < 46) w.letGo();
+      else if (what < 62) w.send();
+      else if (what < 76) w.reach();
+      else if (what < 88) w.hear();
+      else if (what < 92) { const request = w.giveUp(); if (request) late.push(request); }
+      else if (what < 93 && late.length) server.put(late.shift());
+      else if (what < 98) w.look();
+      else if (what === 98) w.crash(r);
+      else saveInBackground(server, record.background);
+    }
+    // The connection is fine again, and everybody lets go of what they hold.
+    saveInBackground(server, record.background);
+    for (const w of windows) { w.reach(); w.hear(); w.letGo(); }
+    for (let round = 0; round < 4; round += 1) for (const w of windows) { w.look(); w.send(); w.reach(); w.hear(); }
+    for (const w of windows) w.look();
+
+    const { content: file } = server.get();
+    for (const w of windows) {
+      assert.equal(w.request, null);
+      assert.equal(d.isSaved(w.draft), true, 'everything is saved');
+      // (Blank lines around a text are not written to the file.)
+      assert.deepEqual(parsePage(serializeBoxes(w.live)), parsePage(file), 'every window shows the file');
+    }
+    const left = new Set(allWords(parsePage(file)));
+    for (const x of record.typed) if (!record.gone.has(x)) assert.ok(left.has(x), `${x} is missing`);
+    return parsePage(file).length;
+  }
+
+  it('end with the same page in every window, and no word lost', () => {
+    for (let seed = 1; seed <= 1500; seed += 1) {
+      try { session(seed); } catch (err) { throw new Error(`seed ${seed}: ${err.message}`, { cause: err }); }
+    }
+  });
+});

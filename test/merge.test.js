@@ -226,6 +226,16 @@ describe('typing in one box on two devices', () => {
     assert.equal(file[0].text.split('\n').length, 41);
   });
 
+  it('a copy that is the only one to have their text is not taken for an old one', () => {
+    // My text was never saved. Their first version is beside it, and here comes their second.
+    const theirs = change(BASE, 'a', { text: 'One, theirs' });
+    const first = merge(BASE, change(BASE, 'a', { text: 'One, mine' }), theirs);
+    for (const later of [theirs, [...theirs, byId(first.boxes)[first.conflicts[0].copy]]]) {
+      const { boxes } = merge(theirs, first.boxes, change(later, 'a', { text: 'Something else' }));
+      assert.deepEqual(boxes.filter((b) => b.id === 'a' || b.extra).map((b) => b.text).sort(), ['One, mine', 'One, theirs', 'Something else']);
+    }
+  });
+
   it('a copy that the person changed is not taken for an old one', () => {
     const theirs = change(BASE, 'a', { text: 'One, theirs' });
     const first = merge(BASE, change(BASE, 'a', { text: 'One, mine' }), theirs);
