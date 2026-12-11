@@ -228,6 +228,15 @@ run('access', options, async (t) => {
   check('a session that ended while typing: the whole text is there', await until(() => t.read('Two').includes('half a sentence and the rest')), t.read('Two'));
   check('once', t.read('Two').split('half a sentence').length === 2);
 
+  // Something in between, such as a proxy, may have a password of its own. Ours is no help there.
+  await page.route('**/api/page?*', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 401, body: 'who are you?' }) : route.continue()));
+  await Promise.all([page.waitForResponse((res) => res.status() === 401), write('stopped on the way', page, 450)]);
+  await t.sleep(500);
+  check('a 401 from something in between sends nobody to the sign-in page', (await page.title()).startsWith('Two'), await page.title());
+  await page.unroute('**/api/page?*');
+  check('and what it stopped is saved later', await until(() => t.read('Two').includes('stopped on the way'), 9000), t.read('Two'));
+  await page.keyboard.press('Escape');
+
   await endSession();
   await write('not even sent', page, 700);
   await page.evaluate(() => window.dispatchEvent(new Event('focus'))); // looks at the list of pages

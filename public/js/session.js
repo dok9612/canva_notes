@@ -19,15 +19,19 @@ async function ask(method, url) {
   });
   return { ok: res.ok, data: await res.json().catch(() => ({})) };
 }
+/** { password: is there one, signedIn: is this browser let in } */
+const status = async () => (await ask('GET', '/login/status')).data;
 
 // ---------- when the session ends ----------
 let leaving = null;
-/** Call this when the server answers 401: it wants the password again. */
+/** Call this after an answer 401. If the server wants the password again, the page leaves. */
 export function sessionEnded() {
   leaving ||= leave().catch(() => { leaving = null; });
 }
 
 async function leave() {
+  // A proxy with a password of its own says 401 too, but our sign-in page does not help there.
+  if ((await status()).signedIn !== false) throw new Error('still signed in');
   const { state, toast, save, openDraft } = await app();
   await save(); // the server says no, but from then on there is a copy
   if (state.dirty && !openDraft?.()?.kept) {
@@ -76,9 +80,9 @@ function offerSignOut() {
 }
 
 async function look() {
-  const { data } = await ask('GET', '/login/status').catch(() => ({ data: {} }));
-  if (data.password) offerSignOut();
-  if (data.signedIn === false) sessionEnded();
+  const { password, signedIn } = await status().catch(() => ({}));
+  if (password) offerSignOut();
+  if (signedIn === false) sessionEnded();
 }
 
 tabs.addEventListener('message', sessionEnded); // signed out in another tab
