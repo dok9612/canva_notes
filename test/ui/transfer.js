@@ -211,6 +211,12 @@ run('transfer', { pages, files, allow }, async (t) => {
     return describe({ pages, folders: ['Old'], assets: 0, renamed: [], replaced: pages.slice(0, 9), skipped: [], unchanged: [], warnings: ['A warning.'], unsent: [], stopped: false });
   });
   check('long lists are cut short', long === 'Added 1,191 pages and 1 folder. Replaced 9 pages: “Old / Page 0”, “Old / Page 1”, “Old / Page 2”, “Old / Page 3”, “Old / Page 4” and 4 more. The old ones are in the trash. A warning.', long);
+  const why = await page.evaluate(async () => {
+    const { describe } = await import('/js/import.js');
+    const renamed = [{ from: 'Ideas', to: 'Ideas 2', reason: 'taken' }, { from: 'What?', to: 'What', reason: 'not allowed' }];
+    return describe({ pages: ['Ideas 2', 'What'], folders: [], assets: 0, renamed, replaced: [], skipped: [], unchanged: [], warnings: [], unsent: [], stopped: false });
+  });
+  check('each new name comes with its own reason', why === 'Added 2 pages. 1 page was renamed because the name was taken: “Ideas” is now “Ideas 2”. 1 page was renamed because its name held something a page name cannot have: “What?” is now “What”.', why);
 
   // ---------- files dropped on the app ----------
   const aZip = { name: 'dropped.zip', type: 'application/zip', data: await makeZip({ 'Dropped/From a zip.md': 'zipped' }) };

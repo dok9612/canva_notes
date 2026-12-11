@@ -140,9 +140,14 @@ export function describe({ pages, folders, assets, renamed, replaced, skipped, u
       replaced.length === 1 ? 'The old one is in the trash.' : 'The old ones are in the trash.');
   }
   if (!things.length && !replaced.length) said.push('Nothing was added.');
-  if (renamed.length) {
-    const pairs = renamed.map(({ from, to }) => `${quoted(shown(from))} is now ${quoted(to.split('/').pop())}`);
-    said.push(`${were(renamed.length)} renamed because ${taken(renamed.length)}: ${short(pairs)}.`);
+  // Most new names are for a name that was taken; some held characters that a page name cannot have.
+  const badName = ({ reason }) => reason === 'not allowed';
+  for (const [list, why] of [
+    [renamed.filter((r) => !badName(r)), taken],
+    [renamed.filter(badName), (n) => `${n === 1 ? 'its name' : 'their names'} held something a page name cannot have`],
+  ]) {
+    const pairs = list.map(({ from, to }) => `${quoted(shown(from))} is now ${quoted(to.split('/').pop())}`);
+    if (list.length) said.push(`${were(list.length)} renamed because ${why(list.length)}: ${short(pairs)}.`);
   }
   if (passed.length) said.push(`${were(passed.length)} skipped because ${taken(passed.length)}: ${names(passed)}.`);
   if (unchanged.length) said.push(`${were(unchanged.length)} already here, exactly the same: ${names(unchanged)}.`);
