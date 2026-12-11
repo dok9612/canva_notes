@@ -2,13 +2,13 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { run } = require('../harness');
+const { run, devices } = require('../harness');
 
 const box = (attrs, text = '') => `<!-- box ${attrs} -->\n${text}${text && '\n'}`;
 const page = (...boxes) => boxes.join('\n');
 
-// An embedded file that loses its count when it is loaded again.
-const COUNTER = `<!doctype html><title>Counter</title><body style="margin:0"><button id="b">Clicked 0</button>
+// An embedded file that loses its count when it is loaded again, and its place when it is gone.
+const COUNTER = `<!doctype html><title>Counter</title><body style="margin:0;height:2000px"><button id="b">Clicked 0</button>
 <script>let n = 0; b.onclick = () => { b.textContent = 'Clicked ' + (++n); };</script>`;
 
 const PLAIN = page(
@@ -40,6 +40,10 @@ const options = {
     Typing: page(
       box('id=g x=72 y=64 w=560 h=300 type=group title=Notes'),
       box('id=a x=96 y=124 w=300 group=g', 'One'),
+    ),
+    Late: page(
+      box('id=g x=72 y=64 w=560 h=200 type=group title=Pictures'),
+      box('id=a x=96 y=124 w=300 group=g', 'One\n\n![[assets/tall.svg]]'),
     ),
     Wrap: page(box('id=a x=300 y=200 w=300', 'A'), box('id=b x=640 y=320 w=300', 'B'), box('id=c x=300 y=700 w=300', 'C')),
     Edge: page(box('id=a x=4 y=36 w=300', 'In the corner')),
@@ -81,9 +85,32 @@ const options = {
     Colours: page(...['', 'gray', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'].map((color, i) => (
       box(`id=c${i} x=${72 + (i % 4) * 340} y=${64 + Math.floor(i / 4) * 220} w=300 h=180 type=group title="${color || 'None'}"${color && ` color=${color}`}`)))),
   },
-  files: { 'assets/counter.html': COUNTER },
+  files: {
+    'assets/counter.html': COUNTER,
+    'assets/tall.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="400"><rect width="200" height="400" fill="teal"/></svg>',
+  },
   context: { viewport: { width: 1700, height: 1000 } },
 };
+
+const { defaultBrowserType, ...touchScreen } = devices['Pixel 7'];
+
+/** One finger, put in where a real screen's touches go in: the browser decides what scrolls. */
+async function fingers(page) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(({ x, y }) => ({ x, y })) });
+  const frame = () => page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => done()); }));
+  return {
+    async tap(at) { await send('touchStart', at); await send('touchEnd'); await frame(); },
+    async swipe(from, to) {
+      await send('touchStart', from);
+      for (let i = 1; i <= 12; i += 1) {
+        await send('touchMove', { x: from.x + (to.x - from.x) * i / 12, y: from.y + (to.y - from.y) * i / 12 });
+        await frame();
+      }
+      await send('touchEnd');
+    },
+  };
+}
 
 run('groups', options, async (t) => {
   const { check, until, vault } = t;
@@ -255,6 +282,9 @@ run('groups', options, async (t) => {
 
   // ---------- folding ----------
   was = await places('g1', 'a1', 'a2', 'e1');
+  await clicks().evaluate(() => scrollTo(0, 700));
+  for (let i = 0; i < 2; i += 1) { await part('g1', '.group-fold').click(); await still(); }
+  check('folded and opened again, its embedded file is where it was', await until(() => clicks().evaluate(() => scrollY === 700)));
   await hush();
   await part('g1', '.group-fold').click();
   await still();
@@ -419,7 +449,11 @@ run('groups', options, async (t) => {
   await win.keyboard.press('Escape');
   await menu('g', 'Rename');
   check('the menu can do it too', await win.locator('.group-name').count() === 1);
+  await flushed();
+  t.write('Typing', t.read('Typing').replace('title="Notes"', 'title="Elsewhere"'));
+  check('a title given elsewhere ends it as well', await until(async () => !(await win.locator('.group-name').count()) && await title('g').innerText() === 'Elsewhere'));
   await win.keyboard.press('Escape');
+  check('and stays', await title('g').innerText() === 'Elsewhere' && t.read('Typing').includes('title="Elsewhere"'), t.read('Typing'));
 
   // ---------- writing in a group ----------
   const size = await t.box('g');
@@ -467,6 +501,30 @@ run('groups', options, async (t) => {
   await t.dragBox('a', 120, 150, { hold: async () => { held.push(await t.box('g')); } });
   check('the frame does not change while a box is dragged', same(held[0], full), JSON.stringify(held[0]));
   check('a box dropped over its edge makes it grow', inside(await t.box('a'), await t.box('g'), 24), JSON.stringify(await places('a', 'g')));
+
+  // ---------- what takes its time ----------
+  let arrive = () => {};
+  const late = new Promise((done) => { arrive = done; });
+  await win.route('**/tall.svg', async (route) => { await late; await route.continue(); });
+  await t.open('Late');
+  await win.evaluate(() => {
+    window.heard = [];
+    for (const name of ['change', 'adjust']) window.app.on(name, () => window.heard.push(name));
+  });
+  await title('g').click();
+  await win.keyboard.type('Pictures here');
+  await win.keyboard.press('Enter');
+  was = await places('g');
+  arrive();
+  check('a picture that arrives late makes the frame grow', await until(async () => (await t.box('a')).h > 400 && inside(await t.box('a'), await t.box('g'), 24)), JSON.stringify(await places('g', 'a')));
+  check('that is saved, and is no change of the person\'s own', await saved('Late', (b) => b.g.h > was.g.h) && same(await win.evaluate(() => window.heard), ['change', 'adjust']), JSON.stringify(await win.evaluate(() => window.heard)));
+  await win.unroute('**/tall.svg');
+  t.write('Late', options.pages.Late);
+  await t.open('New');
+  await t.open('Late');
+  await until(async () => (await t.box('a')).h > 400);
+  await t.sleep(100);
+  check('looking at a page changes nothing', t.read('Late') === options.pages.Late && (await t.box('g')).h === 200, t.read('Late'));
 
   // ---------- the canvas under a frame ----------
   await t.open('Sprint');
@@ -606,10 +664,17 @@ run('groups', options, async (t) => {
     await settle();
     showBoxes(structuredClone(start));
     await settle();
-    return { look, folded, opened, again: shown() };
+    const again = shown();
+    // A state in which a box stands out of its frame: it comes back like that.
+    window.app.removeBox('a2');
+    showBoxes(structuredClone(start).map((b) => (b.id === 'a2' ? { ...b, y: 490 } : b)));
+    window.app.changed('Undo');
+    await settle();
+    return { look, folded, opened, again, frame: state.boxes.get('g1').box.h };
   });
   check('an earlier state of the page can be put back', steps.look === steps.opened && steps.look !== steps.folded && steps.again === steps.look, JSON.stringify(steps));
   check('without loading the embedded file again', await clicks().innerText() === 'Clicked 1');
+  check('and its frames are no larger than they were', steps.frame === 440, String(steps.frame));
 
   // ---------- odd files ----------
   await t.open('Other');
@@ -618,6 +683,44 @@ run('groups', options, async (t) => {
   check('a box in a group that is gone is free', await win.evaluate(() => !document.querySelector('.box[data-id="lost"].in-group')));
   await dragGroup('g', 24, 24);
   check('and all of it is kept when the page is saved', await saved('Other', (b) => Object.values(b).some((x) => x.text === 'Written by another program' && x.group === 'g') && b.lost.text === 'Its group is gone'), t.read('Other'));
+
+  // ---------- fingers ----------
+  await flushed();
+  t.write('Sprint', SPRINT);
+  const tablet = t.on(await t.newPage({ ...touchScreen, viewport: { width: 1100, height: 800 } }));
+  await tablet.open('Sprint');
+  const { swipe, tap } = await fingers(tablet.page);
+  const middleOf = (what) => tablet.page.evaluate((what) => {
+    const rect = (sel) => document.querySelector(`[data-id="g1"] ${sel}`).getBoundingClientRect();
+    const middle = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height });
+    if (what !== 'room') return middle(document.querySelector(what).getBoundingClientRect());
+    return { x: (rect('.group-title').right + rect('.group-add').left) / 2, y: middle(rect('.group-title')).y };
+  }, what);
+  const G1 = '[data-id="g1"] > .group-bar >';
+  const toTop = () => tablet.page.evaluate(() => { document.getElementById('surface').style.minHeight = '3000px'; document.getElementById('scroller').scrollTo(0, 0); });
+  const small = [];
+  for (const what of ['.group-fold', '.group-title', '.group-add', '.menu-trigger']) {
+    const r = await middleOf(`${G1} ${what}`);
+    if (r.w < 44 || r.h < 44) small.push(`${what} ${r.w}x${r.h}`);
+  }
+  check('everything in the header is large enough for a finger', !small.length, small.join());
+  for (const [name, what] of [['the title', `${G1} .group-title`], ['the header beside it', 'room'], ['a box', '[data-id="a2"] .md']]) {
+    await toTop();
+    const from = await middleOf(what);
+    await swipe(from, { x: from.x, y: from.y - 110 });
+    check(`a swipe that starts on ${name} scrolls the canvas`, await until(() => tablet.page.evaluate(() => document.getElementById('scroller').scrollTop > 60)) && t.read('Sprint') === SPRINT, t.read('Sprint'));
+  }
+  await toTop();
+  await tap(await middleOf(`${G1} .group-title`));
+  await tablet.page.locator('.group-name').press('Enter', { timeout: 500 }).catch(() => { /* touch.js: the first tap picks the group */ });
+  check('a group that was tapped stays behind its boxes', await tablet.page.evaluate(() => {
+    const r = document.querySelector('[data-id="a2"] .md').getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('.box').dataset.id === 'a2';
+  }));
+  const dots = await middleOf(`${G1} .box-handle`);
+  await swipe(dots, { x: dots.x + 40, y: dots.y + 100 });
+  check('the dots move it with all its boxes', dots.w >= 44 && await saved('Sprint', (b) => b.g1.x - 72 > 30 && b.g1.y - 64 > 90 && ['a1', 'a2', 'e1'].every((id, i) => b[id].x - b.g1.x === [24, 24, 388][i] && b[id].y - b.g1.y === [60, 156, 60][i])), `${JSON.stringify(dots)} ${t.read('Sprint')}`);
+  await tablet.page.context().close();
 
   // ---------- colours ----------
   for (const theme of ['dark', 'light']) {

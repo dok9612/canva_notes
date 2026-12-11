@@ -15,7 +15,8 @@
   --head: min(60px, 42px * var(--far));
   --icon: min(54px, 26px * var(--far));
   --hair: calc(1px / var(--zoom, 1));
-  z-index: 0; min-width: 220px; border: 0; border-radius: 14px; pointer-events: none; scroll-margin: 24px;
+  z-index: 0 !important; /* picked, selected or pointed at, a frame stays behind its boxes */
+  min-width: 220px; border: 0; border-radius: 14px; pointer-events: none; scroll-margin: 24px;
 }
 .surface > .box.box-group.collapsed { height: var(--head) !important; }
 
@@ -71,6 +72,7 @@
 .group-fold[aria-expanded="false"] > svg { rotate: -90deg; }
 .group-bar > .box-handle { flex: 1 0 0; min-width: 0; height: 100%; }
 .group-bar > .box-handle > svg { width: calc(20px * var(--far)); height: calc(10px * var(--far)); }
+.group-bar > .group-add { margin-inline-start: auto; } /* at the far end, also when the grip does not fill the room */
 
 /* What you do with a group shows while the pointer is in it, or the keyboard. Until then the
    title has the room of the buttons. (They are narrow, not gone: Tab still finds them.) */
@@ -116,7 +118,16 @@
 @media (hover: none) {
   .group-bar > :is(.group-add, .menu-trigger) { width: var(--icon); }
   .group-bar > :is(.group-add, .menu-trigger, .box-handle) > svg { opacity: 1; }
+  .group-bar > .icon-btn:hover:not(:active, .menu-trigger) { background: none; } /* it stays "hovered" after a tap */
 }
 @media (pointer: coarse) {
   .surface > .box.box-group { --head: min(60px, 48px * var(--far)); --icon: min(60px, 44px * var(--far)); }
+  /* A finger moves the group by the dots alone. On the rest of the header it scrolls the
+     canvas, as it does everywhere else. */
+  .group-bar > .box-handle { min-width: var(--icon); max-width: var(--icon); }
+}
+/* Like the bar of any box, the dots come when a finger picks the group (touch/boxes.js).
+   Until then the title has their room. */
+.touch .box-group:not(.touch-active, :focus-within, :has(.dragging)) > .group-bar > .box-handle {
+  min-width: 0; max-width: 0; padding: 0; overflow: hidden;
 }

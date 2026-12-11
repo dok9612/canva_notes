@@ -368,15 +368,21 @@ on('change', ({ label }) => {
 for (const event of ['page', 'external']) on(event, () => { touched = false; fresh.clear(); });
 
 // Some notes get taller a moment later: an image arrives, or what was typed is shown as
-// Markdown. Their frame follows, but never just because a page or an editor was opened.
+// Markdown. Their frame follows, but never just because a page or an editor was opened, or
+// because undo brought a note back: how tall it is when it is first seen is its height.
 const heights = new WeakMap(); // element -> its height when it was last not being edited
 const watcher = new ResizeObserver((entries) => {
   if (state.busy) return;
   const taller = [];
   for (const { target } of entries) {
     const record = state.boxes.get(target.dataset.id);
-    if (!record || record.el.hidden || record.box.id === state.editing) continue;
-    if (target.offsetHeight > (heights.get(target) || 0)) taller.push(record);
+    if (!record || record.el.hidden) continue;
+    const before = heights.get(target);
+    if (record.box.id === state.editing) {
+      if (before === undefined) heights.set(target, 0); // a new note: what it becomes counts
+      continue;
+    }
+    if (target.offsetHeight > before) taller.push(record);
     heights.set(target, target.offsetHeight);
   }
   if (!touched || !grow(taller)) return;
