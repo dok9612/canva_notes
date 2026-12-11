@@ -68,10 +68,11 @@ function clearCanvas() {
   state.editing = null;
 }
 
-export function showPage(name, content) {
+export function showPage({ name, content, rev = '' }) {
   clearCanvas();
   state.current = name;
   state.saved = content;
+  state.rev = rev;
   state.dirty = false;
   for (const box of parsePage(content)) mountBox(box);
   applyCanvasZoom(savedCanvasZoom(name));
@@ -114,14 +115,14 @@ export async function openPage(name) {
     } else {
       const created = await api.create(name, state.current, '');
       await refreshPages();
-      page = { name: created.name, content: '' };
+      page = { name: created.name, content: '', rev: created.rev };
     }
   } catch (err) {
     if (ticket === opening) toast(err.message);
     return;
   }
   if (ticket !== opening) return;
-  showPage(page.name, page.content);
+  showPage(page);
   scroller.scrollTo(0, 0);
   renderPageList();
   if (pageFromHash() !== page.name) history.replaceState(null, '', pageHash(page.name));

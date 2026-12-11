@@ -13,7 +13,9 @@ const toastEl = $('toast');
 export const state = {
   pages: [],
   current: null,    // the id of the open page
+  rev: '',          // the version of it this window last read or wrote
   boxes: new Map(), // id -> record { box, el, body, … }, in file order
+  selected: new Set(), // ids of the selected boxes (select.js)
   editing: null,    // the id of the box being edited
   dirty: false,
   saved: '',
@@ -27,9 +29,10 @@ export const state = {
 // 'paint'    record     a box's data changed: bring its look in line
 // 'unmount'  record     a box was taken off the canvas
 // 'page'     { name }   a page was opened (its boxes are mounted)
+// 'external'            the open page's boxes were brought in line with a change made elsewhere
 // 'settings' settings   settings were loaded or changed
 // 'zoom'     z          the canvas zoom changed
-// 'select'   Set<id>    the selection changed
+// 'select'   Set<id>    the selection changed (state.selected)
 const handlers = new Map();
 export function on(name, fn) {
   if (!handlers.has(name)) handlers.set(name, []);

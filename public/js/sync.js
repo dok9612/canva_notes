@@ -1,5 +1,5 @@
 // Picking up changes made somewhere else: another device, Finder, Obsidian, another editor.
-import { state } from './core.js';
+import { emit, state } from './core.js';
 import { api } from './api.js';
 import { refreshPages, route } from './pages.js';
 import { showBoxes } from './boxes.js';
@@ -23,12 +23,14 @@ export function onExternalChange() {
       }
       if (state.dirty || state.editing || state.busy) return;
       await savesDone();
-      const { content } = await api.page(name);
+      const { content, rev } = await api.page(name);
       if (state.current !== name || state.dirty || state.editing || state.busy) return;
       if (content !== state.saved) {
         // Only what differs is redrawn, so the view stays put and embeds keep running.
         state.saved = content;
+        state.rev = rev;
         showBoxes(parsePage(content));
+        emit('external');
       }
     } catch { /* the server is away; saving will report it */ }
   }, 300);

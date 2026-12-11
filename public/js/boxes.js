@@ -1,5 +1,5 @@
 // Boxes on the canvas: building, changing, copying and removing them, and their menus.
-import { STEP, announce, emit, newId, state, surface, toast, TOP_GAP } from './core.js';
+import { STEP, TOP_GAP, announce, emit, newId, on, state, surface, toast } from './core.js';
 import { clientToSurface, endedDrag, fitSurface, freeSpot, place, viewCorner } from './canvas.js';
 import { beginMove, beginResize, nudge, nudgeSize, settle } from './arrange.js';
 import { buildEmbed, embedItems } from './embed.js';
@@ -17,6 +17,8 @@ export const kinds = {
 
 /** Other modules add to a box's menu by pushing a function (box) => [menu items]. */
 export const menuParts = [];
+/** The same for several selected boxes: (ids: string[]) => [menu items]. select.js shows them. */
+export const selectionParts = [];
 
 /** The person changed the page: save it soon, make room, and tell the other modules. */
 export function changed(label = '') {
@@ -26,6 +28,15 @@ export function changed(label = '') {
 }
 
 // ---------- building ----------
+// Every type of box carries its colour and its own edge (if it has one) as attributes;
+// app.css turns data-color into --tint, box-style.css draws the edge.
+on('paint', ({ box, el }) => {
+  for (const key of ['color', 'border']) {
+    if (box[key]) el.dataset[key] = box[key];
+    else delete el.dataset[key];
+  }
+});
+
 // The usual frame: a bar with a handle and a menu above the box, its body, and a grip.
 function frameBox(box, kind) {
   const el = document.createElement('article');
