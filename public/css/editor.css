@@ -1,6 +1,6 @@
 /* ---------- code blocks of the rendered note ---------- */
 /* The same sizes as below, in the editor, so that nothing moves when a box is clicked. */
-.md pre { font: 13px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; padding: 12px 14px; }
+.md pre { font: 13px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; padding: 12px 14px; color: var(--text); }
 .md .codeblock-head { box-sizing: border-box; min-height: 33px; padding-block: 4px; line-height: 16px; }
 .md .copy-btn { line-height: 16px; }
 .md .codeblock-body { display: flex; }
@@ -92,6 +92,7 @@
   -webkit-user-select: none; user-select: none; pointer-events: none;
 }
 .numbered-code .cm-editor .code-line.active::before { color: var(--text); background: color-mix(in srgb, var(--text) 6%, var(--code)); }
+.cm-editor .unclosed .code-sheet { padding-block-end: 12px; }
 /* The closing fence takes the place of the empty space below the code. */
 .box .cm-editor .code-foot { padding: 0 12px; font: 8px/12px var(--mono); letter-spacing: 1px; color: var(--muted); }
 .cm-editor .code-line .md-code { all: unset; }

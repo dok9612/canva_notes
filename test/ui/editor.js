@@ -381,6 +381,9 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await offers('properties in CSS', '```css\na {\n  |\n}\n```', 'justify-c', 'justify-content');
     await offersNothing('nothing in a string', py('total = 1\n|'), 'x = "to');
     await offersNothing('nothing in a comment', py('total = 1\n|'), '# to');
+    await offers('words in a language only highlight.js knows', '```ruby\ntotal = 1\n|\n```', 'to', 'total');
+    await offersNothing('but not in its strings', '```ruby\ntotal = 1\n|\n```', 'puts "to');
+    await offersNothing('nor in its comments', '```ruby\ntotal = 1\n|\n```', 'x # to');
     await offersNothing('nothing where a new name is made up', py('total = 1\n|'), 'def to');
     await offersNothing('nothing in a number', py('|'), 'x = 0x1fa');
     await offersNothing('nothing in prose', '|', 'while for def re');
@@ -545,6 +548,8 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await clear();
     await page.evaluate(async ({ value, w }) => (await import('/js/boxes.js')).addTextBox(60, 60, value, w), { value: text, w: width });
     await page.waitForSelector('.md [data-line]');
+    // Formulas have fonts of their own; the text next to them moves when those arrive.
+    await page.evaluate(async () => { document.body.getBoundingClientRect(); await document.fonts.ready; });
   }
   /** Where on the screen "|" is in a piece of the rendered text. */
   const spot = (shown) => page.evaluate((piece) => {

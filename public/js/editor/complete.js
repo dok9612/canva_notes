@@ -14,6 +14,7 @@ import { blanks, unitOf } from './indent.js';
 import { LANGUAGES } from './languages.js';
 import { wordsOf } from './modes.js';
 import { codeBlockAt, noteOf, placeOf } from './note.js';
+import { isOther } from './others.js';
 import { BUILTINS, EXCEPTIONS } from './python.js';
 import { DUNDERS, KEYWORD_ARGS, MODULES, ONLY_INSIDE, SIGNATURES, USUAL } from './python-names.js';
 import { analyse, isImported, membersOf, moduleMembers, namesAt, typeBefore } from './python-types.js';
@@ -273,8 +274,13 @@ const USUAL_TYPES = {
 const vocabulary = (id) => ({ javascript: JS, typescript: TS })[id] || wordsOf[id] || {};
 const typesOf = (id) => [...(vocabulary(id).type || []), ...(USUAL_TYPES[id] || '').split(/\s+/).filter(Boolean)];
 
-// Text inside of code: strings, comments, regular expressions.
-function inText(state, pos) {
+// Is this inside of a string, a comment or a regular expression?
+function inText(state, pos, { block, lang, text, col }) {
+  if (isOther(block)) {
+    // No parser to ask: look for a quote that is still open, or the start of a comment.
+    const plain = text.slice(0, col).replace(NOISE, '');
+    return /["'`]/.test(plain) || Boolean(lang.line && plain.includes(lang.line));
+  }
   const { name } = syntaxTree(state).resolveInner(pos, -1);
   return /string|comment|escape|regexp/i.test(name) && !/interpolation/i.test(name);
 }
@@ -283,7 +289,7 @@ function codeFor(context, boxId) {
   const { state, pos, explicit } = context;
   if (!explicit && !settings.autocomplete) return null;
   const here = codeOf(state, pos);
-  if (!here || inText(state, pos)) return null;
+  if (!here || inText(state, pos, here)) return null;
   here.boxId = boxId;
   const { id } = here.lang;
   const before = here.text.slice(0, here.col);

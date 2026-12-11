@@ -9,6 +9,7 @@ import {
 import { codeLines, codeRange, isCode } from './blocks.js';
 import { unitOf, widthOf, blanks } from './indent.js';
 import { noteField, noteOf, placeOf } from './note.js';
+import { otherColors } from './others.js';
 import { codeColors } from './syntax.js';
 
 // ---------- distances, in rem (the size of the note's text), as in app.css ----------
@@ -22,8 +23,26 @@ const levelOf = (note, n) => (note.info[n].block ? 0 : HEADING.exec(textOf(note,
 const isBlank = (note, n) => !note.info[n].block && !textOf(note, n).trim();
 const itemsAround = (note, n) => note.info[n].stack.filter((c) => !c.quote);
 
-// Is a list spaced out: is there an empty line between its items?
-const loose = (note, list) => list.items.some((item, i) => i > 0 && isBlank(note, item.line - 1));
+// The lists whose text Markdown sets apart like paragraphs: those with an empty line between
+// two items, or between two parts of one item.
+const looseIn = new WeakMap();
+function looseLists(note) {
+  if (looseIn.has(note)) return looseIn.get(note);
+  const found = new Set();
+  for (let n = 0, last = -1; n < note.lines.length; n++) {
+    if (isBlank(note, n)) continue;
+    if (last >= 0 && n > last + 1) {
+      const [a, b] = [note.info[last].stack, note.info[n].stack];
+      let same = 0;
+      while (same < a.length && a[same] === b[same]) same += 1;
+      const list = a[same]?.list && a[same].list === b[same]?.list ? a[same].list : a[same - 1]?.list;
+      if (list) found.add(list);
+    }
+    last = n;
+  }
+  looseIn.set(note, found);
+  return found;
+}
 
 /** How far line `n` stands below line `m`, with `between` empty lines in the note. */
 function distance(note, m, n, between) {
@@ -31,21 +50,27 @@ function distance(note, m, n, between) {
   const b = note.info[n];
   if (a.block && a.block === b.block) return 0;
   const [from, to] = [levelOf(note, m), levelOf(note, n)];
-  const above = to ? 1.1 * SIZES[to] : 0;
-  const shared = itemsAround(note, n).find((item) => itemsAround(note, m).some((other) => other.list === item.list));
+  // The same paragraph, going on.
   if (!between && !from && !to && !b.item && !a.block && !b.block && a.stack.length >= b.stack.length) return 0;
-  // A quote has a little room of its own above and below.
+  const [upper, lower] = [itemsAround(note, m), itemsAround(note, n)];
+  const shared = lower.some((item) => upper.some((other) => other.list === item.list));
   const quotes = (line) => line.stack.filter((c) => c.quote).length;
-  const room = quotes(a) === quotes(b) ? 0 : .1;
-  if (from) return Math.max(.45 * SIZES[from], above) + room;
-  if (shared && (b.item || b.block)) return Math.max(loose(note, shared.list) ? BLANK : .2, above);
-  return Math.max(BLANK, above) + room;
+  // What the upper part keeps below itself: nothing if it is the text of a list item, unless
+  // the list is spaced out.
+  let below = BLANK;
+  if (from) below = .45 * SIZES[from];
+  else if (shared && !a.block && quotes(a) <= quotes(b) && !looseLists(note).has(upper.at(-1).list)) below = 0;
+  const item = shared && upper.at(-1) !== lower.at(-1) ? .2 : 0;
+  // A quote has a little room of its own above and below.
+  return Math.max(below, item, to ? 1.1 * SIZES[to] : 0) + (quotes(a) === quotes(b) ? 0 : .1);
 }
 
 // What stands above line `n`: the gap it keeps itself when there is no empty line to do it.
 function gapAbove(note, n) {
-  if (!n || isBlank(note, n - 1) || isBlank(note, n)) return 0;
-  return distance(note, n - 1, n, 0);
+  if (isBlank(note, n)) return 0;
+  // A list and a quote have a little room even at the very top.
+  if (!n) return note.info[0].item ? .2 : note.info[0].stack.length * .1;
+  return isBlank(note, n - 1) ? 0 : distance(note, n - 1, n, 0);
 }
 
 // An empty line between two parts is as high as the distance between them.
@@ -225,7 +250,7 @@ const frames = EditorView.blockWrappers.compute([noteField], (state) => {
     // A block can begin right behind a list marker: that stands in front of the frame.
     const marker = item && note.lines[block.open].slice(item.from, item.body).trim();
     found.push(wrapper('code-room', style.join('; '), 90, marker && { 'data-marker': marker }).range(...span(block.open, block.end)));
-    found.push(wrapper('code-frame', '', 80).range(...span(block.open, block.end)));
+    found.push(wrapper(block.close < 0 ? 'code-frame unclosed' : 'code-frame', '', 80).range(...span(block.open, block.end)));
     if (end > first) {
       found.push(wrapper('code-scroll', '', 70).range(...span(first, end - 1)));
       found.push(wrapper('code-sheet', '', 60).range(...span(first, end - 1)));
@@ -278,5 +303,6 @@ const proseColors = tagHighlighter([
 ]);
 
 export const look = [
-  freshLine, lines, frames, followSideways, syntaxHighlighting(proseColors), codeColors.map((colors) => syntaxHighlighting(colors)),
+  freshLine, lines, frames, followSideways, syntaxHighlighting(proseColors),
+  codeColors.map((colors) => syntaxHighlighting(colors)), otherColors,
 ];
