@@ -1,6 +1,8 @@
 // Phones and tablets. The touches go in where a real screen's touches do (the browser's own
 // input pipeline), so it is the browser that decides what scrolls, as on a phone.
 'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
 const { run, devices } = require('../harness');
 
 const device = (name, more = {}) => {
@@ -85,6 +87,7 @@ run('mobile', { pages, files }, async (t) => {
       inPage,
       is: (sel) => page.locator(sel).first().isVisible(),
       tapOn: (sel) => page.locator(sel).first().tap(),
+      choose: (label) => page.locator('.menu-pop:popover-open button', { hasText: label }).first().tap(),
       centre: async (sel) => { const r = await page.locator(sel).first().boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; },
       scroll: () => inPage(() => [scroller.scrollLeft, scroller.scrollTop]),
       scrollTo: async (x, y) => { await inPage(([x, y]) => scroller.scrollTo(x, y), [x, y]); await h.frame(); },
@@ -303,5 +306,265 @@ run('mobile', { pages, files }, async (t) => {
     await p.tapOn('.box[data-id="a"] .wikilink');
     check('a link works at once', await until(() => p.page.title().then((s) => s.startsWith('Two'))));
     await p.close();
+  }
+
+  // ---------- a long press ----------
+  {
+    const p = await on(PIXEL);
+    const menu = () => p.page.locator('.menu-pop:popover-open');
+    const heading = await p.centre('.box[data-id="a"] .md h1');
+    await p.tap(heading, 700);
+    check('a long press on a box opens its menu', await until(() => menu().count()) && (await menu().innerText()).includes('Duplicate'));
+    await t.sleep(300);
+    check('…which stays when the finger goes up', await menu().count() === 1 && (await p.picked()) === '');
+    const r = await menu().boundingBox();
+    check('…next to the finger and all on screen', Math.abs(r.x - heading.x) < 60 && r.x >= 0 && r.x + r.width <= 412 && r.y > 0 && r.y + r.height <= 839, JSON.stringify([heading, r]));
+    await p.tap({ x: 380, y: 800 });
+    check('a tap beside it closes it', await until(async () => !(await menu().count())));
+    const still = await p.scroll();
+    await p.send('touchStart', [heading]);
+    await p.move([heading], [{ ...heading, y: heading.y + 90 }]);
+    await t.sleep(600);
+    check('a finger that moves opens none', !(await menu().count()));
+    await p.send('touchEnd', []);
+    await p.scrollTo(...still);
+
+    await p.tapOn('.drawer-toggle');
+    await t.sleep(300);
+    await p.tap(await p.centre('.page-link[href$="Two"]'), 700);
+    check('a long press on a page in the list opens its menu', await until(() => menu().count()) && (await menu().innerText()).includes('Rename'));
+    await t.sleep(300);
+    check('…and does not open the page', await menu().count() === 1 && (await p.page.title()).startsWith('One'));
+    await p.close();
+  }
+
+  // ---------- the drawer ----------
+  {
+    const p = await on(IPHONE);
+    const open = () => p.inPage(() => document.querySelector('.app').classList.contains('drawer-open'));
+    const left = () => p.inPage(() => document.querySelector('.sidebar').getBoundingClientRect().left);
+    const settled = async (x) => until(async () => Math.abs((await left()) - x) < 1);
+    check('the page list is away at first', (await left()) < -300 && await p.inPage(() => document.querySelector('.sidebar').inert));
+    await p.tapOn('.drawer-toggle');
+    check('the menu button brings it in', await settled(0) && await open());
+    check('…with the focus in it, on the page that is open', await p.inPage(() => document.activeElement.getAttribute('aria-current') === 'page'));
+    check('…and the page behind it out of reach', await p.inPage(() => document.querySelector('.main').inert));
+    await p.shot('drawer');
+    await p.page.keyboard.press('Escape');
+    check('Escape closes it', await until(async () => !(await open())) && await settled(-340 * 1.05));
+    check('…and the focus goes back to the button', await p.inPage(() => document.activeElement.matches('.drawer-toggle')));
+    await p.tapOn('.drawer-toggle');
+    await settled(0);
+    await p.tap({ x: 380, y: 400 });
+    check('a tap beside it closes it', await until(async () => !(await open())));
+    await p.tapOn('.drawer-toggle');
+    await settled(0);
+    await p.page.locator('.page-link', { hasText: 'Two' }).tap();
+    check('choosing a page opens it and closes the list', await until(async () => !(await open()) && (await p.page.title()).startsWith('Two')));
+    await p.tapOn('.drawer-toggle');
+    await settled(0);
+    await p.page.locator('.page-link', { hasText: 'Two' }).tap();
+    check('…also when it is the page that is open already', await until(async () => !(await open())));
+    await t.sleep(300);
+    await p.swipe({ x: 40, y: 400 }, { x: 190, y: 410 });
+    check('a swipe to the right brings it in', await until(open) && await settled(0));
+    await p.swipe({ x: 250, y: 400 }, { x: 90, y: 396 });
+    check('a swipe to the left sends it away', await until(async () => !(await open())));
+    await t.sleep(300);
+    await p.swipe({ x: 4, y: 400 }, { x: 190, y: 400 });
+    check('a swipe from the very edge is left to the phone', !(await open()));
+    await p.scrollTo(200, 0);
+    await p.swipe({ x: 40, y: 400 }, { x: 190, y: 400 });
+    await t.sleep(200);
+    check('where the canvas can scroll that way, a swipe scrolls it', !(await open()) && (await p.scroll())[0] < 120, String(await p.scroll()));
+
+    await p.tapOn('.drawer-toggle');
+    await settled(0);
+    await p.page.locator('li', { hasText: 'Two' }).locator('.menu-trigger').tap();
+    await p.choose('Rename');
+    check('“Rename” from the list goes on in the title', await until(async () => !(await open()) && await p.inPage(() => document.activeElement.id === 'page-title')));
+    await p.close();
+  }
+
+  // ---------- small screens: nothing sticks out, everything is large enough ----------
+  const tooWide = () => {
+    const out = [];
+    if (document.documentElement.scrollWidth > innerWidth || scrollX) out.push(`the page is ${document.documentElement.scrollWidth}px wide`);
+    for (const el of document.querySelectorAll('body *')) {
+      if (el.closest('.surface, .keys-strip') && !el.closest('.menu-pop, .box-bar')) continue;
+      if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || el.closest('.visually-hidden')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width && (r.left < -1 || r.right > innerWidth + 1)) out.push(`${el.tagName}.${el.className} ${Math.round(r.left)}..${Math.round(r.right)}`);
+    }
+    return out.slice(0, 5).join('; ');
+  };
+  const tooSmall = () => {
+    const out = [];
+    for (const el of document.querySelectorAll('button, a[href], input, select, textarea, summary, [role="button"]')) {
+      if (el.closest('.md, .box-text > .box-resize') || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      if (el.closest('[inert]') || (document.querySelector('dialog:modal') && !el.closest('dialog'))) continue;
+      // A checkbox is as large as the label around it.
+      const r = (el.closest('label') || el).getBoundingClientRect();
+      if (r.width && (r.width < 43.5 || r.height < 43.5)) out.push(`${el.tagName}.${el.className}#${el.id} ${Math.round(r.width)}x${Math.round(r.height)}`);
+    }
+    return out.slice(0, 5).join('; ');
+  };
+  const smallText = () => [...document.querySelectorAll('input:not([type="checkbox"], [type="radio"], [type="file"]), textarea, select, .editor')]
+    .filter((el) => parseFloat(getComputedStyle(el).fontSize) < 16).map((el) => `${el.className}#${el.id} ${getComputedStyle(el).fontSize}`).join('; ');
+
+  for (const [width, options] of [[320, SMALL], [360, NARROW]]) {
+    const p = await on(options);
+    const look = async (what) => {
+      await t.sleep(250); // let it slide in
+      const wide = await p.inPage(tooWide);
+      check(`at ${width} px nothing sticks out: ${what}`, !wide, wide);
+      const small = await p.inPage(tooSmall);
+      check(`…and everything to tap is at least 44 px: ${what}`, !small, small);
+      const text = await p.inPage(smallText);
+      check(`…and text fields have 16 px text: ${what}`, !text, text);
+      await p.shot(`${width}-${what.replaceAll(' ', '-')}`);
+    };
+    await look('a page');
+    await p.tapOn('.tools-toggle');
+    await look('the tools');
+    await p.page.keyboard.press('Escape');
+    await p.tap(await p.centre('.box[data-id="a"] .md h1'));
+    await until(async () => (await p.picked()) === 'a');
+    await look('a picked box');
+    await p.tapOn('.box[data-id="a"] .menu-trigger');
+    await look('the menu of a box');
+    await p.page.keyboard.press('Escape');
+    await p.tapOn('.box[data-id="a"] .touch-edit');
+    await until(async () => (await p.editing()) === 'a');
+    await look('editing');
+    await p.tapOn('.edit-done');
+    await p.tapOn('.drawer-toggle');
+    await look('the page list');
+    await p.tapOn('#open-settings');
+    await look('the settings');
+    await p.page.keyboard.press('Escape');
+    await p.tapOn('li .menu-trigger');
+    await p.choose('Delete');
+    await look('a question');
+    await p.close();
+  }
+
+  // ---------- other shapes ----------
+  {
+    const p = await on(device('iPhone 15 landscape'));
+    check('a phone held sideways has the drawer too', await p.is('.drawer-toggle') && await p.inPage(() => document.querySelector('.sidebar').inert));
+    check('…and nothing sticks out', !(await p.inPage(tooWide)), await p.inPage(tooWide));
+    await p.shot('landscape');
+    await p.tapOn('.drawer-toggle');
+    await p.tapOn('#open-settings');
+    const done = await p.page.locator('#settings .dialog-actions button').boundingBox();
+    check('…the button that closes the settings is in view', done.y + done.height <= p.page.viewportSize().height, JSON.stringify(done));
+    await p.shot('landscape-settings');
+    await p.close();
+  }
+  for (const [name, title] of [['iPad (gen 7)', 'upright'], ['iPad (gen 7) landscape', 'sideways']]) {
+    const p = await on(device(name));
+    const r = await p.page.locator('.sidebar').boundingBox();
+    check(`a tablet keeps the page list (${title})`, r.x === 0 && r.width === 250 && !(await p.is('.drawer-toggle')) && !(await p.inPage(() => document.querySelector('.sidebar').inert)));
+    const titleBox = await p.page.locator('#page-title').boundingBox();
+    check(`…and the title has room (${title})`, titleBox.width >= 200 && !(await p.inPage(tooWide)), `${titleBox.width} ${await p.inPage(tooWide)}`);
+    await p.shot(`tablet-${title}`);
+    await p.close();
+  }
+
+  // ---------- on the home screen ----------
+  {
+    const get = async (file) => { const r = await fetch(t.url + file); return { type: r.headers.get('content-type'), ok: r.ok, body: Buffer.from(await r.arrayBuffer()) }; };
+    const html = (await get('')).body.toString();
+    const manifest = await get('manifest.json');
+    check('the manifest is there, as JSON', manifest.ok && /^application\/(manifest\+)?json/.test(manifest.type), manifest.type);
+    const { name, short_name: short, display, start_url: start, icons, background_color: back, theme_color: theme } = JSON.parse(manifest.body);
+    check('…with what an app on the home screen needs', name && short && display === 'standalone' && start === '/' && back && theme);
+    for (const { src, sizes, type } of icons) {
+      const icon = await get(src.replace(/^\//, ''));
+      // A PNG says its size in its first bytes.
+      const size = icon.body.subarray(1, 4).toString() === 'PNG' ? `${icon.body.readUInt32BE(16)}x${icon.body.readUInt32BE(20)}` : 'any';
+      check(`…icon ${src}`, icon.ok && icon.type === type && size === sizes, `${icon.type} ${size}`);
+    }
+    check('…one of them 192, one 512, one to be cut into a shape', ['192x192', '512x512'].every((s) => icons.some((i) => i.sizes === s)) && icons.some((i) => i.purpose?.includes('maskable')));
+    const apple = /rel="apple-touch-icon" href="([^"]+)"/.exec(html)?.[1];
+    const touch = await get(apple);
+    check('…and one for the iPhone', touch.ok && touch.type === 'image/png' && touch.body.readUInt32BE(16) === 180);
+
+    const p = await on(IPHONE, 'Two');
+    check('the bar with the clock takes the colour of the theme', await p.inPage(() => [...document.querySelectorAll('meta[name="theme-color"]')].every((m) => m.content === '#1f1f1e')));
+    await p.page.goto('about:blank');
+    await p.page.goto(t.url);
+    check('opened from the home screen, the app goes on with the last page', await until(async () => (await p.page.title()).startsWith('Two')), await p.page.title());
+    await p.page.addInitScript(() => { if (window === top && location.pathname === '/' && !location.hash) localStorage.setItem('canvas-notes:last-page', 'Gone'); });
+    await p.page.goto('about:blank');
+    await p.page.goto(t.url);
+    check('…or with the first one, if that is gone', await until(async () => (await p.page.title()).startsWith('Empty')) && !fs.existsSync(path.join(t.vault, 'Gone.md')), await p.page.title());
+    await p.open('One');
+
+    // Switching to another app while writing: what was typed is sent at once, not after a pause.
+    await p.tap(await p.centre('.box[data-id="a"] .md h1'));
+    await until(async () => (await p.picked()) === 'a');
+    await p.tapOn('.box[data-id="a"] .touch-edit');
+    await until(async () => (await p.editing()) === 'a');
+    await p.inPage(() => {
+      const put = EventTarget.prototype.dispatchEvent;
+      window.calls = [];
+      const real = window.fetch;
+      window.fetch = (url, options) => { calls.push({ method: options?.method, keepalive: Boolean(options?.keepalive) }); return real(url, options); };
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.querySelector('.editor').focus();
+      document.execCommand('insertText', false, ' on the train');
+      put.call(document, new Event('visibilitychange'));
+    });
+    const calls = await p.inPage(() => window.calls);
+    check('switching to another app saves at once what was typed', calls.some((c) => c.method === 'PUT') && await until(() => t.read('One').includes('on the train')), JSON.stringify(calls));
+    check('…in a way that outlives the page', calls.some((c) => c.method === 'PUT' && c.keepalive), JSON.stringify(calls));
+    await p.close();
+  }
+
+  // ---------- with a mouse nothing changed ----------
+  {
+    // The same page with and without this part of the app: every element in the same place,
+    // with the same look.
+    const picture = async (without) => {
+      const page = await t.newPage();
+      if (without) {
+        await page.route('**/js/touch.js', (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));
+        await page.route('**/css/mobile.css', (r) => r.fulfill({ contentType: 'text/css', body: '' }));
+      }
+      const h = t.on(page);
+      await h.open('One');
+      await page.waitForFunction(() => document.querySelectorAll('.box').length === 4);
+      await page.mouse.move(150, 200);
+      await page.waitForTimeout(300);
+      const looks = await page.evaluate(() => {
+        const props = ['color', 'backgroundColor', 'fontSize', 'lineHeight', 'padding', 'borderColor', 'borderWidth', 'borderRadius', 'opacity', 'zIndex', 'boxShadow', 'cursor', 'userSelect', 'touchAction', 'pointerEvents'];
+        return [...document.querySelectorAll('body *')].filter((el) => el.checkVisibility({ checkVisibilityCSS: true })).map((el) => {
+          const r = el.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          return `${el.tagName} ${el.id || el.className} ${[r.x, r.y, r.width, r.height].map(Math.round)} ${props.map((p) => style[p]).join('|')}`;
+        });
+      });
+      return { page, h, looks };
+    };
+    const now = await picture(false);
+    const before = await picture(true);
+    const other = now.looks.filter((line) => !before.looks.includes(line)).concat(before.looks.filter((line) => !now.looks.includes(line)));
+    check('a wide window with a mouse looks the same as without all this', !other.length && now.looks.length > 60, other.slice(0, 6).join('\n     '));
+    await before.page.context().close();
+    const { page, h } = now;
+    await page.locator('.box[data-id="a"] .md h1').click();
+    check('…a click on a note edits it at once', await page.locator('.box[data-id="a"].editing').count() === 1 && !(await page.locator('.keys').isVisible()));
+    await page.keyboard.press('Escape');
+    await page.mouse.click(1100, 700);
+    check('…a click on empty canvas starts a note', await until(() => page.locator('.editor').count()));
+    await page.keyboard.press('Escape');
+    await h.open('One');
+    await page.locator('.box[data-id="a"] .md h1').hover();
+    await page.locator('.box[data-id="a"] .box-bar').click({ button: 'right', position: { x: 30, y: 10 } });
+    check('…a right-click on a box’s bar opens its menu at the pointer', await until(() => page.locator('.menu-pop:popover-open:not(.js-pos)').count()));
+    await page.context().close();
   }
 });

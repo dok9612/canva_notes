@@ -96,7 +96,7 @@
   .sidebar :is(button, a, summary, input:not([type="checkbox"], [type="radio"])) { min-height: 44px; }
   .sidebar .icon-btn { min-width: 44px; }
   .page-link { display: block; padding: 0 10px; line-height: 44px; }
-  .zoom-control { height: 44px; }
+  .zoom-control { height: 46px; }
   .zoom-step { width: 44px; }
   .zoom-level { min-width: 4.2em; font-size: 15px !important; }
   .btn:active, .icon-btn:active, .key:active, .menu-pop button:active, .page-list li:active { background: var(--soft); }
@@ -190,9 +190,9 @@
 .zoom-bubble {
   position: absolute; z-index: 8; left: 50%; top: calc(50% - 20px); translate: -50% 0; padding: 6px 14px; border-radius: 999px;
   background: var(--text); color: var(--bg); font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none;
-  opacity: 0; transition: opacity .25s .2s;
+  opacity: 0; visibility: hidden; transition: opacity .25s .2s, visibility 0s .45s;
 }
-.zoom-bubble.show { opacity: .92; transition: none; }
+.zoom-bubble.show { opacity: .92; visibility: visible; transition: none; }
 
 /* ---------- writing with the on-screen keyboard ---------- */
 /* A round "+" adds a text box. While an embedded file is in use, "Done" takes its place. */

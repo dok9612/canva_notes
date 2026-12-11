@@ -24,11 +24,13 @@ const rememberPage = () => { if (state.current) memory.set('last-page', state.cu
 on('page', rememberPage);
 document.addEventListener('visibilitychange', rememberPage); // it may have a new name by now
 
-// From the home screen the app opens without an address. pages.js then goes to the first
-// page; send it to the last one instead, if that still exists.
+// From the home screen the app opens without an address. pages.js then asks for the first
+// page by way of the address; ask for the last one instead, if it still exists. Whichever of
+// the two hears of the new address first, the page asked for last is the one that opens.
 const last = memory.get('last-page');
 if (!location.hash && last && (installed || matchMedia('(pointer: coarse)').matches)) {
   window.addEventListener('hashchange', () => {
-    if (!state.current && state.pages.includes(last)) history.replaceState(null, '', `#/page/${encodeURIComponent(last)}`);
-  }, { capture: true, once: true });
+    const address = `#/page/${encodeURIComponent(last)}`;
+    if (!state.current && state.pages.includes(last) && location.hash !== address) location.replace(address);
+  }, { once: true });
 }

@@ -41,5 +41,6 @@ export function save(keepalive = false) {
   return saveChain;
 }
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+// A phone may stop the page right after it is hidden: let the request outlive it.
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(true); });
 window.addEventListener('pagehide', () => { commitEditing(); save(true); });
