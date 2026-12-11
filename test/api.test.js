@@ -14,7 +14,8 @@ const SERVER = path.join(__dirname, '..', 'server.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const servers = [];
 
-// Start the real server on a fresh notes folder. prepare(vault) can fill it first.
+// Start the real server on a fresh notes folder. prepare(vault) can fill it first, and env
+// can be a function of the folder around it.
 async function start({ prepare, env } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-notes-api-'));
   const vault = path.join(home, 'vault');
@@ -25,7 +26,7 @@ async function start({ prepare, env } = {}) {
   let wanted = FIRST_PORT;
   while (servers.some((s) => s.running() && s.port === wanted)) wanted += 1;
   const child = spawn(process.execPath, [SERVER, '--vault', vault, '--port', String(wanted)], {
-    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env },
+    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...(typeof env === 'function' ? env(home) : env) },
   });
   let out = '';
   let err = '';
@@ -1880,7 +1881,13 @@ describe('change events', () => {
 
   test('watching folder by folder, as on Linux, hears the same changes', async () => {
     const s = await start({
-      env: { NOTES_WATCH: 'folders' },
+      // With a disk that takes its time, so that a new folder is not watched at once.
+      env: (home) => {
+        fs.writeFileSync(path.join(home, 'slow.js'), `const fsp = require('node:fs/promises');
+          const { readdir } = fsp;
+          fsp.readdir = (...args) => new Promise((done) => setTimeout(done, 60)).then(() => readdir(...args));`);
+        return { NOTES_WATCH: 'folders', NODE_OPTIONS: `--require "${path.join(home, 'slow.js')}"` };
+      },
       prepare: (vault) => {
         fs.mkdirSync(path.join(vault, 'DSA', 'Trees'), { recursive: true });
         fs.writeFileSync(path.join(vault, 'DSA', 'Trees', 'Page.md'), 'one');
@@ -1888,24 +1895,34 @@ describe('change events', () => {
     });
     const ev = events(s);
     await ev.ready;
-    await sleep(500);
-    let wait = ev.next();
-    fs.writeFileSync(s.file('DSA', 'Trees', 'Page.md'), 'edited in another app');
-    assert.equal(await wait, true, 'an outside edit deep in a folder');
-    await sleep(400);
+    const hears = async (what, change, ms = 5000) => {
+      const heard = ev.next(ms);
+      change();
+      assert.equal(await heard, true, what);
+    };
+    // It starts to watch while it starts to answer, so the first edit may come too early.
+    let edits = 0;
+    assert.ok(await until(() => {
+      fs.writeFileSync(s.file('DSA', 'Trees', 'Page.md'), `edited in another app ${edits += 1}`);
+      return ev.next(1500);
+    }, 10000), 'an outside edit deep in a folder');
+    await sleep(600);
 
-    // A folder made later is watched too, and soon enough for what is put in it next.
-    wait = ev.next();
-    fs.mkdirSync(s.file('DSA', 'Later'));
-    assert.equal(await wait, true);
-    wait = ev.next();
-    fs.writeFileSync(s.file('DSA', 'Later', 'New.md'), 'new');
-    assert.equal(await wait, true, 'a page in a folder made after startup');
-    await sleep(400);
+    // A folder made later is watched from before anyone hears of it.
+    await hears('a new folder', () => fs.mkdirSync(s.file('DSA', 'Later')));
+    await hears('a page in it, put there at once', () => fs.writeFileSync(s.file('DSA', 'Later', 'New.md'), 'new'));
+    await sleep(600);
+    // So is one that takes the place of another, as when a sync program replaces it.
+    await hears('a folder replaced', () => {
+      fs.rmSync(s.file('DSA', 'Later'), { recursive: true });
+      fs.mkdirSync(s.file('DSA', 'Later'));
+    });
+    await hears('a page in the new one', () => fs.writeFileSync(s.file('DSA', 'Later', 'New.md'), 'newer'));
+    await sleep(600);
 
-    wait = ev.next(900);
+    const quiet = ev.next(900);
     fs.writeFileSync(s.file('DSA', 'Later', '.New.md.0a1b2c3d.tmp'), 'temp');
-    assert.equal(await wait, false);
+    assert.equal(await quiet, false);
     ev.close();
     await s.stop();
   });

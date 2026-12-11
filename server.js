@@ -377,51 +377,52 @@ let changedAt = 0; // when the first change that nobody has been told of happene
 function announce() {
   changedAt ||= Date.now();
   clearTimeout(quietTimer);
-  quietTimer = setTimeout(() => {
+  quietTimer = setTimeout(async () => {
     changedAt = 0;
-    // Never in the middle of a change of our own: a page that is moving can seem gone.
-    if (store.busy()) return announce();
+    // Not in the middle of a change of our own: a page that is moving can seem gone. And not
+    // before a new folder is watched, or a page put in it next would go unnoticed.
+    if (store.busy() || await watchFolders()) return announce();
     for (const res of listeners) res.write('event: change\ndata: {}\n\n');
   }, Math.max(0, Math.min(QUIET, changedAt + LATEST - Date.now())));
 }
+const heard = (_event, filename) => { if (!hiddenPath(filename)) announce(); };
 
+const watched = new Map(); // where each folder is watched on its own: folder -> { id, watcher }
+let oneByOne = false;
 function startWatching() {
   // Only macOS and Windows can watch a whole tree. Node imitates it on Linux, but its older
   // versions go deaf to a file once it has been replaced, as every save does here. So watch
   // each folder there instead.
-  const wholeTree = ['darwin', 'win32'].includes(process.platform) && process.env.NOTES_WATCH !== 'folders';
+  oneByOne = !['darwin', 'win32'].includes(process.platform) || process.env.NOTES_WATCH === 'folders';
   try {
-    if (!wholeTree) throw new Error('watch folder by folder');
-    fs.watch(VAULT, { recursive: true }, (_event, filename) => {
-      if (!hiddenPath(filename)) announce();
-    }).on('error', () => {});
-  } catch {
-    watchFolders().catch(() => { /* watching is a convenience; the app works without it */ });
-  }
+    if (!oneByOne) fs.watch(VAULT, { recursive: true }, heard).on('error', () => {});
+  } catch { oneByOne = true; }
+  watchFolders();
 }
 
-const watched = new Map();
-let rewatchTimer = null;
+// Bring the watchers up to date with the folders there are. True if any of them are new.
+// Watching is a convenience: where it fails, the app works without it.
 async function watchFolders() {
-  const dirs = new Set([VAULT, path.join(VAULT, ASSETS), ...(await store.folderDirs())]);
-  for (const [dir, watcher] of watched) {
-    if (!dirs.has(dir)) { watcher.close(); watched.delete(dir); }
+  if (!oneByOne) return false;
+  const dirs = new Map();
+  for (const dir of [VAULT, path.join(VAULT, ASSETS), ...await store.folderDirs().catch(() => [])]) {
+    // A folder that took the place of another needs a watcher of its own, so compare those.
+    dirs.set(dir, await fsp.stat(dir).then((s) => `${s.dev}:${s.ino}`, () => null));
   }
-  for (const dir of dirs) {
-    if (watched.has(dir)) continue;
+  for (const [dir, { id, watcher }] of watched) {
+    if (dirs.get(dir) !== id) { watcher.close(); watched.delete(dir); }
+  }
+  let any = false;
+  for (const [dir, id] of dirs) {
+    if (!id || watched.has(dir)) continue;
     try {
-      const watcher = fs.watch(dir, (_event, filename) => {
-        if (hiddenPath(filename)) return;
-        announce();
-        // A folder may have come or gone: bring the set of watchers up to date, and do so
-        // before anyone is told, or a page put in it a moment later would go unnoticed.
-        clearTimeout(rewatchTimer);
-        rewatchTimer = setTimeout(() => watchFolders().catch(() => {}), QUIET / 3);
-      });
-      watcher.on('error', () => { watcher.close(); watched.delete(dir); });
-      watched.set(dir, watcher);
+      const watcher = fs.watch(dir, heard);
+      watcher.on('error', () => watcher.close()); // and is not tried again: it would be new each time
+      watched.set(dir, { id, watcher });
+      any = true;
     } catch { /* gone again already */ }
   }
+  return any;
 }
 
 // ---------- API ----------
