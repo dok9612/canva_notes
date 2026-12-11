@@ -2,7 +2,7 @@
 // comes out of it and the place of the cursor.
 //   ONLY=lists node test/ui/editor.js   runs the parts whose name matches
 'use strict';
-const { run } = require('../harness.js');
+const { devices, run } = require('../harness.js');
 
 run('editor', { pages: { Work: '' } }, async (t) => {
   const { page, check } = t;
@@ -1016,5 +1016,63 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     const [bundle, own] = [await loads('/vendor/codemirror.mjs'), await loads('/js/editor/setup.js')];
     check('the editor is loaded once, and early', bundle.length === 1 && bundle[0] <= own[0], `${bundle}, ${own}`);
     await other.close();
+  });
+
+  await part('phone', async () => {
+    const phone = await t.newPage({ ...devices['iPhone 15'] });
+    await phone.goto(`${t.url}#/page/Work`);
+    await phone.waitForFunction(() => document.title.startsWith('Work'));
+    const code = py('def two_sum(nums, target):\n    seen = {}\n    for i, n in enumerate(nums):\n        seen[n] = i');
+    await phone.evaluate(async (text) => {
+      const [{ state }, { addTextBox, removeBox }] = await Promise.all(['core', 'boxes'].map((name) => import(`/js/${name}.js`)));
+      for (const id of [...state.boxes.keys()]) removeBox(id);
+      addTextBox(10, 50, text, 360);
+    }, `Some words.\n\n${code}`);
+    await phone.waitForSelector('.md pre');
+    const height = () => phone.locator('.box').evaluate((el) => el.getBoundingClientRect().height);
+    const before = await height();
+    const tap = async (locator, dx = 0.5) => { const r = await locator.boundingBox(); await phone.touchscreen.tap(r.x + r.width * dx, r.y + r.height / 2); };
+    const at = await phone.evaluate(() => {
+      const walk = document.createTreeWalker(document.querySelector('.md pre'), NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const k = node.data.indexOf('seen =');
+        if (k < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, k + 4);
+        range.setEnd(node, k + 5);
+        const r = range.getBoundingClientRect();
+        return { x: r.left, y: r.top + r.height / 2 };
+      }
+      return null;
+    });
+    await phone.touchscreen.tap(at.x, at.y);
+    const editor = phone.locator('.editor');
+    await editor.waitFor();
+    const text = () => editor.evaluate((el) => `${el.value.slice(0, el.selectionStart)}|${el.value.slice(el.selectionEnd)}`);
+    check('a tap edits where it was made', await text() === `Some words.\n\n${code}`.replace('seen =', 'seen| ='), JSON.stringify(await text()));
+    check('and nothing moves', Math.abs(await height() - before) < 1, `${before}, ${await height()}`);
+    const helps = () => editor.evaluate((el) => [el.spellcheck, el.getAttribute('autocorrect'), el.getAttribute('autocapitalize')].join(' '));
+    check('the phone does not correct code', await helps() === 'false off off', await helps());
+    await phone.keyboard.press('End');
+    await phone.keyboard.press('Enter');
+    await phone.keyboard.type('en');
+    const entries = phone.locator('.cm-tooltip.suggestions li');
+    await entries.first().waitFor();
+    await phone.waitForTimeout(90);
+    check('suggestions are big enough for a finger', (await entries.first().boundingBox()).height >= 36, String((await entries.first().boundingBox()).height));
+    await tap(entries.filter({ hasText: 'enumerate' }).first(), 0.3);
+    check('a tap takes one, and editing goes on', (await text()).includes('    enumerate|\n'), JSON.stringify(await text()));
+    await tap(phone.locator('.code-lang'));
+    const picker = phone.locator('.lang-picker');
+    await picker.waitFor();
+    const r = await picker.boundingBox();
+    check('the list of languages is at the top, above the keyboard', r.y >= 0 && r.y < 20 && r.y + r.height < 340 && r.x >= 0 && r.x + r.width <= 393, JSON.stringify(r));
+    await tap(picker.locator('[role=option]', { hasText: 'Java' }).filter({ hasNotText: 'Script' }).first(), 0.3);
+    check('and works by touch', (await text()).startsWith('Some words.\n\n```java\n') && await phone.locator('.box.editing').count() === 1, JSON.stringify(await text()));
+    await phone.keyboard.press('Meta+ArrowUp');
+    check('but it corrects words', await helps() === 'true on sentences', await helps());
+    await phone.touchscreen.tap(200, 600);
+    check('a tap elsewhere finishes', await t.until(async () => await phone.locator('.box:not(.editing) .md pre').count() === 1));
+    await phone.context().close();
   });
 });

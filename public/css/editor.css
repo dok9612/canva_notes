@@ -12,8 +12,8 @@
   color: color-mix(in srgb, var(--muted) 70%, transparent); cursor: text; -webkit-user-select: none; user-select: none;
 }
 .numbered-code .md .codeblock-body pre { padding-inline-start: 0; }
-/* A quote is as high as its text. */
-.md blockquote > :last-child { margin-block-end: 0; }
+/* A quote is as high as its text, and nothing keeps a distance below the end of the note. */
+.md blockquote > :last-child, .md > :is(.codeblock, .table-wrap, .math-block):last-child { margin-block-end: 0; }
 
 /* ---------- the editor ---------- */
 /* Editing a text box. The editor looks like the note it edits: same fonts, sizes and places.
@@ -179,9 +179,16 @@
   .cm-tooltip.cm-tooltip-autocomplete.suggestions > ul > li { padding-block: 9px; }
   .lang-picker li { padding-block: 11px; }
   .lang-picker input { font-size: 16px; padding-block: 9px; }
-  .cm-editor .code-lang { padding-inline: 12px 26px; }
+  .cm-editor .code-lang { padding-inline: 18px 28px; }
+  .cm-editor .code-lang::after { inset-inline-end: 13px; }
+  /* The first line of a block is as high as the button to copy it. */
+  .md .codeblock-head { padding-block: 0; }
+  .box .cm-editor .code-head { line-height: 44px; }
+  .cm-editor .code-room[data-marker]::before { line-height: 45px; }
 }
 @media (pointer: coarse) and (max-width: 640px) {
-  .lang-picker, .lang-picker:not(.js-pos) { position: fixed; position-area: none; inset: 8px 8px auto; width: auto; margin: 0; }
+  .lang-picker, .lang-picker:not(.js-pos) {
+    position: fixed; position-area: none; inset: calc(8px + env(safe-area-inset-top, 0px) + var(--app-top, 0px)) 8px auto; width: auto; margin: 0;
+  }
   .lang-picker ul { max-height: 34vh; }
 }
