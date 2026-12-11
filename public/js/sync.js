@@ -79,15 +79,10 @@ async function lookOnce(isOver) {
   if (!isOpen()) return;
   // This window has renamed it, without a word to the page list.
   if (state.current !== draft.id) follow({ kind: 'page', from: state.current, to: draft.id });
-  const { trips, content } = draft;
+  const { trips } = draft;
 
   // Asked for even if the list does not have it: the page may be newer than the list.
-  let here = await read(draft.id);
-  // Some programs empty a file before they write it.
-  if (here && !here.content.trim() && content.trim()) {
-    await later(400);
-    here = await read(draft.id);
-  }
+  const here = await settled(draft, await read(draft.id));
   const found = await locate(draft, here);
   if (!isOpen()) return;
   // It was saved, renamed or deleted from here meanwhile: the answer may be older than that.
@@ -98,6 +93,14 @@ async function lookOnce(isOver) {
     flush(draft);
   } else if (isDirty()) save(); // it finds out that the page is gone, and puts it back
   else await pageGone(draft);
+}
+
+// Some programs empty a file before they write it. Taking that for what the page says now, and
+// saving something there, would be too early: what they write next would replace it.
+async function settled(draft, here) {
+  if (!here || here.content.trim() || !draft.file.length) return here;
+  await later(400);
+  return read(draft.id);
 }
 
 // ---------- pages that were renamed or deleted ----------
@@ -188,7 +191,9 @@ function moved(draft, from, to) {
   toast(leafOf(from) === leafOf(to) ? `This page was moved ${where} on another device.` : `This page was renamed to “${leafOf(to)}” on another device.`);
 }
 
-Object.assign(elsewhere, { locate, putBack, moved, conflicts: tellConflicts });
+Object.assign(elsewhere, {
+  locate: async (draft, here) => locate(draft, await settled(draft, here)), putBack, moved, conflicts: tellConflicts,
+});
 
 // ---------- the line to the server ----------
 // The browser's own EventSource can stay silent for ever after the computer slept, or when

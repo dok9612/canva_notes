@@ -443,6 +443,24 @@ async function onDisk(t) {
   await laptop.page.keyboard.type('!');
   t.write('Disk', t.read('Disk').replace('Yet another', 'From disk'));
   t.check('a change on disk and one made here come together', await t.until(() => t.read('Disk').includes('Mine of mine!') && t.read('Disk').includes('From disk')), t.read('Disk'));
+
+  // A save gets there when the file has just been emptied.
+  await laptop.saved();
+  const whole = t.read('Disk').replace('From disk', 'From disk again');
+  await laptop.page.evaluate(() => { window.blinks = 0; new MutationObserver(() => { if (!document.querySelector('.box[data-id="b"]')) window.blinks += 1; }).observe(document.getElementById('surface'), { childList: true }); });
+  let isFirst = true;
+  await laptop.page.unroute('**/api/page?*');
+  await laptop.page.route('**/api/page?*', async (route) => {
+    if (isFirst && route.request().method() === 'PUT') {
+      isFirst = false;
+      t.write('Disk', '');
+      setTimeout(() => t.write('Disk', whole), 250);
+    }
+    await route.continue();
+  });
+  await laptop.page.keyboard.type('?');
+  t.check('a save does not take a file that is being written for an empty page', await t.until(() => t.read('Disk').includes('Mine of mine!?') && t.read('Disk').includes('From disk again')) && !(await laptop.page.evaluate(() => window.blinks)), t.read('Disk'));
+  t.check('so there is no other version of anything', !t.read('Disk').includes('conflict=') && !(await laptop.page.locator('.version-label').count()), t.read('Disk'));
   await laptop.close();
 }
 
