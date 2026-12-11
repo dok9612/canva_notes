@@ -598,6 +598,18 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   await drag(from, { x: from.x - 60, y: 420 }, { hold: () => page.keyboard.press('Escape') });
   check('Escape puts the edge back', await width() === start + 90, String(await width()));
   from = await edge();
+  let shared;
+  await drag(from, { x: from.x + 30, y: 420 }, { hold: async () => {
+    // A second finger on a tablet: it goes down on the edge, moves and leaves.
+    await page.evaluate((x) => {
+      for (const [type, clientX] of [['pointerdown', x], ['pointermove', x + 200], ['pointerup', x + 200]]) {
+        document.querySelector('#sidebar-edge').dispatchEvent(new PointerEvent(type, { pointerId: 99, clientX, clientY: 300, button: 0, bubbles: true }));
+      }
+    }, from.x);
+    shared = await width();
+  } });
+  check('only the pointer that took the edge moves it', shared === start + 120 && await width() === start + 120, `${shared} ${await width()}`);
+  from = await edge();
   await drag(from, { x: 40, y: 420 });
   check('it never gets too narrow to use', await width() === 190, String(await width()));
   from = await edge();

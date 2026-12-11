@@ -43,7 +43,7 @@ function describe() {
   edge.setAttribute('aria-valuenow', String(sidebar.offsetWidth));
 }
 
-let drag = null; // { x, width, moved } while the edge is being dragged
+let drag = null; // { pointerId, x, width, moved } while the edge is being dragged
 function endDrag(keep) {
   if (!drag) return;
   const { moved } = drag;
@@ -53,18 +53,18 @@ function endDrag(keep) {
   if (keep) remember({ width: sidebar.offsetWidth }); else setWidth(saved.width);
 }
 edge.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
+  if (drag || e.button !== 0) return;
   edge.setPointerCapture(e.pointerId);
-  drag = { x: e.clientX, width: sidebar.offsetWidth, moved: false };
+  drag = { pointerId: e.pointerId, x: e.clientX, width: sidebar.offsetWidth, moved: false };
 });
 edge.addEventListener('pointermove', (e) => {
-  if (!drag || (!drag.moved && Math.abs(e.clientX - drag.x) < 3)) return;
+  if (e.pointerId !== drag?.pointerId || (!drag.moved && Math.abs(e.clientX - drag.x) < 3)) return;
   drag.moved = true;
   root.classList.add('resizing-sidebar');
   setWidth(drag.width + e.clientX - drag.x);
 });
-edge.addEventListener('pointerup', () => endDrag(true));
-edge.addEventListener('lostpointercapture', () => endDrag(false));
+edge.addEventListener('pointerup', (e) => { if (e.pointerId === drag?.pointerId) endDrag(true); });
+edge.addEventListener('lostpointercapture', (e) => { if (e.pointerId === drag?.pointerId) endDrag(false); });
 edge.addEventListener('dblclick', () => remember({ width: setWidth(WIDTH) }));
 edge.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
