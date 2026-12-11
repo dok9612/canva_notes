@@ -9,7 +9,7 @@ import {
 } from '../../vendor/codemirror.mjs';
 import { codeLines, scan } from './blocks.js';
 import { IN_FSTRING, codeOf } from './code.js';
-import { setLanguage } from './fence.js';
+import { namesLanguage, onlyWord, setLanguage, turnInto } from './fence.js';
 import { blanks, unitOf } from './indent.js';
 import { LANGUAGES } from './languages.js';
 import { wordsOf } from './modes.js';
@@ -85,7 +85,16 @@ function pagesFor(context) {
   return answer(context, pos - open[1].length, options, { word: /^[^\][|#\n]*$/ });
 }
 
-// ---------- languages, on the first line of a block ----------
+// ---------- languages ----------
+// Those with a name that begins with `typed`: by that name if it is complete, else by the
+// full name if it begins like that, else by the short one that does.
+const languagesLike = (typed, apply) => LANGUAGES.flatMap(({ id, label, names }, i) => {
+  const all = [id, ...names];
+  const name = all.find((n) => n === typed) || all.find((n) => n.startsWith(typed)) || (label.toLowerCase().startsWith(typed) ? id : '');
+  return name ? [{ label: name, detail: label, type: 'language', boost: -i, apply, find: label.toLowerCase() }] : [];
+});
+
+// On the first line of a block.
 function languagesFor(context, boxId) {
   const { state, pos, explicit } = context;
   const at = placeOf(state, pos);
@@ -93,12 +102,7 @@ function languagesFor(context, boxId) {
   if (block?.kind !== 'code' || at.line !== block.open || at.ch < block.wordFrom || at.ch > block.wordTo) return null;
   const typed = at.text.slice(block.wordFrom, at.ch).toLowerCase();
   if (!typed && !explicit) return null;
-  const apply = (view, option) => setLanguage(view, boxId, at.line, option.label);
-  const options = LANGUAGES.flatMap(({ id, label, names }, i) => {
-    // The full name if it begins like that, otherwise the short one that does.
-    const name = [id, ...names].find((n) => n.startsWith(typed)) || (label.toLowerCase().startsWith(typed) ? id : '');
-    return name ? [{ label: name, detail: label, type: 'language', boost: -i, apply, find: label.toLowerCase() }] : [];
-  });
+  const options = languagesLike(typed, (view, option) => setLanguage(view, boxId, at.line, option.label));
   // Other names fit with every letter: "js" is one, "jsx" another.
   return answer(context, at.from + block.wordFrom, options, { word: /^$/, again: (next) => languagesFor(next, boxId) });
 }
@@ -225,7 +229,7 @@ function pythonOptions(here, word, note) {
     ...[...(starts ? STARTS : WITHIN)].map(keyword),
     ...names.filter((entry) => entry.name !== word || entry.row !== row).map((entry) => ({
       label: entry.name, detail: entry.args || typeName(entry.type), type: entry.kind === 'imported' ? 'function' : entry.kind,
-      boost: 40 - entry.level * 6 - Math.min(5, Math.abs(entry.row - row) / 10) - (entry.name.startsWith('_') ? 30 : 0),
+      boost: (here.alone ? 10 : 40) - entry.level * 6 - Math.min(5, Math.abs(entry.row - row) / 10) - (entry.name.startsWith('_') ? 30 : 0),
     })),
     ...(starts && !first ? [] : ['True', 'False', 'None'].map((name) => ({ label: name, type: 'constant', boost: 20 }))),
     ...[...BUILTINS].filter((name) => !name.startsWith('__')).map((name) => ({ label: name, detail: SIGNATURES[name], type: 'function', boost: SIGNATURES[name] ? 15 : -10 })),
@@ -285,6 +289,15 @@ function inText(state, pos, { block, lang, text, col }) {
   return /string|comment|escape|regexp/i.test(name) && !/interpolation/i.test(name);
 }
 
+// As the only word in a block: ``` then js. They come after the words of the language the
+// block has now, and before the names used in other blocks.
+function languagesAlone(state, word, boxId) {
+  const only = onlyWord(state);
+  if (!word || only?.word !== word) return [];
+  return languagesLike(word.toLowerCase(), (view, option) => turnInto(view, boxId, option.label))
+    .filter(({ label }) => namesLanguage(state, { ...only, word: label })).map((option, i) => ({ ...option, boost: 12 - i / 100 }));
+}
+
 function codeFor(context, boxId) {
   const { state, pos, explicit } = context;
   if (!explicit && !settings.autocomplete) return null;
@@ -303,6 +316,8 @@ function codeFor(context, boxId) {
   if (!explicit && ['', 'text', 'diff', 'markdown'].includes(id)) return null;
 
   const note = noteOf(state);
+  const languages = languagesAlone(state, word, boxId);
+  here.alone = languages.length > 0;
   const options = () => {
     if (id === 'python') return pythonOptions(here, word, note);
     const used = usedWords(here, note, boxId, member);
@@ -311,8 +326,9 @@ function codeFor(context, boxId) {
     const of = (words, kind, boost) => words.map((label) => ({ label, type: kind, boost }));
     return [...of(keyword, 'keyword', 25), ...of(typesOf(id), 'class', 20), ...of(constant, 'constant', 15), ...of(functions, 'function', 10), ...used];
   };
-  return answer(context, pos - word.length, unique(options()), {
-    word: DASHED.has(id) ? /^[\p{L}\p{N}_$-]*$/u : WORD, least: explicit || member ? 0 : 2, again: (next) => codeFor(next, boxId),
+  const same = DASHED.has(id) ? /^[\p{L}\p{N}_$-]*$/u : WORD;
+  return answer(context, pos - word.length, unique([...languages, ...options()]), {
+    word: languages.length ? /^$/ : same, least: explicit || member ? 0 : 2, again: (next) => codeFor(next, boxId),
   });
 }
 
@@ -363,15 +379,19 @@ export function closeList(view) {
 
 /**
  * Enter takes the suggestion, unless it is a word of code that is complete and nobody went to
- * the list: then it is a new line.
+ * the list: then it is a new line, or the language of the block (fence.js).
  */
 export function acceptOnEnter(view) {
   const { state } = view;
   if (!isOpen(state)) return false;
   if (!state.field(listState).moved && codeBlockAt(state, state.selection.main.head)) {
     const { head } = state.selection.main;
+    const only = onlyWord(state);
     const whole = ({ label }) => state.sliceDoc(head - label.length, head) === label && !/[\p{L}\p{N}_$]/u.test(state.sliceDoc(head - label.length - 1, head - label.length));
-    if (currentCompletions(state).some((option) => option.label.length <= head && whole(option))) { closeCompletion(view); return false; }
+    if ((only && namesLanguage(state, only)) || currentCompletions(state).some((option) => option.label.length <= head && whole(option))) {
+      closeCompletion(view);
+      return false;
+    }
   }
   return acceptCompletion(view);
 }

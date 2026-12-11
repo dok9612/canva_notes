@@ -165,6 +165,45 @@ function wrapBlock(state, boxId) {
   return spec;
 }
 
+// ---------- a language typed into the block: ``` then js then Enter ----------
+/** In a block that holds a single word, with the cursor behind it: { block, word }. */
+export function onlyWord(state) {
+  const at = cursorOf(state);
+  const note = noteOf(state);
+  const block = at && note.info[at.line].block;
+  if (block?.kind !== 'code' || at.line === block.open || at.line === block.close || block.close < 0 || at.ch < at.text.length) return null;
+  const word = codeLines(note, block).join('\n').trim();
+  return word && word === at.text.slice(note.info[at.line].start).trim() ? { block, word } : null;
+}
+
+/** Can the only word of this block be meant as its language? */
+export const namesLanguage = (state, { block, word }) => Boolean(findLanguage(word)) && !commandInShell(state, block, word);
+
+// In a shell block, "python" alone may well be the command somebody wants to write down,
+// unless the block was only just made.
+function commandInShell(state, block, word) {
+  if (block.lang.style !== 'shell' || findLanguage(word).style === 'shell') return false;
+  const made = state.field(madeBlock);
+  return !made || state.doc.lineAt(Math.min(made.at, state.doc.length)).number - 1 !== block.open;
+}
+
+// The word goes to the first line of the block, in which an empty line is left. `size` is how
+// many lines the block has now, without the closing fence.
+function turned(state, block, word, size) {
+  const { lines } = noteOf(state);
+  const first = lines[block.open];
+  const opening = first.slice(0, block.wordFrom) + word + first.slice(block.wordTo);
+  return lineEdit(state, { lines: splice(lines, block.open, size, opening, block.prefix), line: block.open + 1, ch: block.prefix.length });
+}
+
+/** Turn a block with a single word in it into an empty one in the language `word`. */
+export function turnInto(view, boxId, word) {
+  const { block } = onlyWord(view.state);
+  view.dispatch({ ...turned(view.state, block, word, block.close - block.open), userEvent: 'input.complete' });
+  rememberLanguage(boxId, word);
+  announceBlock(word);
+}
+
 // ---------- Enter ----------
 /** Enter where it has something to do with a fence. Returns false when it has not. */
 export function enterAtFence(view, boxId) {
@@ -175,22 +214,12 @@ export function enterAtFence(view, boxId) {
   const { block } = note.info[at.line];
   const newline = () => state.update(state.replaceSelection('\n'), { scrollIntoView: true, userEvent: 'input' });
 
-  // A block that holds nothing but the name of a language: ``` then js then Enter.
-  if (block?.kind === 'code' && at.line !== block.open && at.line !== block.close && block.close > 0 && at.ch === at.text.length) {
-    const word = codeLines(note, block).join('\n').trim();
-    const here = at.text.slice(note.info[at.line].start).trim();
-    if (word && word === here && findLanguage(word) && !commandInShell(state, block, word)) {
-      followUp(view, newline(), (now) => {
-        const { lines } = noteOf(now);
-        const first = lines[block.open];
-        const opening = first.slice(0, block.wordFrom) + word + first.slice(block.wordTo);
-        const next = splice(lines, block.open, block.close - block.open + 1, opening, block.prefix);
-        return lineEdit(now, { lines: next, line: block.open + 1, ch: block.prefix.length });
-      });
-      rememberLanguage(boxId, word);
-      announceBlock(word);
-      return true;
-    }
+  const only = onlyWord(state);
+  if (only && namesLanguage(state, only)) {
+    followUp(view, newline(), (now) => turned(now, block, only.word, block.close - block.open + 1));
+    rememberLanguage(boxId, only.word);
+    announceBlock(only.word);
+    return true;
   }
 
   // At the end of an opening fence that has nothing below it yet: close the block.
@@ -221,14 +250,6 @@ function closeWith(view, typed, line, prefix, close) {
   followUp(view, typed, (now) => lineEdit(now, {
     lines: splice(noteOf(now).lines, line + 1, 1, prefix, prefix + close), line: line + 1, ch: prefix.length,
   }));
-}
-
-// In a shell block, "python" alone may well be the command somebody wants to write down,
-// unless the block was only just made.
-function commandInShell(state, block, word) {
-  if (block.lang.style !== 'shell' || findLanguage(word).style === 'shell') return false;
-  const made = state.field(madeBlock);
-  return !made || state.doc.lineAt(Math.min(made.at, state.doc.length)).number - 1 !== block.open;
 }
 
 // Is this $$ a new one? It is when those below it already pair up without it.

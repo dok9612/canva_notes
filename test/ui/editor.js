@@ -558,6 +558,40 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await is('also into an empty block', '```js\n|\n```');
     await play('a<Meta+a><ArrowRight><Enter>```');
     await is('a name typed by hand counts for the next block', '```js\na\n```\n```js\n|\n```');
+
+    // ``` then java then Enter, at the pace of a person: by then there is a list of suggestions.
+    const above = `${py('javas = rusty = goal = shell = 1')}\n`;
+    for (const [word, label] of [['java', 'Java'], ['go', 'Go'], ['sh', 'Shell'], ['py', 'Python']]) {
+      await fresh(`${above}|`);
+      await play(`\`\`\`${word}`);
+      const got = await offered();
+      const detail = await page.locator('.suggestions [aria-selected=true] .cm-completionDetail').innerText();
+      await play('<Enter>');
+      const text = await now();
+      check(`a language named in an empty block: ${label}`, got[0] === word && detail === label && text === `${above}\`\`\`${word}\n|\n\`\`\``, `${list(got)} ${detail} ${JSON.stringify(text)}`);
+    }
+    await fresh(`${above}|`);
+    await play('```rus');
+    await offered();
+    await play('<Tab>');
+    await is('Tab takes it, too', `${above}\`\`\`rust\n|\n\`\`\``);
+    await play('<Meta+z>');
+    await is('undo brings the word back', `${above}${py('rus|')}`);
+    await fresh(`${above}|`);
+    await play('```go');
+    await offered();
+    await play('<ArrowDown><Enter>');
+    await is('but whoever goes to another suggestion gets that', `${above}${py('goal|')}`);
+    await fresh('|');
+    await play('```ma');
+    const ma = await offered();
+    check('words of the language itself come first', ma.indexOf('max') >= 0 && ma.indexOf('max') < ma.indexOf('markdown'), list(ma));
+    await offersNothing('no languages once there is more in the block', py('|\nx = 1'), 'jav');
+    await fresh('```bash\n|\n```');
+    await play('python');
+    await offered();
+    await play('<Enter>');
+    await is('a shell block may well hold the command', '```bash\npython\n|\n```');
   });
 
   /** Put a rendered note on the page, 400 wide. */
