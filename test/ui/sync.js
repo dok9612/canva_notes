@@ -373,6 +373,19 @@ async function inHand(t) {
   t.check('it waits while it is open', (await laptop.boxIds()).includes('c'));
   await laptop.page.keyboard.press('Escape');
   t.check('and goes when nothing new was written', await t.until(async () => !(await laptop.boxIds()).includes('c')) && !t.read('Hand').includes('id=c'), t.read('Hand'));
+
+  // A release that the app does not hear of: the browser's own menu takes it, for one.
+  const note = laptop.page.locator(`${laptop.boxSel('b')} .md`);
+  const r = await note.boundingBox();
+  await laptop.page.mouse.move(r.x + 20, r.y + 8);
+  await laptop.page.mouse.down({ button: 'right' });
+  await phone.write('b', ' after a right click');
+  t.check('a note is not in hand after a right click', await t.until(async () => (await laptop.text('b')).includes('after a right click')), await laptop.text('b'));
+  await laptop.page.mouse.up({ button: 'right' });
+  await note.dispatchEvent('pointerdown', { button: 0, buttons: 1 });
+  await laptop.page.mouse.move(r.x + 30, r.y + 10);
+  await phone.write('b', ' and a lost release');
+  t.check('nor once the mouse moves with no button down', await t.until(async () => (await laptop.text('b')).includes('and a lost release')), await laptop.text('b'));
   await Promise.all([laptop.close(), phone.close()]);
 }
 

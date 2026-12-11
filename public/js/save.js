@@ -91,8 +91,10 @@ export function markDirty() {
 // The box that a finger or a mouse button is down on. A drag, a click or a selection may come
 // of it, so the box has to be there still when it does.
 let pressed = '';
-window.addEventListener('pointerdown', (e) => { pressed = e.target.closest('.box')?.dataset.id; }, true);
+window.addEventListener('pointerdown', (e) => { pressed = e.button ? '' : e.target.closest('.box')?.dataset.id; }, true);
 for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { pressed = ''; }, true);
+// Not every release is heard of: the browser's own menu swallows one, for example.
+window.addEventListener('pointermove', (e) => { if (!e.buttons) pressed = ''; }, true);
 
 /** The boxes somebody has in hand: the one they write in, and the ones they are dragging. */
 function inHand() {
