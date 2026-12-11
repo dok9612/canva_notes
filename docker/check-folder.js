@@ -48,18 +48,19 @@ function explain(dir, err) {
     }
   } else {
     lines.push(
-      '  The folder has the right owner, so something else is in the way: it may be set to',
-      '  read-only (try: chmod -R u+rwX notes), or SELinux blocks it (Fedora, Red Hat).',
+      '  The folder has the right owner, so something else is in the way. It may be set to',
+      '  read-only (try: chmod -R u+rwX notes), SELinux may block it (Fedora, Red Hat), or',
+      '  Docker may not be allowed to use it (Mac).',
     );
   }
   lines.push('', '  Then start it again: docker compose up -d', `  More help: ${HELP}#permission-denied-on-the-notes-folder`, '');
   return lines.join('\n');
 }
 
-// The folders the app writes to all the time; the last three may not be there yet.
+// The folders the app writes to all the time. It makes the ones that are not there yet.
 for (const name of ['', 'assets', '.canvas-notes', '.trash']) {
   const dir = path.join(NOTES, name);
-  if (name && !fs.existsSync(dir)) continue;
+  if (!fs.existsSync(dir)) continue;
   const err = writeError(dir);
   if (err) {
     console.error(explain(dir, err));

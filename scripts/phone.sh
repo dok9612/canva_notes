@@ -101,6 +101,8 @@ fetch() {
 }
 
 read_app() {
+  command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || \
+    give_up 'This needs curl or wget. Install one of them, then run this again.'
   APP=$(fetch "http://127.0.0.1:$PORT/healthz" 5)
   case $(fetch "http://127.0.0.1:$PORT/login/status" 5) in
     *'"password":true'*) PASSWORD=on ;;
@@ -136,9 +138,13 @@ turn_on() {
   ours=http://127.0.0.1:$PORT
   now=$(target_on "$HTTPS")
   if [ -n "$now" ] && [ "$now" != "$ours" ]; then
+    old=${now#http://127.0.0.1:}
+    case $old in
+      *[!0-9]*) old= ;;
+      *) old="Or, if that is an old address of Canvas Notes, turn it off first: $0 off --port $old" ;;
+    esac
     give_up "Something else on this computer already uses $address" "($now). It stays as it is." '' \
-      "Give your notes another port: $0 --https 8443" \
-      "Or, if that is an old address of Canvas Notes, turn it off first: $0 off --port ${now##*:}"
+      "Give your notes another port: $0 --https 8443" "$old"
   fi
 
   echo
@@ -176,6 +182,10 @@ turn_on() {
   "$TS" "$@" || true
   # It can end without an error and without having done anything, so look again.
   read_shared
+  if is_public "$HTTPS"; then
+    give_up 'It is still open to the whole internet. What Tailscale said is above.' '' \
+      "To close it by hand: $TS funnel --https=$HTTPS off"
+  fi
   if [ "$(target_on "$HTTPS")" != "$ours" ]; then
     read_status
     if [ "$(field CertDomains)" = null ]; then

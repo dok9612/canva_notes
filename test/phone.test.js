@@ -82,8 +82,9 @@ function fakeTailscale() {
 }
 
 // Run the script with that command, and a curl that can open the https address.
+// `at` is where the command is, `bare` leaves only the tools the script uses on the PATH.
 let count = 0;
-function phone(args, given = {}, { script = SCRIPT, uname, at = 'bin/tailscale' } = {}) {
+function phone(args, given = {}, { script = SCRIPT, uname, at = 'bin/tailscale', bare = false } = {}) {
   const dir = path.join(root, String(count += 1));
   const state = { backend: 'Running', name: NAME, magicDns: true, https: true, agrees: false, denied: false, shared: {}, public: [], ...given };
   const program = (file, text) => {
@@ -97,9 +98,14 @@ function phone(args, given = {}, { script = SCRIPT, uname, at = 'bin/tailscale' 
   if (at) program(at, `exec "${process.execPath}" "${dir}/tailscale.js" "$@"`);
   program('bin/curl', `case "$*" in *https://*) echo "$*" >> "${dir}/opened.txt"; echo ok ;; *) PATH=/usr/bin:/bin:/usr/local/bin exec curl "$@" ;; esac`);
   if (uname) program('bin/uname', `echo ${uname}`);
+  if (bare) {
+    for (const tool of ['awk', 'dirname', 'grep', 'head', 'sed', 'uname']) {
+      fs.symlinkSync(['/usr/bin', '/bin'].map((d) => `${d}/${tool}`).find(fs.existsSync), path.join(dir, 'bin', tool));
+    }
+  }
   return new Promise((resolve) => {
     const child = spawn('/bin/sh', [script, ...args], {
-      env: { PATH: `${dir}/bin:/usr/bin:/bin`, HOME: dir, USER: 'me', FAKE: dir, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { PATH: bare ? `${dir}/bin` : `${dir}/bin:/usr/bin:/bin`, HOME: dir, USER: 'me', FAKE: dir, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -117,14 +123,14 @@ const ours = () => `http://127.0.0.1:${port}`;
 describe('scripts/phone.sh', { skip, concurrency: 4 }, () => {
   // ---------- Tailscale is not ready ----------
   test('says where to get Tailscale when it is missing', async () => {
-    // Without the places a Mac keeps it in, so that a real one is not found either.
+    // Without the places it normally is in, so that a real one is not found either.
     const script = path.join(root, 'phone-without-app.sh');
     fs.writeFileSync(script, fs.readFileSync(SCRIPT, 'utf8').replace('in /Applications "$HOME', 'in "$HOME'));
-    const run = await phone([], {}, { script, at: null });
+    const run = await phone([], {}, { script, at: null, bare: true });
     assert.equal(run.code, 1);
     assert.match(run.out, /not installed[\s\S]*https:\/\/tailscale\.com\/download/);
     // The App Store version: the command is only inside the app.
-    const inApp = await phone(['status'], {}, { script, at: 'Applications/Tailscale.app/Contents/MacOS/Tailscale' });
+    const inApp = await phone(['status'], {}, { script, at: 'Applications/Tailscale.app/Contents/MacOS/Tailscale', bare: true });
     assert.equal(inApp.code, 0, inApp.out);
     assert.match(inApp.out, /running, this computer is my-mac/);
   });
@@ -197,6 +203,9 @@ describe('scripts/phone.sh', { skip, concurrency: 4 }, () => {
     assert.equal(refused.code, 1);
     assert.match(refused.out, /Something else[\s\S]*http:\/\/127\.0\.0\.1:3000[\s\S]*--https 8443[\s\S]*off --port 3000/);
     assert.deepEqual(refused.changes, []);
+    const folder = await phone(['--yes'], { shared: { 443: { '/': '/srv/www' } } });
+    assert.equal(folder.code, 1);
+    assert.doesNotMatch(folder.out, /old address/);
 
     const other = await phone(['--https=8443', '--yes'], { shared });
     assert.equal(other.code, 0, other.out);
@@ -227,6 +236,10 @@ describe('scripts/phone.sh', { skip, concurrency: 4 }, () => {
     assert.equal(run.code, 0, run.out);
     assert.match(run.out, /open to the whole internet now/);
     assert.deepEqual(run.public, []);
+    const denied = await phone(['--yes'], { ...given, denied: true });
+    assert.equal(denied.code, 1);
+    assert.match(denied.out, /still open to the whole internet/);
+    assert.doesNotMatch(denied.out, /It is on/);
   });
 
   // ---------- status and off ----------
