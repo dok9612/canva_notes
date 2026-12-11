@@ -279,6 +279,7 @@ run('mobile', { pages, files }, async (t) => {
 
     // ---------- the row of keys ----------
     const value = () => p.page.locator('.editor').evaluate((el) => el.value);
+    const before = () => p.page.locator('.editor').evaluate((el) => el.value.slice(0, el.selectionStart));
     const key = (name) => p.page.getByRole('toolbar', { name: 'More keys' }).getByRole('button', { name, exact: true }).tap();
     await key('List');
     await p.page.keyboard.type('milk');
@@ -286,8 +287,9 @@ run('mobile', { pages, files }, async (t) => {
     await p.page.keyboard.type('bread');
     check('“List” and “Task” start a line', (await value()) === '- milk\n- [ ] bread', JSON.stringify(await value()));
     await key('`');
+    await t.sleep(700); // what is typed without a pause is undone together
     await key('[');
-    check('a bracket and a backtick go in where the cursor is', (await value()).endsWith('bread`['), JSON.stringify(await value()));
+    check('a bracket and a backtick go in where the cursor is', (await before()).endsWith('bread`['), JSON.stringify(await value()));
     await key('Undo');
     check('“Undo” takes back what was put in last', await until(async () => /bread`?$/.test(await value())), JSON.stringify(await value()));
     check('the cursor never left the text', await p.inPage(() => document.activeElement.matches('.editor')));
@@ -295,6 +297,22 @@ run('mobile', { pages, files }, async (t) => {
     await p.page.keyboard.type('x = 1');
     check('“Code block” starts one on a line of its own', /bread`?\n```\w*\nx = 1/.test(await value()), JSON.stringify(await value()));
     await p.tapOn('.edit-done');
+    await p.close();
+  }
+  // Text reaches the editor in one way on an iPhone and in another on Android.
+  for (const [phone, options] of [['iPhone', IPHONE], ['Android', PIXEL]]) {
+    const p = await on(options, 'Two');
+    await p.tapOn('.add-here');
+    await until(async () => (await p.editing()) !== '');
+    const key = (name) => p.page.getByRole('toolbar', { name: 'More keys' }).getByRole('button', { name, exact: true }).tap();
+    await key('Code block');
+    await p.page.keyboard.type('f');
+    await key('(');
+    await p.page.keyboard.type('x');
+    await key(')');
+    const text = await p.page.locator('.editor').evaluate((el) => el.value);
+    // (An editor may put in the language, the bracket that closes and the end of the block.)
+    check(`the keys do what typing does (${phone})`, /^```\w*\nf\(x\)(\n```)?$/.test(text), JSON.stringify(text));
     await p.close();
   }
   {

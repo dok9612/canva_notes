@@ -165,21 +165,50 @@ function pressKey(dom, key, keyCode) {
   return down.defaultPrevented;
 }
 
-/** Start the line the cursor is on with something, or a new line if this one has text. */
-function startLine({ dom, insert }, text) {
-  const line = dom.value.slice(0, dom.selectionStart).split('\n').at(-1);
-  insert(line.trim() ? `\n${text}` : text);
+/** Put a character in as a keyboard does. Says whether the editor could be reached that way. */
+function typeCharacter(dom, text) {
+  if (document.execCommand('insertText', false, text)) return true;
+  // Chrome on Android hands what is typed to the editor by way of an EditContext.
+  const context = dom.editContext;
+  if (!context) return false;
+  const [from, to] = [context.selectionStart, context.selectionEnd].sort((a, b) => a - b);
+  const end = from + text.length;
+  context.updateText(from, to, text);
+  context.updateSelection(end, end);
+  context.dispatchEvent(new TextUpdateEvent('textupdate', {
+    text, updateRangeStart: from, updateRangeEnd: to, selectionStart: end, selectionEnd: end,
+  }));
+  return true;
 }
+
+/** Type something, so that the editor does with it what it always does with what you type:
+ *  it closes a bracket, say, or makes a block of three backticks. */
+async function type({ dom, insert }, text) {
+  dom.focus({ preventScroll: true });
+  for (const character of text) {
+    if (!typeCharacter(dom, character)) insert(character);
+    await null; // the editor looks at each of them before the next one comes
+  }
+}
+
+const beforeCursor = (dom) => dom.value.slice(0, dom.selectionStart);
+const hasTextBefore = (dom) => Boolean(beforeCursor(dom).split('\n').at(-1).trim());
+
+/** Start the line the cursor is on with something, or a new line if this one has text. */
+const startLine = ({ dom, insert }, text) => insert(hasTextBefore(dom) ? `\n${text}` : text);
 
 function undo({ dom }) {
   const ask = new InputEvent('beforeinput', { inputType: 'historyUndo', bubbles: true, cancelable: true });
   if (dom.dispatchEvent(ask)) document.execCommand('undo');
 }
 
-function codeBlock(editor) {
-  startLine(editor, '```');
-  // Enter after the fence lets the editor finish the block.
-  if (!pressKey(editor.dom, 'Enter', 13)) editor.insert('\n');
+async function codeBlock(editor) {
+  const { dom, insert } = editor;
+  // (Selected text goes into the block.)
+  if (dom.selectionStart === dom.selectionEnd && hasTextBefore(dom)) insert('\n');
+  await type(editor, '```');
+  // If that did not make a block yet, Enter does.
+  if (beforeCursor(dom).endsWith('```') && !pressKey(dom, 'Enter', 13)) insert('\n');
 }
 
 // What a phone's keyboard hides or lacks: a name, what it does, and the drawing on the key
@@ -190,7 +219,7 @@ const KEYS = [
   ['Task', (editor) => startLine(editor, '- [ ] '), 'M3 4h6v6H3zM3 17l2 2 4-4M13 7h8M13 17h8'],
   ['Tab', ({ dom, insert }) => { if (!pressKey(dom, 'Tab', 9)) insert('  '); }, 'M3 12h13M11 7l5 5-5 5M21 5v14'],
   ['Code block', codeBlock, '', '```'],
-  ...['`', '(', ')', '[', ']', '{', '}'].map((c) => [c, ({ insert }) => insert(c)]),
+  ...['`', '(', ')', '[', ']', '{', '}'].map((c) => [c, (editor) => type(editor, c)]),
 ];
 
 const keys = document.createElement('div');
