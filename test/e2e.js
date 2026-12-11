@@ -125,6 +125,9 @@ const lastBoxId = (page) => page.evaluate(() => [...document.querySelectorAll('.
 
 let server = null;
 async function main() {
+  // No snapping here: these checks want a drag to move a box by exactly the distance dragged.
+  fs.mkdirSync(path.join(vault, '.canvas-notes'));
+  fs.writeFileSync(path.join(vault, '.canvas-notes', 'settings.json'), '{"snap":false}');
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--vault', vault, '--port', String(PORT)], { stdio: 'pipe' });
   await until(() => fetch(URL).then((r) => r.ok), 5000);
 
