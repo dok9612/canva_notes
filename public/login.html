@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>Sign in · Canvas Notes</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/login.css">
+<script type="module" src="/login.js"></script>
+</head>
+<body>
+<main class="card">
+  <img class="logo" src="/icon.svg" alt="" width="52" height="52">
+  <h1>Canvas Notes</h1>
+
+  <form id="sign-in" method="post" action="/login">
+    <p class="lead" id="lead">These notes are protected. Enter the password to open them.</p>
+    <input type="hidden" name="next" value="/">
+    <!-- A fixed name, so a password manager has something to file the password under. -->
+    <input class="visually-hidden" type="text" name="username" value="Canvas Notes" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="1024" aria-describedby="lead error" required autofocus>
+    <label class="check" id="show-row" hidden><input type="checkbox" id="show"> Show password</label>
+    <p id="error" class="error" role="alert" hidden></p>
+    <button type="submit" class="btn primary" id="submit">Sign in</button>
+  </form>
+
+  <div id="signed-in" hidden>
+    <p class="lead">You are signed in on this device.</p>
+    <a class="btn primary" id="open" href="/">Open my notes</a>
+    <form id="sign-out" method="post" action="/logout">
+      <button type="submit" class="btn">Sign out</button>
+    </form>
+  </div>
+</main>
+</body>
+</html>

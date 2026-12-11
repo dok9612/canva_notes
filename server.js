@@ -278,22 +278,12 @@ async function sendFile(req, res, file, headers) {
 }
 
 // ---------- request guards ----------
-// Only this machine's browser, on this app's own pages, may use the API. This stops
-// other websites (and embedded HTML files, whose origin is "null") from reading or
-// changing notes, and blocks DNS-rebinding by checking the Host header.
-function allowedHosts() {
-  return new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
-}
-function guardHost(req) {
-  if (!allowedHosts().has(req.headers.host)) throw new HttpError(403, 'Forbidden host');
-}
-function guardApi(req) {
-  const site = req.headers['sec-fetch-site'];
-  if (site && site !== 'same-origin') throw new HttpError(403, 'Forbidden');
-  const origin = req.headers.origin;
-  if (origin !== undefined && origin !== `http://${req.headers.host}`) throw new HttpError(403, 'Forbidden');
-  if (req.method !== 'GET' && origin === undefined && !site) throw new HttpError(403, 'Forbidden');
-}
+// Who may reach the app (bind address, allowed Host names, same-origin checks, the
+// optional password, /healthz) lives in lib/access.js.
+const access = require('./lib/access')({
+  args, env: process.env, VAULT, META_DIR, HttpError, send, sendJson, readBody, getPort: () => port,
+});
+const { guardHost, guardApi } = access;
 
 // ---------- live change events ----------
 const listeners = new Set();
@@ -436,6 +426,7 @@ async function api(req, res, url) {
 async function handle(req, res) {
   guardHost(req);
   const url = new URL(req.url, `http://${req.headers.host}`);
+  if (await access.handle(req, res, url)) return; // sign-in, /healthz; may rewrite url.pathname
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { throw new HttpError(400, 'Bad path'); }
 
@@ -518,23 +509,25 @@ const server = http.createServer((req, res) => {
   });
 });
 
+access.stopGracefully(server);
+
 function listen() {
   server.once('error', (err) => {
-    if (err.code === 'EADDRINUSE' && port < START_PORT + 20) { port += 1; listen(); } else { console.error(err.message); process.exit(1); }
+    if (err.code === 'EADDRINUSE' && !access.strictPort && port < START_PORT + 20) { port += 1; listen(); return; }
+    console.error(err.code === 'EADDRINUSE' ? `Port ${port} is already in use.` : err.message);
+    process.exit(1);
   });
-  server.listen(port, '127.0.0.1', () => {
-    const address = `http://127.0.0.1:${port}/`;
-    console.log(`\n  Canvas Notes is running at ${address}`);
-    console.log(`  Notes folder: ${VAULT}`);
-    console.log('  Press Ctrl+C to stop.\n');
+  server.listen(port, access.host, () => {
+    console.log(access.banner());
     if (OPEN) {
       const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
-      try { spawn(cmd, [address], { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* open it by hand */ }
+      try { spawn(cmd, [access.url()], { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* open it by hand */ }
     }
   });
 }
 
-ensureVault().then(() => { startWatching(); listen(); }).catch((err) => {
+// `--set-password` and `--clear-password` do their job and leave; otherwise serve.
+if (!access.runCommand()) ensureVault().then(() => { startWatching(); listen(); }).catch((err) => {
   console.error(`Could not prepare the notes folder at ${VAULT}: ${err.message}`);
   process.exit(1);
 });
