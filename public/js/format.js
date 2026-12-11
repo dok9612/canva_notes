@@ -7,13 +7,15 @@
 //   <!-- box id=g1 x=40 y=40 w=900 h=600 type=group title="Sprint ideas" color=blue -->
 //   <!-- box id=a1 x=80 y=120 w=480 color=red border=dashed group=g1 -->
 import {
-  BORDERS, COLORS, GROUP_HEAD, GROUP_MAX, GROUP_MIN_W, GROUP_PAD, MIN_H, MIN_W, TOP_GAP, ZOOM_MAX, ZOOM_MIN, clamp, newId,
+  BORDERS, COLORS, GROUP_HEAD, GROUP_MAX, GROUP_MIN_W, GROUP_PAD, MIN_H, MIN_W, TOP_GAP, ZOOM_MAX, ZOOM_MIN, clamp,
 } from './util.js';
 
 const MARKER = /^<!-- box (.*?) -->\s*$/;
 const ATTR = /([a-zA-Z][\w-]*)=("[^"]*"|\S+)/g;
 const KNOWN = new Set(['id', 'x', 'y', 'w', 'h', 'zoom', 'type', 'title', 'collapsed', 'color', 'border', 'group']);
 const TYPES = new Set(['text', 'html', 'group']);
+// A line of a note that reads like the beginning of a box is written with a backslash before it.
+const LOOKS_LIKE_BOX = /^\\*<!-- box /;
 
 /** A group's title on one line, without the characters that would end the line, the comment
  *  or the quotes (straight quotes become “curly” ones). Cut by whole characters, so an
@@ -44,20 +46,30 @@ export function parsePage(content) {
       }
       blocks.push(current);
     } else {
-      (current ? current.lines : loose).push(line.startsWith('\\<!-- box ') ? line.slice(1) : line);
+      (current ? current.lines : loose).push(line[0] === '\\' && LOOKS_LIKE_BOX.test(line) ? line.slice(1) : line);
     }
   }
   const boxes = [];
-  const seen = new Set();
+  const seen = new Set(blocks.map(({ attrs }) => attrs.id)); // the ids in the file and those given out
+  // A box without an id of its own (another program made or copied it) gets one that is the same
+  // each time the file is read: then links to it work, and reading again finds the same box.
+  const give = (name) => {
+    let id = name;
+    for (let n = 2; seen.has(id); n++) id = `${name}-${n}`;
+    seen.add(id);
+    return id;
+  };
   const times = new Map();  // an id in the file -> how many boxes had it so far
   const groups = new Map(); // an id in the file -> the groups that have it
   const members = [];       // boxes that name a group
   const looseText = loose.join('\n').trim();
-  if (looseText) boxes.push({ id: newId(), type: 'text', x: 72, y: 64, w: 560, text: looseText });
+  if (looseText) boxes.push({ id: give('text'), type: 'text', x: 72, y: 64, w: 560, text: looseText });
   for (const { attrs, extra, lines } of blocks) {
     const text = lines.join('\n').replace(/^\n+/, '').replace(/\s+$/, '');
+    const nth = (attrs.id && times.get(attrs.id)) || 0; // 1 for the second box with its id
+    times.set(attrs.id, nth + 1);
     const box = {
-      id: attrs.id && !seen.has(attrs.id) ? attrs.id : newId(),
+      id: attrs.id && !nth ? attrs.id : give(attrs.id || 'box'),
       type: 'text',
       x: num(attrs.x, 72, 0), y: num(attrs.y, 64, TOP_GAP), w: num(attrs.w, 480, MIN_W), text,
     };
@@ -82,10 +94,7 @@ export function parsePage(content) {
     if (COLORS.includes(attrs.color)) box.color = attrs.color;
     if (BORDERS.includes(attrs.border)) box.border = attrs.border;
     if (extra.length) box.extra = extra;
-    const nth = (attrs.id && times.get(attrs.id)) || 0; // 1 for the second box with its id
-    times.set(attrs.id, nth + 1);
     if (attrs.group && box.type !== 'group') members.push({ box, named: attrs.group, nth });
-    seen.add(box.id);
     boxes.push(box);
   }
   // A box whose group is gone (or is not a group) is in no group. Where a whole group was
@@ -95,12 +104,12 @@ export function parsePage(content) {
     const same = groups.get(named);
     if (same) box.group = (same[nth] || same[0]).id;
   }
-  return boxes.flatMap((box) => (box.type === 'group' ? [box, ...strayText(box, boxes, seen)] : [box]));
+  return boxes.flatMap((box) => (box.type === 'group' ? [box, ...strayText(box, boxes, give)] : [box]));
 }
 
 // A group has no text of its own. Text under its line (another program put it there) is kept
 // as a note below the group's boxes, with the frame made taller to hold it.
-function strayText(group, boxes, seen) {
+function strayText(group, boxes, give) {
   const { text } = group;
   group.text = '';
   if (!text) return [];
@@ -108,17 +117,18 @@ function strayText(group, boxes, seen) {
   const lines = text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil((line.length * 8) / (w - 26))), 0);
   const top = boxes.some((b) => b.group === group.id) ? group.h + TOP_GAP - GROUP_PAD : GROUP_HEAD;
   group.h = Math.min(GROUP_MAX, Math.max(group.h, top + lines * 24 + 16 + GROUP_PAD));
-  // The id is always the same, so reading the file again finds the same note.
-  const id = seen.has(`${group.id}-text`) ? newId() : `${group.id}-text`;
-  return [{ id, type: 'text', x: group.x + GROUP_PAD, y: group.y + top, w, text, group: group.id }];
+  return [{ id: give(`${group.id}-text`), type: 'text', x: group.x + GROUP_PAD, y: group.y + top, w, text, group: group.id }];
 }
+
+// An id somebody wrote by hand may have a space in it.
+const idValue = (id) => (/\s/.test(id) ? `"${id}"` : id);
 
 /** Boxes -> the page file's text. Boxes with nothing new in them come out exactly as before. */
 export function serializeBoxes(boxes) {
   const out = [];
   for (const box of boxes) {
     if (box.type === 'text' && !box.text.trim()) continue;
-    const attrs = [`id=${box.id}`, `x=${Math.round(box.x)}`, `y=${Math.round(box.y)}`, `w=${Math.round(box.w)}`];
+    const attrs = [`id=${idValue(box.id)}`, `x=${Math.round(box.x)}`, `y=${Math.round(box.y)}`, `w=${Math.round(box.w)}`];
     if (box.h) attrs.push(`h=${Math.round(box.h)}`);
     if (box.type === 'html' && box.zoom && box.zoom !== 1) attrs.push(`zoom=${box.zoom}`);
     if (box.type !== 'text') attrs.push(`type=${box.type}`);
@@ -128,10 +138,10 @@ export function serializeBoxes(boxes) {
     }
     if (box.color) attrs.push(`color=${box.color}`);
     if (box.border) attrs.push(`border=${box.border}`);
-    if (box.group) attrs.push(`group=${box.group}`);
+    if (box.group) attrs.push(`group=${idValue(box.group)}`);
     if (box.extra) attrs.push(...box.extra);
     const body = box.type === 'html' ? `![[${box.src}]]`
-      : (box.text || '').split('\n').map((l) => (l.startsWith('<!-- box ') ? `\\${l}` : l)).join('\n');
+      : (box.text || '').split('\n').map((l) => (LOOKS_LIKE_BOX.test(l) ? `\\${l}` : l)).join('\n');
     out.push(`<!-- box ${attrs.join(' ')} -->\n${body}${body ? '\n' : ''}`);
   }
   return out.join('\n');

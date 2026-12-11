@@ -494,6 +494,9 @@ describe('references in a page', () => {
     assert.equal(toUtf8(Buffer.from('\ufeffabc')).toString(), 'abc');
     assert.equal(toUtf8(Buffer.from([0xb3, 0xbb, 0x20, 0xb3, 0xeb, 0xc6, 0xae])).toString(), '내 노트');
     assert.equal(toUtf8(Buffer.from([0x93, 0x63, 0x61, 0x66, 0xe9, 0x94])).toString(), '“café”');
+    // One broken character does not make a UTF-8 file something else.
+    const broken = Buffer.concat([Buffer.from('한글 노트 '), Buffer.from([0xed, 0x95]), Buffer.from(' café')]);
+    assert.equal(toUtf8(broken), broken);
   });
   test('two orders are woven together', () => {
     assert.deepEqual(weave(['A', 'B', 'C'], ['x', 'A', 'y', 'C', 'z']), ['x', 'A', 'y', 'B', 'C', 'z']);

@@ -122,9 +122,9 @@ export function renderText(box) {
   view.className = 'md';
   view.tabIndex = 0;
   renderMarkdown(view, box.text, {
-    onTask(index, checked) {
-      box.text = toggleTask(box.text, index, checked);
-      renderText(box);
+    // Only the checkbox changes: what is open, playing or has the focus in the note stays so.
+    onTask(line, checked) {
+      box.text = toggleTask(box.text, line, checked);
       changed('Tick');
     },
   });

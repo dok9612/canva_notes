@@ -1417,6 +1417,33 @@ describe('search', () => {
 
 // ---------------------------------------------------------------------------
 describe('notes folders from the old version, or damaged ones', () => {
+  test('a page another program saved in another encoding says what it says', async () => {
+    const KOREAN = Buffer.from([0xb3, 0xbb, 0x20, 0xb3, 0xeb, 0xc6, 0xae, 0x0a]); // “내 노트”, as older Windows programs save it
+    const s = await start({
+      prepare: (vault) => {
+        fs.writeFileSync(path.join(vault, 'Korean.md'), KOREAN);
+        fs.writeFileSync(path.join(vault, 'Wide.md'), Buffer.from(`\ufeff${BOX('w', '한글')}`, 'utf16le'));
+        fs.writeFileSync(path.join(vault, 'Mark.md'), `\ufeff${BOX('m', 'with a byte order mark')}`);
+      },
+    });
+    const { rev, content } = (await s.page('Korean')).json;
+    assert.equal(content, '내 노트\n');
+    assert.equal((await s.page('Wide')).json.content, BOX('w', '한글'));
+    assert.equal((await s.page('Mark')).json.content, BOX('m', 'with a byte order mark'));
+    const found = async (q) => (await s.get(`/api/search?q=${encodeURIComponent(q)}`)).json.results.map((r) => [r.page, r.box]);
+    assert.deepEqual(await found('노트'), [['Korean', null]]);
+    assert.deepEqual(await found('한글'), [['Wide', 'w']]);
+    assert.deepEqual(await found('byte order'), [['Mark', 'm']]);
+    assert.ok(fs.readFileSync(s.file('Korean.md')).equals(KOREAN), 'looking at it changes nothing');
+    // A save over a newer version gets that version back in words, too.
+    const clash = await s.put('/api/page?name=Korean', { content: 'mine', baseRev: 'older' });
+    assert.equal(clash.status, 409);
+    assert.equal(clash.json.content, '내 노트\n');
+    assert.equal((await s.put('/api/page?name=Korean', { content: `${content}more\n`, baseRev: rev })).status, 200);
+    assert.equal(fs.readFileSync(s.file('Korean.md'), 'utf8'), '내 노트\nmore\n');
+    await s.stop();
+  });
+
   test('the old order.json list is honoured, and kept when first rewritten', async () => {
     const s = await start({
       prepare: (vault) => {

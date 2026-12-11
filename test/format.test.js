@@ -196,4 +196,28 @@ describe('files changed by another program', () => {
     assert.notEqual(group.id, 'x');
     assert.equal(byId(boxes).a.group, group.id);
   });
+
+  it('a box without an id of its own gets the same one each time', () => {
+    const text = 'Loose text\n\n<!-- box id=a x=40 y=90 w=300 -->\nOne\n\n<!-- box id=a x=400 y=90 w=300 -->\nA copy\n\n'
+      + '<!-- box x=40 y=300 w=300 -->\nNo id\n\n<!-- box id= y=300 -->\nNone either\n\n<!-- box id=a-2 x=40 y=500 w=300 -->\nTaken already\n';
+    const ids = parsePage(text).map((b) => b.id);
+    assert.equal(new Set(ids).size, 6);
+    assert.deepEqual(parsePage(text).map((b) => b.id), ids);
+    assert.equal(byId(parsePage(text))['a-2'].text, 'Taken already');
+    // …and keeps it once the page is saved.
+    assert.deepEqual(parsePage(again(text)).map((b) => b.id), ids);
+  });
+
+  it('an id with a space in it stays one', () => {
+    const text = '<!-- box id="my group" x=40 y=40 w=400 h=300 type=group title="T" -->\n\n<!-- box id="my note" x=64 y=100 w=300 group="my group" -->\nNote\n';
+    assert.deepEqual(parsePage(text).map((b) => [b.id, b.group]), [['my group', undefined], ['my note', 'my group']]);
+    assert.equal(again(text), text);
+  });
+
+  it('text about the format comes back letter for letter', () => {
+    const lines = ['<!-- box id=x -->', '\\<!-- box id=x -->', '\\\\<!-- box id=x -->', '\\ <!-- box', '\\'];
+    const text = `About it:\n${lines.join('\n')}\nend`;
+    const [box] = parsePage(serializeBoxes([{ id: 'a', type: 'text', x: 72, y: 64, w: 300, text }]));
+    assert.equal(box.text, text);
+  });
 });

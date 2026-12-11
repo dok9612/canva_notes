@@ -123,7 +123,7 @@ export function startEdit(box, click = null) {
       extensions: extensions({
         boxId: box.id,
         finish: () => finishEdit(box, true),
-        onChange: (text) => { box.text = text; changed('Typing'); },
+        onChange: (text) => { open.untouched = false; box.text = text; changed('Typing'); },
         onPaste: (editor, e) => onPaste(editor, box, e),
         onDrag: (on) => { dragging = on; },
         onDrop,
@@ -132,7 +132,7 @@ export function startEdit(box, click = null) {
       }),
     }),
   });
-  open = { box, view, shifted: 0 };
+  open = { box, view, shifted: 0, untouched: !box.text };
   // Tests and other tools read the text as they would from a text field.
   Object.defineProperties(view.contentDOM, {
     value: { get: () => view.state.doc.toString() },
@@ -189,6 +189,7 @@ export function finishEdit(box, keepFocus = false) {
   if (state.editing !== box.id) return;
   const live = isOpen();
   const shifted = live ? open.shifted : 0;
+  const untouched = live && open.untouched;
   const record = state.boxes.get(box.id);
   state.editing = null;
   if (!record) return;
@@ -197,7 +198,9 @@ export function finishEdit(box, keepFocus = false) {
   if (live) box.text = open.view.state.doc.toString().replace(/\s+$/, '');
   if (!box.text.trim()) {
     removeBox(box.id);
-    changed('Typing');
+    // A click on empty canvas and away again is no change. The file stays as it is.
+    if (untouched) fitSurface();
+    else changed('Typing');
     return;
   }
   const view = renderText(box);
