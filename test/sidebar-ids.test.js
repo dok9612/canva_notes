@@ -4,12 +4,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 
-// An ES module without imports of its own. Loaded like this, every Node from 18 on takes it as one.
-const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'sidebar', 'ids.js'), 'utf8');
-const load = import(`data:text/javascript,${encodeURIComponent(source)}`);
+const load = import('../public/js/sidebar/ids.js');
 
 const page = (id) => ({ type: 'page', id, name: id.split('/').pop() });
 const folder = (id, ...children) => ({ type: 'folder', id, name: id.split('/').pop(), children });
