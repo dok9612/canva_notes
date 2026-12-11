@@ -5,7 +5,9 @@
 const TIMEOUT = 25000;
 
 async function call(method, url, body, init = {}) {
-  const opts = { method, headers: {}, ...init };
+  // Past the browser's cache. There a request that hangs on a dead connection (the laptop slept)
+  // holds up the next one to the same address, for 20 seconds in Chrome.
+  const opts = { method, headers: {}, cache: 'no-store', ...init };
   let timer;
   if (body instanceof Blob) {
     // An upload takes as long as it needs.
