@@ -10,6 +10,7 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+const { pipeline } = require('node:stream');
 
 if (Number(process.versions.node.split('.')[0]) < 18) {
   console.error(`Canvas Notes needs Node 18 or newer (this is ${process.versions.node}). Get it from https://nodejs.org`);
@@ -67,6 +68,21 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
+// What can go wrong on a disk, in words that help the person in front of the screen.
+const DISK_ERRORS = {
+  ENOSPC: [507, 'The disk is full, so this was not saved.'],
+  EDQUOT: [507, 'The disk is full, so this was not saved.'],
+  EACCES: [500, 'Canvas Notes is not allowed to use that file or folder.'],
+  EPERM: [500, 'Canvas Notes is not allowed to use that file or folder.'],
+  EROFS: [500, 'The notes folder can only be read, not changed.'],
+  ENAMETOOLONG: [400, 'That name is too long.'],
+  ENOENT: [404, 'That is not there any more.'],
+};
+function explain(err) {
+  if (err instanceof HttpError) return [err.status, err.message];
+  return DISK_ERRORS[err.code] || [500, 'Something went wrong on the server.'];
+}
+
 // Cut a name to so many bytes and characters, never through the middle of a character.
 function clip(name, bytes, chars = Infinity) {
   let out = '';
@@ -91,14 +107,17 @@ function cleanPageName(raw) {
   return cut;
 }
 
-// Resolve a vault-relative path, refusing anything outside the vault or hidden.
-function vaultPath(rel) {
-  const parts = String(rel).split('/').filter(Boolean);
-  if (!parts.length || parts.some((p) => p === '..' || p.startsWith('.') || p.includes('\\') || p.includes('\0'))) {
-    throw new HttpError(404, 'Not found');
-  }
-  const full = path.join(VAULT, ...parts);
-  if (!full.startsWith(VAULT + path.sep)) throw new HttpError(404, 'Not found');
+// Hidden entries never count: the trash, the app's own metadata, and the temp files
+// that atomic writes leave for a moment.
+const hiddenPath = (name) => String(name || '').split(/[\\/]/).some((p) => p.startsWith('.'));
+
+// Resolve a vault-relative path, refusing anything outside the vault or hidden, also where
+// a link inside the vault leads there.
+async function vaultPath(rel) {
+  if (hiddenPath(rel) || /[\\\0]/.test(rel)) throw new HttpError(404, 'Not found');
+  const root = await fsp.realpath(VAULT);
+  const full = await fsp.realpath(path.join(root, rel)).catch(() => '');
+  if (!full.startsWith(root + path.sep) || hiddenPath(full.slice(root.length))) throw new HttpError(404, 'Not found');
   return full;
 }
 
@@ -161,7 +180,7 @@ async function writeSettings(patch) {
     if (!ok(patch[key])) throw new HttpError(400, `That is not a valid value for ${key}.`);
     next[key] = patch[key];
   }
-  await fsp.mkdir(META_DIR, { recursive: true });
+  await store.makeDir(META_DIR);
   await writeAtomic(SETTINGS_FILE, JSON.stringify(next, null, 2));
   return next;
 }
@@ -225,33 +244,55 @@ async function sendEmbed(req, res, file, scheme) {
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 
-// Write a new file under the first free name ("photo.png", "photo 2.png", …), never
-// over one that is there, even when two uploads of the same name arrive together.
-async function writeUnique(dir, base, ext, data) {
-  for (let i = 1; ; i++) {
-    const name = i === 1 ? `${base}${ext}` : `${base} ${i}${ext}`;
-    try {
-      await fsp.writeFile(path.join(dir, name), data, { flag: 'wx' });
-      return name;
-    } catch (err) {
-      if (err.code !== 'EEXIST' || i > 9999) throw err;
+// Hand a request's body to `take`, piece by piece. One that is too large, or that cannot be
+// stored, is still read to its end and dropped: a browser that is busy sending does not look
+// at the answer, and would only report a broken connection.
+async function takeBody(req, limit, take) {
+  const tooLarge = () => new HttpError(413, 'That is too large.');
+  if (Number(req.headers['content-length']) > limit) throw tooLarge(); // Node itself drops the rest
+  let size = 0;
+  let problem = null;
+  try {
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > limit) problem ||= tooLarge();
+      if (problem) continue;
+      try { await take(chunk); } catch (err) { problem = err; }
     }
-  }
+  } catch { throw new HttpError(400, 'The request was cut off.'); }
+  if (problem) throw problem;
 }
 
-function readBody(req, limit) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let size = 0;
-    req.on('data', (c) => {
-      size += c.length;
-      if (size > limit) { reject(new HttpError(413, 'Too large')); req.destroy(); return; }
-      chunks.push(c);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
-  });
+async function readBody(req, limit) {
+  const chunks = [];
+  await takeBody(req, limit, (chunk) => { chunks.push(chunk); });
+  return Buffer.concat(chunks);
 }
+
+// Store an upload under the first free name ("photo.png", "photo 2.png", …), never over one
+// that is there, even when two of the same name arrive together. It goes straight to a hidden
+// temp file, so that a long video need not fit in memory and half an upload is never seen.
+async function saveUpload(req, dir, base, ext) {
+  const tmp = path.join(dir, `.upload.${crypto.randomBytes(4).toString('hex')}.tmp`);
+  try {
+    const fh = await fsp.open(tmp, 'wx');
+    try {
+      await takeBody(req, MAX_UPLOAD, (chunk) => fh.appendFile(chunk));
+      await fh.sync();
+    } finally { await fh.close(); }
+    for (let i = 1; ; i++) {
+      const name = i === 1 ? `${base}${ext}` : `${base} ${i}${ext}`;
+      const file = path.join(dir, name);
+      try { await (await fsp.open(file, 'wx')).close(); } catch (err) {
+        if (err.code !== 'EEXIST' || i > 9999) throw err;
+        continue; // taken
+      }
+      await fsp.rename(tmp, file);
+      return name;
+    }
+  } finally { await fsp.rm(tmp, { force: true }); }
+}
+
 async function readJson(req) {
   if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'Expected JSON');
   let value;
@@ -275,6 +316,9 @@ const sendJson = (res, status, value) =>
   send(res, status, JSON.stringify(value), { 'Content-Type': TYPES['.json'], 'Content-Security-Policy': "default-src 'none'" });
 
 async function sendFile(req, res, file, headers) {
+  // A pipeline lets go of the file when the reader hangs up, and takes it calmly when the
+  // file cannot be read after all.
+  const sendBytes = (part) => pipeline(fs.createReadStream(file, part), res, () => {});
   let stat;
   try { stat = await fsp.stat(file); } catch { throw new HttpError(404, 'Not found'); }
   if (!stat.isFile()) throw new HttpError(404, 'Not found');
@@ -293,11 +337,11 @@ async function sendFile(req, res, file, headers) {
     }
     res.writeHead(206, { ...base, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${stat.size}` });
     if (req.method === 'HEAD') return res.end();
-    return fs.createReadStream(file, { start, end }).pipe(res);
+    return sendBytes({ start, end });
   }
   res.writeHead(200, { ...base, 'Content-Length': stat.size });
   if (req.method === 'HEAD') return res.end();
-  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+  sendBytes();
 }
 
 // ---------- request guards ----------
@@ -309,30 +353,36 @@ const access = require('./lib/access')({
 const { guardHost, guardApi } = access;
 
 // ---------- live change events ----------
+// Tell every open window that something changed, once it has been quiet for a moment. The
+// API calls this after its own changes, so a second device hears of them even where watching
+// the folder does not work; the watcher calls it for edits made outside the app.
 const listeners = new Set();
-let watchTimer = null;
-// Tell every open window that something changed, once per burst of changes. The API
-// calls this after its own changes, so a second device hears of them even where
-// watching the folder does not work; the watcher calls it for edits made outside the app.
+const QUIET = 150;
+const LATEST = 1000; // another program that keeps writing is reported this often
+let quietTimer = null;
+let changedAt = 0; // when the first change that nobody has been told of happened
 function announce() {
-  if (watchTimer) return;
-  watchTimer = setTimeout(() => {
-    watchTimer = null;
+  changedAt ||= Date.now();
+  clearTimeout(quietTimer);
+  quietTimer = setTimeout(() => {
+    changedAt = 0;
+    // Never in the middle of a change of our own: a page that is moving can seem gone.
+    if (store.busy()) return announce();
     for (const res of listeners) res.write('event: change\ndata: {}\n\n');
-  }, 150);
+  }, Math.max(0, Math.min(QUIET, changedAt + LATEST - Date.now())));
 }
-// Hidden entries never count: the trash, the app's own metadata, and the temp files
-// that atomic writes leave for a moment.
-const hiddenPath = (name) => String(name || '').split(/[\\/]/).some((p) => p.startsWith('.'));
 
 function startWatching() {
+  // Only macOS and Windows can watch a whole tree. Node imitates it on Linux, but its older
+  // versions go deaf to a file once it has been replaced, as every save does here. So watch
+  // each folder there instead.
+  const wholeTree = ['darwin', 'win32'].includes(process.platform) && process.env.NOTES_WATCH !== 'folders';
   try {
-    if (process.env.NOTES_WATCH === 'folders') throw new Error('asked to watch folder by folder');
+    if (!wholeTree) throw new Error('watch folder by folder');
     fs.watch(VAULT, { recursive: true }, (_event, filename) => {
       if (!hiddenPath(filename)) announce();
     }).on('error', () => {});
   } catch {
-    // Older Node on Linux cannot watch a whole tree, so watch each folder instead.
     watchFolders().catch(() => { /* watching is a convenience; the app works without it */ });
   }
 }
@@ -350,9 +400,10 @@ async function watchFolders() {
       const watcher = fs.watch(dir, (_event, filename) => {
         if (hiddenPath(filename)) return;
         announce();
-        // A folder may have come or gone: bring the set of watchers up to date.
+        // A folder may have come or gone: bring the set of watchers up to date, and do so
+        // before anyone is told, or a page put in it a moment later would go unnoticed.
         clearTimeout(rewatchTimer);
-        rewatchTimer = setTimeout(() => watchFolders().catch(() => {}), 300);
+        rewatchTimer = setTimeout(() => watchFolders().catch(() => {}), QUIET / 3);
       });
       watcher.on('error', () => { watcher.close(); watched.delete(dir); });
       watched.set(dir, watcher);
@@ -418,18 +469,20 @@ async function api(req, res, url) {
   if (route === 'GET /api/settings') return sendJson(res, 200, await readSettings());
   if (route === 'PUT /api/settings') {
     const body = await readJson(req);
-    if (!body || typeof body !== 'object') throw new HttpError(400, 'Expected settings');
-    return sendJson(res, 200, await writeSettings(body));
+    // One change at a time, or two made together would undo each other.
+    return sendJson(res, 200, await store.exclusive(() => writeSettings(body)));
   }
   if (route === 'POST /api/asset') {
     const raw = path.basename(String(q.get('name') || 'file').replace(/\\/g, '/')).normalize('NFC');
-    let ext = path.extname(raw).toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 12);
-    let base = path.basename(raw, path.extname(raw))
-      .replace(/[\\/:*?"<>|#^[\]()\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^\.+/, '').trim().slice(0, 80);
-    if (!base) base = 'file';
-    const dir = path.join(VAULT, ASSETS);
-    await fsp.mkdir(dir, { recursive: true });
-    const file = await writeUnique(dir, base, ext, await readBody(req, MAX_UPLOAD));
+    const ext = path.extname(raw).toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 12);
+    const base = clip(path.basename(raw, path.extname(raw))
+      .replace(/[\\/:*?"<>|#^[\]()\u0000-\u001f\p{Cs}]/gu, ' ').replace(/\s+/g, ' ').replace(/^[. ]+/, ''), 200, 80).trim() || 'file';
+    await store.makeDir(path.join(VAULT, ASSETS));
+    const dir = await vaultPath(ASSETS).catch(() => {
+      throw new HttpError(400, 'The “assets” folder is a link to a place outside the notes folder, so nothing can be added to it.');
+    });
+    const file = await saveUpload(req, dir, base, ext);
+    announce();
     return sendJson(res, 201, { path: `${ASSETS}/${file}`, name: file });
   }
   if (route === 'GET /api/events') {
@@ -440,7 +493,7 @@ async function api(req, res, url) {
     res.write('retry: 2000\n\n');
     listeners.add(res);
     const ping = setInterval(() => res.write(': ping\n\n'), 25000);
-    req.on('close', () => { clearInterval(ping); listeners.delete(res); });
+    res.on('close', () => { clearInterval(ping); listeners.delete(res); });
     return;
   }
   throw new HttpError(404, 'Not found');
@@ -448,7 +501,8 @@ async function api(req, res, url) {
 
 async function handle(req, res) {
   guardHost(req);
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  let url;
+  try { url = new URL(req.url, `http://${req.headers.host}`); } catch { throw new HttpError(400, 'Bad path'); }
   if (await access.handle(req, res, url)) return; // sign-in, /healthz; may rewrite url.pathname
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { throw new HttpError(400, 'Bad path'); }
@@ -457,10 +511,10 @@ async function handle(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed');
 
   if (pathname.startsWith('/embed/')) {
-    return sendEmbed(req, res, vaultPath(pathname.slice(7)), url.searchParams.get('scheme'));
+    return sendEmbed(req, res, await vaultPath(pathname.slice(7)), url.searchParams.get('scheme'));
   }
   if (pathname.startsWith('/files/')) {
-    return sendFile(req, res, vaultPath(pathname.slice(7)), { 'Content-Security-Policy': FILE_CSP });
+    return sendFile(req, res, await vaultPath(pathname.slice(7)), { 'Content-Security-Policy': FILE_CSP });
   }
   const rel = pathname === '/' ? 'index.html' : pathname.slice(1);
   const file = path.join(PUBLIC, rel);
@@ -525,12 +579,14 @@ async function ensureVault() {
 // ---------- start ----------
 const server = http.createServer((req, res) => {
   handle(req, res).catch((err) => {
-    const status = err instanceof HttpError ? err.status : 500;
-    if (status === 500) console.error(err);
+    const [status, message] = explain(err);
+    if (status >= 500 && !(err instanceof HttpError)) console.error(err);
     if (res.headersSent) return res.destroy();
-    sendJson(res, status, { error: err instanceof HttpError ? err.message : 'Something went wrong on the server.' });
+    sendJson(res, status, { error: message });
   });
 });
+// A long video over a slow connection takes a while: allow an hour, not Node's five minutes.
+server.requestTimeout = 60 * 60 * 1000;
 
 access.stopGracefully(server);
 
