@@ -463,6 +463,7 @@ describe('references in a page', () => {
     const text = '```js\n![[in.png]]\n```\r\n`[[A]]` and ``a ` [[B]]`` then [[C]]\n~~~\n[[D]]\n<!-- box id=a -->\n[[E]]';
     assert.deepEqual(found(text), ['link C', 'link E']);
     assert.deepEqual(found(text, { code: true }).length, 6);
+    assert.deepEqual(found('` [[A]] `` [[B]] `` [[C]] ``` [[D]]'), ['link A', 'link C', 'link D'], 'backticks that nothing closes are only backticks');
   });
   test('a path is worked out, and cannot step outside', () => {
     assert.equal(refs.resolvePath('../img/./a.png', ['DSA', 'Trees']), 'DSA/img/a.png');
@@ -476,6 +477,11 @@ describe('references in a page', () => {
       refs.findLoaded(text);
     }
     assert.ok(Date.now() - before < 15000, `${Date.now() - before} ms`);
+  });
+  test('nor make it take all the memory', () => {
+    // A zip of 50 kB can hold a page like these.
+    assert.deepEqual(found(`${'` '.repeat(18e6)}`), []);
+    assert.deepEqual(found(`[[${'a/'.repeat(1e6)}]] ![](${'a/'.repeat(1e6)}) <img src="${'a/'.repeat(1e6)}">[[A]]`), ['link A'], 'no path is that long');
   });
   test('what an HTML file loads', () => {
     const names = refs.findLoaded('<script src="lib.js"></script><img src=pic.png><style>a{background:url(bg.png)}</style><script>fetch(\'data.json?x\'); import("./m.mjs"); const s = "it is";</script><a href="https://x.y/z.js">');
@@ -1073,6 +1079,7 @@ describe('import: when things go wrong', () => {
     await refused(/unpacks to more than/, 'a.zip', await zipOf({ 'a.md': 'x'.repeat(45000), 'b.md': 'x'.repeat(45000) }));
     await refused(/too large/, 'a.zip', noise(200001));
     await refused(/too large to be a page/, 'a.md', 'x'.repeat(40001));
+    await refused(/more links than/, 'a.zip', await zipOf({ 'a.md': '[[b]] [[c]]', 'b.md': '[[a]] [[c]]', 'c.md': '[[a]]' }));
     // Also when the browser does not say beforehand how long it will be.
     const chunked = await new Promise((resolve, reject) => {
       const req = http.request(`${s.base}/api/import?name=a.zip`, { method: 'POST', headers: { Origin: s.base } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
@@ -1085,7 +1092,7 @@ describe('import: when things go wrong', () => {
     // A page that is too long to be one comes in as a file.
     const done = await s.importZip({ 'a.md': 'x'.repeat(40001), 'b.md': 'b' });
     assert.deepEqual([done.pages, done.assets, done.warnings.length], [['b'], 1, 1]);
-  }, withLimits({ maxEntries: 20, maxEntrySize: 50000, maxTotalSize: 80000, maxUpload: 200000, maxPage: 40000 })));
+  }, withLimits({ maxEntries: 20, maxEntrySize: 50000, maxTotalSize: 80000, maxUpload: 200000, maxPage: 40000, maxLinks: 4 })));
 
   test('an export that is too much for one zip says what to do instead', () => withServer({ 'A.md': 'x'.repeat(3000), 'B/C.md': 'x' }, async (s) => {
     const res = await s.fetch('/api/export');
