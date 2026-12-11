@@ -57,7 +57,7 @@ button, input { font: inherit; color: inherit; }
 }
 .logo { display: block; margin: 0 auto 10px; border-radius: 12px; }
 h1 { margin: 0 0 6px; font-size: 20px; font-weight: 650; }
-.lead { margin: 0 0 18px; color: var(--muted); }
+.lead { margin: 0 0 18px; color: var(--muted); text-align: center; text-wrap: balance; }
 
 form { display: grid; gap: 8px; text-align: start; }
 label { font-weight: 600; }

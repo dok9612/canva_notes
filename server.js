@@ -326,7 +326,7 @@ function send(res, status, body, headers = {}) {
   res.end(buf);
 }
 const sendJson = (res, status, value) =>
-  send(res, status, JSON.stringify(value), { 'Content-Type': TYPES['.json'], 'Content-Security-Policy': "default-src 'none'" });
+  send(res, status, JSON.stringify(value), { 'Content-Type': TYPES['.json'], 'Content-Security-Policy': "default-src 'none'", 'Cache-Control': 'no-store' });
 
 async function sendFile(req, res, file, headers) {
   // A pipeline lets go of the file when the reader hangs up, and takes it calmly when the
@@ -601,12 +601,12 @@ async function ensureVault() {
 
 // ---------- start ----------
 const server = http.createServer((req, res) => {
-  handle(req, res).catch((err) => {
+  access.track(handle(req, res).catch((err) => {
     const status = err instanceof HttpError ? err.status : 500;
     if (status === 500) console.error(err);
     if (res.headersSent) return res.destroy();
     sendJson(res, status, { error: err instanceof HttpError ? err.message : 'Something went wrong on the server.' });
-  });
+  }));
 });
 
 access.stopGracefully(server);
