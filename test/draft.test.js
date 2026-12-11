@@ -212,8 +212,8 @@ describe('keeping a draft', () => {
 // ---------- several windows and a bad connection ----------
 describe('thousands of sessions over a bad connection', () => {
   let words = 0;
-  const word = () => `w${words += 1}`;
-  const allWords = (boxes) => boxes.flatMap((b) => `${b.text || ''} ${b.title || ''}`.match(/w\d+/g) || []);
+  const word = () => `w${words += 1}x`; // none is the start of another one
+  const allWords = (boxes) => boxes.flatMap((b) => `${b.text || ''} ${b.title || ''}`.match(/w\d+x/g) || []);
 
   function dice(seed) {
     words = 0;

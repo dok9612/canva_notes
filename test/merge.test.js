@@ -236,6 +236,26 @@ describe('typing in one box on two devices', () => {
     }
   });
 
+  it('nor is one that the person changed, though they have it as it was', () => {
+    const theirs = change(BASE, 'a', { text: 'One, theirs' });
+    const first = merge(BASE, change(BASE, 'a', { text: 'One, mine' }), theirs);
+    const copy = byId(first.boxes)[first.conflicts[0].copy];
+    // Somebody else has settled the same conflict in the same way, and has saved it.
+    const later = [...change(theirs, 'a', { text: 'Something else' }), copy];
+    const { boxes } = merge(theirs, change(first.boxes, copy.id, { text: 'One, theirs, edited' }), later);
+    const texts = boxes.filter((b) => b.id === 'a' || b.extra).map((b) => b.text);
+    assert.deepEqual(texts.filter((text) => !/theirs/.test(text)).sort(), ['One, mine', 'Something else']);
+    assert.ok(texts.some((text) => /One, theirs, edited/.test(text)), texts.join(' | '));
+  });
+
+  it('a copy makes room when they only went on writing', () => {
+    const theirs = change(BASE, 'a', { text: 'One, theirs' });
+    const first = merge(BASE, change(BASE, 'a', { text: 'One, mine' }), theirs);
+    const { boxes, conflicts } = merge(theirs, first.boxes, change(BASE, 'a', { text: 'One, theirs, and so on' }));
+    assert.deepEqual(boxes.filter((b) => b.id === 'a' || b.extra).map((b) => b.text).sort(), ['One, mine', 'One, theirs, and so on']);
+    assert.equal(conflicts[0].copy, first.conflicts[0].copy);
+  });
+
   it('a copy that the person changed is not taken for an old one', () => {
     const theirs = change(BASE, 'a', { text: 'One, theirs' });
     const first = merge(BASE, change(BASE, 'a', { text: 'One, mine' }), theirs);
@@ -364,7 +384,7 @@ describe('groups', () => {
 // unique, so it is easy to tell where it went.
 describe('thousands of random changes', () => {
   let words = 0;
-  const word = () => `w${words += 1}`;
+  const word = () => `w${words += 1}x`; // none is the start of another one
 
   /** Random numbers that are the same on every run, so that a failure can be looked at. */
   function dice(seed) {
@@ -379,7 +399,7 @@ describe('thousands of random changes', () => {
     return { upTo: (max) => Math.floor(next() * max), one: (list) => list[Math.floor(next() * list.length)], chance: (p) => next() < p };
   }
 
-  const allWords = (boxes) => boxes.flatMap((b) => `${b.text || ''} ${b.title || ''}`.match(/w\d+/g) || []);
+  const allWords = (boxes) => boxes.flatMap((b) => `${b.text || ''} ${b.title || ''}`.match(/w\d+x/g) || []);
   const wordsIn = (boxes) => new Set(allWords(boxes));
   const COLOR = ['red', 'blue', undefined];
 

@@ -72,11 +72,7 @@ export function mergePages(base, mine, theirs) {
 
   const order = mergeOrder([...b.keys()], [...m.keys()], [...t.keys()], merged);
   for (const [id, other] of others) {
-    // My text goes on from the base, unless the base is itself the other version of an earlier
-    // conflict that I have beside my text.
-    const was = b.get(id);
-    const before = was && !copiesOf(id, m).some((box) => contentOf(box) === contentOf(was)) ? was : undefined;
-    const copy = keepOther(merged, before, merged.get(id), other);
+    const copy = keepOther(other, merged, [b, m, t]);
     if (!order.includes(copy)) order.splice(order.indexOf(id) + 1, 0, copy);
     conflicts.push({ id, kind: 'both', copy });
   }
@@ -257,30 +253,35 @@ function putIn(box, spot, original, merged, shifts) {
 
 // ---------- the other version ----------
 const note = (id) => `conflict=${id}`;
-const copiesOf = (id, boxes) => [...boxes.values()].filter((box) => box.extra?.includes(note(id)));
 
-/** Make sure their version of a box is on the page, beside mine, which was made from `was`.
- *  Returns the id of its box. */
-function keepOther(merged, was, mine, theirs) {
-  const text = theirs.type === 'group' ? theirs.title : theirs.text;
-  const copies = copiesOf(mine.id, merged);
-  const there = copies.find((box) => contentOf(box) === contentOf(theirs));
-  if (there) return there.id;
-  // With two people typing in one box this comes again and again. The other version from last
-  // time is then what my text was made from: it makes room for the new one.
-  const old = was && theirs.type === 'text' && copies.find((box) => contentOf(box) === contentOf(was));
+/** Make sure their version of a box is on the page, beside mine. Returns the id of its box. */
+function keepOther(theirs, merged, [b, m, t]) {
+  const mine = merged.get(theirs.id);
+  const copy = { ...theirs, extra: [...(theirs.extra || []).filter((raw) => !raw.startsWith('conflict=')), note(mine.id)] };
+  if (theirs.type === 'group') Object.assign(copy, { type: 'text', text: theirs.title, title: undefined, collapsed: undefined, w: 320, h: undefined });
+
+  const content = contentOf(copy);
+  const was = contentOf(b.get(theirs.id));
+  const copies = [...merged.values()].filter((box) => box.extra?.includes(note(mine.id)));
+  // With two people typing in one box this comes again and again. Then an older version can
+  // make room for this one, if everything in it is somewhere else, too: they have only gone on
+  // from it, or they have put aside the text that mine was made from.
+  const isTheStart = (box) => content.startsWith(contentOf(box));
+  const isBehindMine = (box) => {
+    const [before, here, there] = [b, m, t].map((side) => contentOf(side.get(box.id)));
+    return was && there === was && before !== was && here === before;
+  };
+  const old = copies.find((box) => contentOf(box) === content)
+    || (copy.type === 'text' && (copies.find(isTheStart) || copies.find(isBehindMine)));
   if (old) {
-    old.text = text;
+    old.text = copy.text;
     return old.id;
   }
-  let id = idFrom(`${mine.id}\n${contentOf(theirs)}`);
-  while (merged.has(id)) id = idFrom(id);
-  const copy = {
-    ...theirs, id, text, extra: [...(theirs.extra || []).filter((raw) => !raw.startsWith('conflict=')), note(mine.id)],
-  };
-  if (theirs.type === 'group') Object.assign(copy, { type: 'text', title: undefined, collapsed: undefined, w: 320, h: undefined });
-  merged.set(id, Object.assign(copy, spotBeside(mine, copy, [...merged.values()])));
-  return id;
+
+  copy.id = idFrom(`${mine.id}\n${contentOf(theirs)}`);
+  while (merged.has(copy.id)) copy.id = idFrom(copy.id);
+  merged.set(copy.id, Object.assign(copy, spotBeside(mine, copy, [...merged.values()])));
+  return copy.id;
 }
 
 /** An id made from what it is for, so that two devices that settle the same conflict at the
