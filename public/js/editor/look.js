@@ -215,12 +215,16 @@ const frames = EditorView.blockWrappers.compute([noteField], (state) => {
     const span = (a, b) => [state.doc.line(a + 1).from, state.doc.line(b + 1).to];
     const [first, end] = codeRange(block);
     const digits = Math.max(2, String(end - first).length);
-    const { width, bars } = insetOf(note.info[block.open].stack);
+    const { stack, item } = note.info[block.open];
+    const { width, bars } = insetOf(stack);
     const gap = gapAbove(note, block.open);
     const style = [`--digits: ${digits}`, `--unit: ${unitWidth(note, block)}`];
     if (width) style.push(`--in: ${rem(width)}`);
     if (gap) style.push(`--gap: ${rem(gap)}`);
-    found.push(wrapper('code-room', bars.length ? `${style.join('; ')}; background: ${barsOf(bars)}` : style.join('; '), 90).range(...span(block.open, block.end)));
+    if (bars.length) style.push(`background: ${barsOf(bars)}`);
+    // A block can begin right behind a list marker: that stands in front of the frame.
+    const marker = item && note.lines[block.open].slice(item.from, item.body).trim();
+    found.push(wrapper('code-room', style.join('; '), 90, marker && { 'data-marker': marker }).range(...span(block.open, block.end)));
     found.push(wrapper('code-frame', '', 80).range(...span(block.open, block.end)));
     if (end > first) {
       found.push(wrapper('code-scroll', '', 70).range(...span(first, end - 1)));
@@ -229,7 +233,7 @@ const frames = EditorView.blockWrappers.compute([noteField], (state) => {
   }
   return BlockWrapper.set(found, true);
 });
-const wrapper = (name, style, rank) => BlockWrapper.create({ tagName: 'div', rank, attributes: style ? { class: name, style } : { class: name } });
+const wrapper = (name, style, rank, more) => BlockWrapper.create({ tagName: 'div', rank, attributes: { class: name, ...(style && { style }), ...more } });
 
 // Keep the cursor in sight in code that scrolls sideways: CodeMirror only looks after what
 // scrolls outside of it.

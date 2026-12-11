@@ -5,7 +5,7 @@ import { fitSurface } from './canvas.js';
 import { changed, removeBox, renderText } from './boxes.js';
 import { addFiles, htmlPageFile, isHtml } from './files.js';
 import { clipboardToMarkdown, htmlFileFromClipboard } from './clip.js';
-import { EditorSelection, EditorState, EditorView } from '../vendor/codemirror.mjs';
+import { EditorSelection, EditorState, EditorView, forceParsing } from '../vendor/codemirror.mjs';
 import { pasteCode } from './editor/code.js';
 import { codeBlockAt } from './editor/note.js';
 import { sourceOffset } from './editor/place.js';
@@ -23,8 +23,14 @@ export function activeEditor() {
   return {
     box,
     dom: view.contentDOM,
-    /** Type text at the cursor, replacing the selection. */
-    insert: (text) => insertText(view, text),
+    /**
+     * Type text at the cursor, replacing the selection. `plain` is what it was before it was
+     * made into Markdown: that goes into code, and anywhere if only blanks at its end are gone.
+     */
+    insert(text, plain = text) {
+      if (codeBlockAt(view.state, view.state.selection.main.head)) insertText(view, plain);
+      else insertText(view, trimmed(plain) === text ? plain.replace(/[\r\n]+$/, '') : text);
+    },
     /** The same, on a line of its own. */
     insertLine(text) {
       leaveCode(view);
@@ -39,6 +45,9 @@ export function activeEditor() {
     },
   };
 }
+
+// Text as it is when nothing in it had to be turned into Markdown (clip.js).
+const trimmed = (text) => text.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '');
 
 function insertText(view, text) {
   view.focus();
@@ -77,8 +86,22 @@ function onPaste(view, box, e) {
   if (text && (pasteCode(view, text) || pasteLink(view, text))) return true;
   // Rich text (from Claude Duet, a web page, a document) comes in as Markdown.
   const md = clipboardToMarkdown({ html, text }, { origin: location.origin });
-  if (!md || md === text) return false;
+  if (!md || md === trimmed(text)) return false;
   insertText(view, md);
+  return true;
+}
+
+// ---------- dropping ----------
+// Text dragged from one place in the box to another is moved by CodeMirror. What comes from
+// elsewhere is read by the app (files.js); here it only gets its place.
+let dragging = false;
+
+function onDrop(view, e) {
+  const own = dragging;
+  dragging = false;
+  if (own) return false;
+  activeEditor()?.caretAt(e.clientX, e.clientY);
+  view.focus();
   return true;
 }
 
@@ -102,12 +125,14 @@ export function startEdit(box, click = null) {
         finish: () => finishEdit(box, true),
         onChange: (text) => { box.text = text; changed('Typing'); },
         onPaste: (editor, e) => onPaste(editor, box, e),
+        onDrag: (on) => { dragging = on; },
+        onDrop,
         // Switching to another app should not close the editor; clicking elsewhere should.
         onBlur: (e) => { if (document.hasFocus() && !belongs(e.relatedTarget)) finishEdit(box); },
       }),
     }),
   });
-  open = { box, view };
+  open = { box, view, shifted: 0 };
   // Tests and other tools read the text as they would from a text field.
   Object.defineProperties(view.contentDOM, {
     value: { get: () => view.state.doc.toString() },
@@ -120,6 +145,38 @@ export function startEdit(box, click = null) {
   state.editing = box.id;
   // Straight away, inside the click: phones open the keyboard only then.
   view.focus();
+  drawAll(view);
+  if (rendered) open.shifted = keepInPlace(view, at, click.clientY);
+}
+
+// CodeMirror draws the part of a text that is in view and guesses how high the rest is. Up to
+// this many lines everything is drawn instead, so that nothing shifts when a box is opened or
+// scrolled, and the browser's own search finds every word.
+const ALL_LINES = 800;
+
+function drawAll(view) {
+  // There is no official switch for it; this is what CodeMirror sets for printing.
+  if (view.state.doc.lines <= ALL_LINES && view.viewState) view.viewState.printing = true;
+  // Have the colours there from the start too.
+  forceParsing(view, view.state.doc.lines <= ALL_LINES ? view.state.doc.length : view.viewport.to, 50);
+}
+
+/**
+ * Pictures, tables and formulas take up another height as Markdown: scroll, so that the line
+ * somebody clicked stays under the pointer. Small differences are left alone, so that the page
+ * stays where it is. Returns how far it went.
+ */
+function keepInPlace(view, at, y) {
+  const before = scroller.scrollTop;
+  // In a very long note the heights get better with every look.
+  for (let i = 0; i < 4; i++) {
+    view.requestMeasure();
+    const line = view.coordsAtPos(at);
+    const off = line ? (line.top + line.bottom) / 2 - y : 0;
+    if (Math.abs(off) < 40 * state.zoom) break;
+    scroller.scrollTop += off;
+  }
+  return scroller.scrollTop - before;
 }
 
 function discard() {
@@ -131,6 +188,7 @@ function discard() {
 export function finishEdit(box, keepFocus = false) {
   if (state.editing !== box.id) return;
   const live = isOpen();
+  const shifted = live ? open.shifted : 0;
   const record = state.boxes.get(box.id);
   state.editing = null;
   if (!record) return;
@@ -144,7 +202,10 @@ export function finishEdit(box, keepFocus = false) {
   }
   const view = renderText(box);
   discard();
-  if (keepFocus) view.focus({ preventScroll: true });
+  if (keepFocus) {
+    view.focus({ preventScroll: true });
+    scroller.scrollTop -= shifted;
+  }
   if (box.text !== typed) changed('Typing');
   else fitSurface();
 }

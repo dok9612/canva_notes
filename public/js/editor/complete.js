@@ -2,9 +2,9 @@
 // first line of a block the languages, after [[ the pages. In ordinary text nothing ever pops
 // up. Enter and Tab take a suggestion; Enter only if there is something left to complete.
 import {
-  EditorView, Prec, StateEffect, StateField, acceptCompletion, autocompletion, closeCompletion, completionStatus,
-  cssCompletionSource, currentCompletions, hasNextSnippetField, htmlCompletionSource, indentUnit, insertCompletionText,
-  keymap, moveCompletionSelection, nextSnippetField, pickedCompletion, prevSnippetField, selectedCompletion, snippet,
+  Prec, StateEffect, StateField, acceptCompletion, autocompletion, closeCompletion, completionStatus,
+  cssCompletionSource, currentCompletions, hasNextSnippetField, htmlCompletionSource, indentUnit, keymap,
+  moveCompletionSelection, nextSnippetField, pickedCompletion, prevSnippetField, selectedCompletion, snippet,
   snippetKeymap, startCompletion, syntaxTree, tooltips,
 } from '../../vendor/codemirror.mjs';
 import { codeLines, scan } from './blocks.js';

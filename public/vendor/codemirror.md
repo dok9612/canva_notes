@@ -41,42 +41,34 @@ With rolldown 1.2.19, in an empty folder outside this repository:
 rolldown entry.mjs --file codemirror.mjs --format esm --platform browser --minify --postBanner "$(cat banner.txt)"
 ```
 
-SHA-256 of the result: `442f3e8fad122d349fa12390da80885c00ee404e607e588caa0011bb48169e5e`
+One thing the editor sets is not part of CodeMirror's documented interface: `viewState.printing` (in
+`public/js/editor.js`), which has notes of ordinary length drawn whole. Look whether it still exists after
+taking a newer version; without it everything works, only less exactly in long notes.
+
+SHA-256 of the result: `d4947654a403dc00b774120c58f3f3cbc92bed8bb64d7b6e9dfd1ef97b97e033`
 
 ```js
 // What the editor of Canvas Notes uses of CodeMirror 6, and nothing else.
 export {
-  Annotation, ChangeSet, CharCategory, Compartment, EditorSelection, EditorState, Facet, MapMode, Prec,
-  RangeSet, RangeSetBuilder, StateEffect, StateField, Text, Transaction, countColumn, findClusterBreak,
+  Annotation, Compartment, EditorSelection, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak,
 } from '@codemirror/state';
 export {
-  BlockWrapper, Decoration, Direction, EditorView, ViewPlugin, WidgetType, crosshairCursor, getTooltip, keymap,
-  logException, placeholder, rectangularSelection, repositionTooltips, runScopeHandlers, showTooltip, tooltips,
+  BlockWrapper, Decoration, EditorView, ViewPlugin, WidgetType, dropCursor, keymap, placeholder, rectangularSelection, tooltips,
 } from '@codemirror/view';
 export {
-  addCursorAbove, addCursorBelow, copyLineDown, copyLineUp, cursorCharLeft, cursorDocEnd, cursorLineBoundaryBackward,
-  cursorLineBoundaryForward, defaultKeymap, deleteCharBackward, deleteLine, history, historyField, historyKeymap,
-  indentLess, indentMore, insertNewline, invertedEffects, isolateHistory, moveLineDown, moveLineUp, redo, redoDepth,
-  selectLineBoundaryBackward, simplifySelection, standardKeymap, undo, undoDepth,
+  addCursorAbove, addCursorBelow, copyLineDown, copyLineUp, defaultKeymap, history, historyKeymap, insertNewline,
+  isolateHistory, moveLineDown, moveLineUp, simplifySelection, undo,
 } from '@codemirror/commands';
+export { StreamLanguage, bracketMatching, forceParsing, indentUnit, syntaxHighlighting, syntaxTree } from '@codemirror/language';
+export { highlightSelectionMatches, selectNextOccurrence } from '@codemirror/search';
 export {
-  HighlightStyle, Language, LanguageDescription, LanguageSupport, ParseContext, StreamLanguage, StringStream,
-  bracketMatching, defineLanguageFacet, ensureSyntaxTree, forceParsing, getIndentUnit, indentString, indentUnit,
-  languageDataProp, matchBrackets, syntaxHighlighting, syntaxParserRunning, syntaxTree, syntaxTreeAvailable,
-} from '@codemirror/language';
-export {
-  SearchQuery, highlightSelectionMatches, selectNextOccurrence, selectSelectionMatches,
-} from '@codemirror/search';
-export {
-  CompletionContext, acceptCompletion, autocompletion, clearSnippet, closeBrackets, closeCompletion,
-  completionStatus, currentCompletions, deleteBracketPair, hasNextSnippetField, hasPrevSnippetField, insertBracket,
-  insertCompletionText, moveCompletionSelection, nextSnippetField, pickedCompletion, prevSnippetField,
-  selectedCompletion, selectedCompletionIndex, setSelectedCompletion, snippet, snippetKeymap, startCompletion,
+  acceptCompletion, autocompletion, closeBrackets, closeCompletion, completionStatus, currentCompletions,
+  deleteBracketPair, hasNextSnippetField, insertBracket, moveCompletionSelection, nextSnippetField, pickedCompletion,
+  prevSnippetField, selectedCompletion, snippet, snippetKeymap, startCompletion,
 } from '@codemirror/autocomplete';
 export { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-export { javascriptLanguage, jsxLanguage, tsxLanguage, typescriptLanguage } from '@codemirror/lang-javascript';
-export { autoCloseTags, htmlCompletionSource, htmlLanguage } from '@codemirror/lang-html';
+export { jsxLanguage, tsxLanguage, typescriptLanguage } from '@codemirror/lang-javascript';
+export { htmlCompletionSource, htmlLanguage } from '@codemirror/lang-html';
 export { cssCompletionSource, cssLanguage } from '@codemirror/lang-css';
-export { NodeProp, NodeSet, NodeType, Parser, Tree, parseMixed } from '@lezer/common';
-export { Tag, highlightCode, highlightTree, styleTags, tagHighlighter, tags } from '@lezer/highlight';
+export { highlightCode, tagHighlighter, tags } from '@lezer/highlight';
 ```

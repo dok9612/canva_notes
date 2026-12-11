@@ -91,8 +91,9 @@ function markedWith(text, a, b, mark) {
 }
 
 // The pieces of a selection that can be marked: of every line its text, without list
-// markers, quote marks and the blanks around it.
-function pieces(state, { from, to }) {
+// markers, quote marks and the blanks around it. One that has `mark` at one end inside of the
+// selection and at the other outside takes in both.
+function pieces(state, { from, to }, mark) {
   const note = noteOf(state);
   const [first, last] = linesOf(state, { from, to });
   const found = [];
@@ -102,7 +103,14 @@ function pieces(state, { from, to }) {
     const a = Math.max(from, line.from + (item ? item.body : start));
     const b = Math.min(to, line.to);
     const text = a < b ? state.sliceDoc(a, b) : '';
-    if (!block && text.trim()) found.push([a + text.length - text.trimStart().length, a + text.trimEnd().length]);
+    if (block || !text.trim()) continue;
+    const [x, y] = [a + text.length - text.trimStart().length, a + text.trimEnd().length];
+    const at = (pos) => state.sliceDoc(pos, pos + mark.length) === mark;
+    const [left, right] = [x - mark.length >= line.from && at(x - mark.length), at(y)];
+    const size = mark.length;
+    if (left && !right && at(y - size)) found.push([x - size, y]);
+    else if (right && !left && at(x)) found.push([x, y + size]);
+    else found.push([x, y]);
   }
   return found;
 }
@@ -113,7 +121,7 @@ const toggle = (mark) => (view) => {
   const doc = state.doc.toString();
   view.dispatch(state.changeByRange((range) => {
     if (range.empty) return atWord(state, doc, range.head, mark);
-    const parts = pieces(state, range);
+    const parts = pieces(state, range, mark);
     const marks = parts.map(([a, b]) => markedWith(doc, a, b, mark));
     const off = parts.length > 0 && marks.every(Boolean);
     const changes = parts.flatMap(([a, b], i) => {
@@ -122,8 +130,9 @@ const toggle = (mark) => (view) => {
     });
     const set = state.changes(changes);
     if (!parts.length) return { changes, range };
-    // What was selected is selected still, without the marks.
-    const [from, to] = [set.mapPos(parts[0][0], 1), set.mapPos(parts.at(-1)[1], -1)];
+    // What was selected is selected still: one piece without its marks, several with them.
+    const side = parts.length > 1 ? -1 : 1;
+    const [from, to] = [set.mapPos(parts[0][0], side), set.mapPos(parts.at(-1)[1], -side)];
     return { changes, range: range.anchor <= range.head ? EditorSelection.range(from, to) : EditorSelection.range(to, from) };
   }), { userEvent: 'input.mark', scrollIntoView: true });
   return true;

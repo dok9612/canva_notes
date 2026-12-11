@@ -1,7 +1,7 @@
 // Puts the editor together: everything that is in effect while a text box is being edited.
 import {
-  Compartment, EditorState, EditorView, bracketMatching, highlightSelectionMatches, history, placeholder,
-  rectangularSelection,
+  Compartment, EditorState, EditorView, bracketMatching, dropCursor, highlightSelectionMatches, history,
+  placeholder, rectangularSelection,
 } from '../../vendor/codemirror.mjs';
 import { codeEditing } from './code.js';
 import { completion } from './complete.js';
@@ -32,9 +32,10 @@ const contentAttributes = EditorView.contentAttributes.compute([noteField, 'sele
 
 /**
  * @param {{ boxId: string, finish: () => void, onChange: (text: string) => void,
- *   onPaste: (view: EditorView, event: ClipboardEvent) => boolean, onBlur: (event: FocusEvent) => void }} app
+ *   onPaste: (view: EditorView, event: ClipboardEvent) => boolean, onDrag: (on: boolean) => void,
+ *   onDrop: (view: EditorView, event: DragEvent) => boolean, onBlur: (event: FocusEvent) => void }} app
  */
-export function extensions({ boxId, finish, onChange, onPaste, onBlur }) {
+export function extensions({ boxId, finish, onChange, onPaste, onDrag, onDrop, onBlur }) {
   return [
     noteField,
     history(),
@@ -43,6 +44,7 @@ export function extensions({ boxId, finish, onChange, onPaste, onBlur }) {
     EditorView.lineWrapping,
     EditorView.clickAddsSelectionRange.of((e) => e.altKey && !e.shiftKey),
     rectangularSelection({ eventFilter: (e) => e.altKey && e.shiftKey && !e.button }),
+    dropCursor(),
     placeholder('Type here. Markdown works.'),
     contentAttributes,
     fences(boxId),
@@ -57,6 +59,9 @@ export function extensions({ boxId, finish, onChange, onPaste, onBlur }) {
     EditorView.updateListener.of((update) => { if (update.docChanged) onChange(update.state.doc.toString()); }),
     EditorView.domEventHandlers({
       paste: (e, view) => onPaste(view, e),
+      dragstart: () => onDrag(true),
+      dragend: () => onDrag(false),
+      drop: (e, view) => onDrop(view, e),
       blur: (e) => { onBlur(e); return false; },
     }),
   ];

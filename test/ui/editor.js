@@ -676,4 +676,340 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     }
     await zoom(1);
   });
+
+  /** Paste as the browser delivers it. */
+  const paste = (data) => page.locator('.editor').evaluate((el, { text, html }) => {
+    const dt = new DataTransfer();
+    if (text) dt.setData('text/plain', text);
+    if (html) dt.setData('text/html', html);
+    const taken = !el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    // What nobody takes the browser puts in; an event made by hand has no such effect.
+    if (!taken) document.execCommand('insertText', false, text);
+  }, data);
+
+  await part('marks', async () => {
+    await run1('Cmd+B makes the selection bold', 'some |bold| words', '<Meta+b>', 'some **|bold|** words');
+    await play('<Meta+b>');
+    await is('and takes it back', 'some |bold| words');
+    await run1('without a selection the word', 'some bo|ld words', '<Meta+b>', 'some **bo|ld** words');
+    await play('<Meta+b>');
+    await is('and back again', 'some bo|ld words');
+    await run1('between words it starts bold text', 'some | words', '<Meta+b>bold<Meta+b> and', 'some **bold** and| words');
+    await run1('undo takes the marks away', 'some |bold| words', '<Meta+b><Meta+z>', 'some |bold| words');
+    await run1('Cmd+I: italic', 'some |thin| words', '<Meta+i>', 'some *|thin|* words');
+    await run1('both at once', 'some |thin| words', '<Meta+i><Meta+b>', 'some ***|thin|*** words');
+    await play('<Meta+i>');
+    await is('and one of them off again', 'some **|thin|** words');
+    await run1('Cmd+E: code', 'call |nums[lo]| now', '<Meta+e>', 'call `|nums[lo]|` now');
+    await play('<Meta+e>');
+    await is('off', 'call |nums[lo]| now');
+    await run1('code with a backtick in it', 'a |b`c| d', '<Meta+e>', 'a `` |b`c| `` d');
+    await run1('Cmd+Shift+X: struck out', 'no |longer| so', '<Meta+Shift+x>', 'no ~~|longer|~~ so');
+    await play('<Meta+Shift+x>');
+    await is('off again', 'no |longer| so');
+    await run1('several list items are marked one by one', '|- a\n- b c|', '<Meta+b>', '- |**a**\n- **b c**|');
+    await play('<Meta+b>');
+    await is('and unmarked', '- |a\n- b c|');
+    await run1('also when the selection begins inside of the marks', '- **|a**\n- **b c**|', '<Meta+b>', '- |a\n- b c|');
+    await run1('in code Cmd+B does nothing', py('a |b| c'), '<Meta+b>', py('a |b| c'));
+    await run1('an asterisk typed over a selection goes around it', 'some |thin| words', '*', 'some *|thin|* words');
+    await run1('a letter replaces it', 'some |thin| words', 'x', 'some x| words');
+
+    await run1('Cmd+K makes a link', 'see |that| page', '<Meta+k>', 'see [that](|) page');
+    await run1('of the word at the cursor', 'see th|at page', '<Meta+k>', 'see [that](|) page');
+    await run1('of an address', 'see |https://example.com/a| now', '<Meta+k>', 'see [|](https://example.com/a) now');
+    await run1('of nothing yet', 'see |', '<Meta+k>', 'see [|]()');
+    await run1('and takes a link apart', 'see [th|at](https://example.com) page', '<Meta+k>', 'see th|at page');
+    check('the search in the sidebar does not hear Cmd+K', await page.evaluate(() => document.activeElement.classList.contains('editor')));
+    await fresh('see |that| page');
+    await paste({ text: 'https://example.com/a' });
+    await is('an address pasted over words makes a link', 'see [that](https://example.com/a)| page');
+    await play('<Meta+z>');
+    await is('undo', 'see |that| page');
+    await fresh('see | page');
+    await paste({ text: 'https://example.com/a' });
+    await is('elsewhere it is pasted as it is', 'see https://example.com/a| page');
+    await fresh('|see| page');
+    await paste({ text: 'two words' });
+    await is('other text replaces the selection', 'two words| page');
+    await fresh('a | b');
+    await paste({ text: 'and ' });
+    await is('blanks at the end included', 'a and | b');
+    await fresh('a |');
+    await paste({ text: 'x', html: '<p>some <b>bold</b> text</p><ul><li>one</li></ul>' });
+    await is('rich text arrives as Markdown', 'a some **bold** text\n\n- one|');
+    await fresh(py('def f():\n    |'));
+    await paste({ text: 'if x:\n    y = 1\nz = 2', html: '<pre><b>if</b> x</pre>' });
+    await is('code pasted into code goes along with the indentation', py('def f():\n    if x:\n        y = 1\n    z = 2|'));
+    await fresh('> ```python\n> |\n> ```');
+    await paste({ text: 'a = 1\n\nb = 2' });
+    await is('and gets the marks of a quote', '> ```python\n> a = 1\n>\n> b = 2|\n> ```');
+  });
+
+  await part('copying', async () => {
+    // With the real keys and the (headless browser's own) clipboard.
+    const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+    await run1('with nothing selected Cmd+C and Cmd+V double the line', py('a = 1\nb =| 2\nc'), '<Meta+c><Meta+v>', py('a = 1\nb = 2\nb =| 2\nc'));
+    check('only the line is on the clipboard', await clipboard() === 'b = 2', JSON.stringify(await clipboard()));
+    await run1('it goes above another line', py('    a = 1|\nif b:'), '<Meta+c><ArrowDown><Meta+v>', py('    a = 1\n    a = 1\nif b:|'));
+    await run1('Cmd+X takes the line away', py('a\nb|\nc'), '<Meta+x>', py('a\n|c'));
+    await play('<Meta+v>');
+    await is('and Cmd+V puts it back', py('a\nb\n|c'));
+    await fresh('> ```python\n> |if a:\n>     b|\n> ```');
+    await play('<Meta+c>');
+    check('code in a quote is copied without its marks', await clipboard() === 'if a:\n    b', JSON.stringify(await clipboard()));
+    await play('<ArrowRight><Enter><Meta+v>');
+    await is('and gets them back where it is pasted', '> ```python\n> if a:\n>     b\n>     if a:\n>         b|\n> ```');
+    await run1('a line of text as well', 'one\ntwo|', '<Meta+c><Meta+v>', 'one\ntwo\ntwo|');
+  });
+
+  await part('dropping', async () => {
+    const drop = (at, data) => page.evaluate(async ({ x, y, text, files }) => {
+      const dt = new DataTransfer();
+      if (text) dt.setData('text/plain', text);
+      for (const [name, type, content] of files || []) dt.items.add(new File([content], name, { type }));
+      const target = document.elementFromPoint(x, y);
+      for (const type of ['dragenter', 'dragover', 'drop']) {
+        target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }));
+        await new Promise((done) => { requestAnimationFrame(done); });
+      }
+    }, { ...at, ...data });
+    const at = (piece) => page.evaluate(async (text) => {
+      const { EditorView } = await import('/vendor/codemirror.mjs');
+      const view = EditorView.findFromDOM(document.querySelector('.editor'));
+      const r = view.coordsAtPos(view.state.doc.toString().indexOf(text));
+      return { x: r.left + 1, y: (r.top + r.bottom) / 2 };
+    }, piece);
+    await fresh('one two\n\nthree|');
+    await drop(await at('two'), { text: 'and ' });
+    await is('text from elsewhere goes where it is dropped', 'one and |two\n\nthree');
+    await fresh(`${py('a = 1\nb = 2')}|`);
+    await drop(await at('b = 2'), { text: 'x\t1\ny\t2\n' });
+    await is('into code as it is', `${py('a = 1\nx\t1\ny\t2\n|b = 2')}`);
+    await fresh('one\ntwo|');
+    await drop(await at('one'), { files: [['notes.pdf', 'application/pdf', '%PDF-1.4']] });
+    await t.until(async () => (await now()).includes('notes'));
+    await is('a file becomes a link on a line of its own', '[notes.pdf](assets/notes.pdf)\n|one\ntwo');
+    await fresh(`${py('a = 1\nb = 2')}\n|`);
+    await drop(await at('a = 1'), { files: [['plot.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>']] });
+    await t.until(async () => (await now()).includes('plot'));
+    await is('a picture dropped on code goes below the block', `${py('a = 1\nb = 2')}\n![plot](assets/plot.svg)\n|\n`);
+
+    // Moving text by dragging it.
+    await fresh('one |two |three four');
+    const from = await at('two');
+    const to = await at('four');
+    await page.mouse.move(from.x + 8, from.y);
+    await page.mouse.down();
+    await page.waitForTimeout(250); // a Mac takes a quick move for the start of a new selection
+    await page.mouse.move(from.x + 30, from.y, { steps: 4 });
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+    await is('selected text can be dragged to another place', 'one three |two |four');
+    await play('<ArrowRight>');
+    await drop(await at('one'), { text: 'from elsewhere ' });
+    await is('and text from elsewhere still be dropped', 'from elsewhere |one three two four');
+  });
+
+  await part('composition', async () => {
+    // What the browser does while a Japanese or Korean keyboard is in use.
+    const cdp = await page.context().newCDPSession(page);
+    const compose = async (steps, result) => {
+      for (const text of steps) await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+      await cdp.send('Input.insertText', { text: result });
+    };
+    await fresh('|');
+    await compose(['ㅎ', '하', '한'], '한');
+    await compose(['ㄱ', '그', '글'], '글');
+    await is('Korean in prose', '한글|');
+    await fresh('- a|');
+    await play('<Enter>');
+    await compose(['に', 'にほ', 'にほん', '日本'], '日本');
+    await is('Japanese in a list', '- a\n- 日本|');
+    await play('<Enter>b');
+    await is('and the list goes on after it', '- a\n- 日本\n- b|');
+    await fresh(py('x = "|"'));
+    await compose(['か', 'かん', '漢字'], '漢字');
+    await is('in a string', py('x = "漢字|"'));
+    await fresh(py('# |'));
+    await compose(['ㅎ', '하'], '하');
+    await play('<Enter>y');
+    await is('in a comment', py('# 하\ny|'));
+    await fresh(py('|'));
+    await cdp.send('Input.imeSetComposition', { text: '(', selectionStart: 1, selectionEnd: 1 });
+    await is('nothing closes itself while composing', py('(|'));
+    await cdp.send('Input.insertText', { text: '(' });
+    await fresh('``|');
+    await cdp.send('Input.imeSetComposition', { text: '`', selectionStart: 1, selectionEnd: 1 });
+    await is('and no block comes of it', '```|');
+    await cdp.send('Input.insertText', { text: '`' });
+    await fresh('a |b| c');
+    await compose(['ㅎ', '하'], '하');
+    await is('it replaces a selection', 'a 하| c');
+    await play('<Meta+z>');
+    await is('in one step to undo', 'a |b| c');
+    check('no list pops up in the middle', await page.locator('.cm-tooltip').count() === 0);
+  });
+
+  await part('leaving', async () => {
+    const elsewhere = () => page.locator('#surface').click({ position: { x: 900, y: 500 } });
+    const texts = () => page.evaluate(async () => [...(await import('/js/core.js')).state.boxes.values()].map(({ box }) => box.text));
+    const editing = async () => await page.locator('.box.editing .editor').count() === 1;
+    await fresh('|');
+    await play('some text<Escape>');
+    check('Escape finishes', !await editing() && JSON.stringify(await texts()) === '["some text"]', JSON.stringify(await texts()));
+    check('with the focus on the box', await page.evaluate(() => document.activeElement.matches('.md')));
+    await play('<Enter>');
+    check('Enter goes on editing', await editing());
+    await play(' and more\n\n  <Meta+Enter>');
+    check('Cmd+Enter finishes too, without the blank space at the end', JSON.stringify(await texts()) === '["some text and more"]', JSON.stringify(await texts()));
+    await page.locator('.box .md').click({ position: { x: 20, y: 20 } });
+    await page.evaluate(() => {
+      const { hasFocus } = document;
+      document.hasFocus = () => false;
+      document.querySelector('.editor').dispatchEvent(new FocusEvent('blur'));
+      document.hasFocus = hasFocus;
+    });
+    check('switching to another window does not', await editing());
+    await page.evaluate(() => { const d = document.createElement('dialog'); d.id = 'probe'; d.innerHTML = '<input>'; document.body.append(d); d.showModal(); });
+    check('nor does a dialog', await editing() && await page.evaluate(() => document.activeElement.matches('#probe input')));
+    await page.evaluate(() => { document.getElementById('probe').close(); document.getElementById('probe').remove(); });
+    check('after which typing goes on', await editing() && await page.evaluate(() => document.activeElement.matches('.editor')));
+    await page.locator('#page-filter, #filter, input[type=search]').first().click();
+    check('clicking in the sidebar does', !await editing());
+    await page.locator('.box .md').click({ position: { x: 20, y: 20 } });
+    await elsewhere();
+    check('so does a click on the canvas, where a new box begins', await editing() && await page.locator('.box').count() === 2);
+    await play('<Escape>');
+    check('an empty box is gone when it is left', JSON.stringify(await texts()) === '["some text and more"]', JSON.stringify(await texts()));
+    await page.locator('.box .md').click({ position: { x: 20, y: 20 } });
+    await play('<Meta+a><Backspace>');
+    await elsewhere();
+    await play('<Escape>');
+    check('also one that was emptied', JSON.stringify(await texts()) === '[]', JSON.stringify(await texts()));
+    check('nothing is left behind of what popped up', await page.locator('.editor-popups > *').count() === 0);
+
+    await fresh('some text|');
+    await page.locator('.editor').fill('filled\nin');
+    check('a tool can fill in the text', await t.editorText() === 'filled\nin', await t.editorText());
+    check('and it counts', await t.until(() => t.read('Work').includes('filled\nin')), t.read('Work'));
+  });
+
+  await part('rendered', async () => {
+    const code = `${py('def f(x):\n    return x\n\nprint(f(2))')}\n\ntext`;
+    await rendered(code);
+    const numbers = page.locator('.md .code-numbers');
+    check('code has line numbers', await numbers.innerText() === '1\n2\n3\n4' && await numbers.isVisible());
+    const lines = await page.evaluate(() => { const r = (sel) => document.querySelector(sel).getBoundingClientRect(); return [r('.md .code-numbers'), r('.md pre')].map(({ top, height }) => [top, height]); });
+    check('next to its lines', JSON.stringify(lines[0]) === JSON.stringify(lines[1]), JSON.stringify(lines));
+    check('its language', await page.locator('.codeblock-head span').innerText() === 'python');
+    await page.locator('.codeblock').hover();
+    await page.locator('.copy-btn').click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    check('a button copies the code alone', copied.trimEnd() === 'def f(x):\n    return x\n\nprint(f(2))', JSON.stringify(copied));
+    await page.evaluate(() => getSelection().selectAllChildren(document.querySelector('.md')));
+    check('and selecting leaves the numbers out', !/^\s*1\s*$/m.test(await page.evaluate(() => getSelection().toString())), await page.evaluate(() => getSelection().toString()));
+    await settings({ lineNumbers: false });
+    check('the setting turns the numbers off at once', !await numbers.isVisible());
+    await page.locator('.md').focus();
+    await play('<Enter>');
+    const number = () => page.evaluate(() => getComputedStyle(document.querySelector('.code-line'), '::before').content);
+    check('in the editor too', await number() === 'none', await number());
+    await settings({ lineNumbers: true });
+    check('and on, while it is open', await number() === 'counter' || /attr|"1"/.test(await number()), await number());
+  });
+
+  await part('long notes', async () => {
+    const problem = (i) => `## Problem ${i}: pairs with a sum\n\nSome words about the idea, with **bold** and *thin* ones, \`nums[lo]\` and a [link](https://example.com/${i}) that make this line longer than the box is wide.\n\n`
+      + `- first think of the brute force\n- then what it does twice\n  - the same pair\n- use a dict\n\n${py(`def two_sum_${i}(nums, target):\n    seen = {}\n    for i, n in enumerate(nums):\n        if target - n in seen:  # found it\n            return [seen[target - n], i]\n        seen[n] = i\n    return []`)}\n\n1. time is O(n)\n2. space too\n\n> A note to remember.\n\n`;
+    const note = Array.from({ length: 23 }, (_, i) => problem(i + 1)).join('').split('\n').slice(0, 500).join('\n').trimEnd();
+    const lineCount = note.split('\n').length;
+    for (const [i, name] of [[1, 'at the top'], [12, 'in the middle'], [20, 'near the end']]) {
+      await rendered(note, 560);
+      const at = await page.evaluate((n) => {
+        const all = [...document.querySelectorAll('.md .codeblock')];
+        all[n - 1].scrollIntoView({ block: 'center' });
+        const walk = document.createTreeWalker(all[n - 1], NodeFilter.SHOW_TEXT);
+        for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+          const k = node.data.indexOf('# found');
+          if (k < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, k);
+          range.setEnd(node, k + 1);
+          const r = range.getBoundingClientRect();
+          return { x: r.left + 0.5, y: r.top + r.height / 2 };
+        }
+        return null;
+      }, i);
+      const top = () => page.evaluate(() => document.getElementById('scroller').scrollTop);
+      const before = await top();
+      await page.mouse.click(at.x, at.y);
+      await keyboard.type('well, ');
+      const spotAt = await caret();
+      const lines = note.split('\n');
+      const row = lines.findIndex((line) => line.startsWith(`def two_sum_${i}(`)) + 3;
+      const expected = [...lines];
+      expected[row] = expected[row].replace('# found', 'well, # found');
+      check(`${lineCount} lines: a click ${name} and typing at once`, await t.editorText() === expected.join('\n'), expected[row]);
+      check('…in the place where it was made', at.y >= spotAt.top - 3 && at.y <= spotAt.bottom + 3, `${at.y}, ${JSON.stringify(spotAt)}`);
+      await play('<Escape><Escape>');
+      check('…and back without a jump', Math.abs(await top() - before) < 2, `${before} -> ${await top()}`);
+    }
+    // How long the browser is busy with one letter.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Performance.enable');
+    const busy = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value * 1000;
+    for (const [sel, name, words] of [['.md p', 'prose', 'some plain words, '], ['.md pre', 'code', 'total = first + second ']]) {
+      await rendered(note, 560);
+      await page.evaluate((s) => [...document.querySelectorAll(s)].at(10).scrollIntoView({ block: 'center' }), sel);
+      await page.locator(sel).nth(10).click({ position: { x: 120, y: 24 } });
+      await page.waitForTimeout(300);
+      const before = await busy();
+      const text = words.repeat(3);
+      for (const letter of text) { await keyboard.type(letter); await page.waitForTimeout(16); }
+      const each = (await busy() - before) / text.length;
+      console.log(`${lineCount} lines, typing in ${name}: ${each.toFixed(1)} ms for each letter`);
+      check(`typing in ${name} stays fluid`, each < 60, `${each} ms`);
+      await play('<Escape><Escape>');
+    }
+
+    // A picture above takes one line in the editor: the text that was clicked stays where it is.
+    const picture = '<img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22300%22 height=%22400%22/%3E" width="300" height="400">';
+    const below = `${picture}\n\nsome words below\n\n${'line\n\n'.repeat(60)}end`;
+    await rendered(below);
+    await t.until(() => page.evaluate(() => document.querySelector('.md img').getBoundingClientRect().height > 300));
+    await page.evaluate(() => { document.getElementById('scroller').scrollTop = 420; });
+    const top0 = await page.evaluate(() => document.getElementById('scroller').scrollTop);
+    const word = await spot('some w|ords');
+    await page.mouse.click(word.x, word.y);
+    await page.waitForSelector('.editor');
+    const under = await caret();
+    check('text below a picture stays under the pointer', Math.abs(word.y - (under.top + under.bottom) / 2) < 24, `${word.y}, ${JSON.stringify(under)}`);
+    await play('<Escape>');
+    check('and all is as before afterwards', Math.abs(await page.evaluate(() => document.getElementById('scroller').scrollTop) - top0) < 2);
+  });
+
+  await part('loading', async () => {
+    // The very first click after the page appears, and typing right after it.
+    await clear();
+    await page.evaluate(async () => {
+      const { addTextBox, changed } = await import('/js/boxes.js');
+      addTextBox(60, 60, 'a note that is there when the page opens', 400);
+      changed('Add');
+    });
+    await t.until(() => t.read('Work').includes('a note that is there'));
+    await page.waitForTimeout(300);
+    const other = await t.newPage();
+    await other.goto(`${t.url}#/page/Work`, { waitUntil: 'commit' });
+    await other.locator('.box .md').waitFor();
+    const r = await other.locator('.box .md').boundingBox();
+    await other.mouse.click(r.x + 14, r.y + r.height / 2);
+    await other.keyboard.type('Here is ');
+    const text = await other.locator('.editor').evaluate((el) => el.value);
+    check('the first click after loading edits, and no key is lost', text.replace('Here is ', '') === 'a note that is there when the page opens' && text.length === 48, JSON.stringify(text));
+    const loads = (name) => other.evaluate((part) => performance.getEntriesByType('resource').filter((e) => e.name.includes(part)).map((e) => Math.round(e.startTime)), name);
+    const [bundle, own] = [await loads('/vendor/codemirror.mjs'), await loads('/js/editor/setup.js')];
+    check('the editor is loaded once, and early', bundle.length === 1 && bundle[0] <= own[0], `${bundle}, ${own}`);
+    await other.close();
+  });
 });

@@ -256,7 +256,25 @@ const bracketRules = Prec.highest(EditorState.languageData.of((state, pos) => {
   return [{ closeBrackets: pairsIn(block.lang.id, line.text.slice(0, pos - line.from)), commentTokens: {} }];
 }));
 
-// ---------- pasting ----------
+// ---------- copying and pasting ----------
+// Copying with nothing selected takes the whole line; pasting that puts it above the line of
+// the cursor. This is the line that was copied so.
+let copiedLine = null;
+
+// Code is copied without what the list or the quote around it has in front of its lines.
+const copying = EditorView.clipboardOutputFilter.of((text, state) => {
+  const { main, ranges } = state.selection;
+  const block = codeBlockAt(state, main.from);
+  const alone = ranges.length === 1 && block && block === codeBlockAt(state, main.to);
+  const prefix = alone ? block.prefix : '';
+  const copied = prefix ? text.split('\n').map((line, i) => {
+    if (i || main.empty || main.from === state.doc.lineAt(main.from).from) return line.startsWith(prefix) ? line.slice(prefix.length) : line.slice(prefix.trimEnd().length);
+    return line;
+  }).join('\n') : text;
+  copiedLine = alone && main.empty ? copied : null;
+  return copied;
+});
+
 /**
  * Put a piece of code in at the cursor: in front of its lines comes what the block has there,
  * and a piece pasted where a line begins is moved to that line's indentation.
@@ -266,10 +284,18 @@ export function pasteCode(view, text) {
   const { from, to } = state.selection.main;
   const here = codeOf(state, from);
   if (!here || state.selection.ranges.length > 1) return false;
+  const { prefix } = here.block;
+  if (from === to && text === copiedLine) {
+    const insert = `${text ? prefix : prefix.trimEnd()}${text}\n`;
+    view.dispatch({
+      changes: { from: state.doc.lineAt(from).from, insert }, selection: cursor(from + insert.length),
+      scrollIntoView: true, userEvent: 'input.paste',
+    });
+    return true;
+  }
   const lead = here.text.slice(0, here.col);
   const fitting = !lead.trim() && Boolean(text.trim());
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const { prefix } = here.block;
   const insert = (fitting ? fit(lines, lead) : lines).map((line, i) => {
     if (!i) return line;
     return (line ? prefix : prefix.trimEnd()) + line;
@@ -282,7 +308,7 @@ export function pasteCode(view, text) {
 // ---------- the extension ----------
 export function codeEditing() {
   return [
-    watchRepeat, keepInBlock, bracketRules,
+    watchRepeat, keepInBlock, bracketRules, copying,
     Prec.high(EditorView.inputHandler.of(onType)),
     settings.closeBrackets ? closeBrackets() : [],
   ];
