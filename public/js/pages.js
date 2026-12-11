@@ -162,6 +162,19 @@ async function renamePrompt(name) {
   titleInput.select();
 }
 
+/** The open page has a new id: the address, the title and the zoom go along. */
+export function follow({ from, to }) {
+  if (from !== state.current || from === to) return;
+  rememberCanvasZoom(to, state.zoom);
+  rememberCanvasZoom(from, 1);
+  state.current = to;
+  titleInput.value = to;
+  document.title = `${to} · Canvas Notes`;
+  history.replaceState(null, '', pageHash(to));
+  renderPageList();
+  emit('renamed', { from, to });
+}
+
 async function renameCurrent() {
   const from = state.current;
   const to = titleInput.value.trim();
@@ -171,12 +184,8 @@ async function renameCurrent() {
     commitEditing();
     await save();
     const { name } = await api.rename(from, to);
-    rememberCanvasZoom(name, state.zoom);
-    rememberCanvasZoom(from, 1);
-    state.current = name;
+    follow({ kind: 'page', from, to: name });
     titleInput.value = name;
-    document.title = `${name} · Canvas Notes`;
-    history.replaceState(null, '', pageHash(name));
     await refreshPages();
     renderPageList();
   } catch (err) {

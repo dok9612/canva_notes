@@ -22,6 +22,41 @@ const content = (boxes) => serializeBoxes(boxes);
 const open = (boxes) => d.createDraft({ id: 'Page', rev: revOf(content(boxes)), content: content(boxes) });
 const theyHave = (boxes) => ({ rev: revOf(content(boxes)), content: content(boxes) });
 
+describe('knowing a page by its boxes', () => {
+  const lone = (text) => `${text}\n`; // a file from another program, with no box lines in it
+  it('finds it again after boxes were changed, moved, added or removed', () => {
+    const draft = open([...PAGE, note('c', 'Three')]);
+    assert.ok(d.isSamePage(draft, content(change(PAGE, 'a', { text: 'Rewritten', x: 900 }))));
+    assert.ok(d.isSamePage(draft, content([...PAGE, note('n', 'New')])));
+  });
+  it('is not taken in by another page', () => {
+    const draft = open(PAGE);
+    assert.ok(!d.isSamePage(draft, content([note('n', 'One'), note('m', 'Two')])));
+    assert.ok(!d.isSamePage(draft, ''));
+    assert.ok(!d.isSamePage(open([note('a', '1'), note('b', '2'), note('c', '3')]), content([note('a', '1')])), 'one box that was carried over');
+  });
+  it('pages without ids are compared by what they say', () => {
+    const draft = d.createDraft({ id: 'Page', rev: '1', content: lone('Shopping\n- milk') });
+    assert.ok(d.isSamePage(draft, lone('Shopping\n- eggs')));
+    assert.ok(!d.isSamePage(draft, lone('Something else')));
+  });
+});
+
+describe('a page that is opened again before it was saved', () => {
+  it('shows what was changed, whatever the file says', () => {
+    const draft = open(PAGE);
+    d.take(draft, change(PAGE, 'a', { text: 'One, changed' }));
+    const live = structuredClone(PAGE); // the canvas, as the file was read
+    d.opened(draft, live);
+    const { boxes, changed, waiting } = d.toShow(draft, live);
+    assert.deepEqual([boxes.map((b) => b.text), changed, waiting], [['One, changed', 'Two'], true, false]);
+    assert.equal(boxes[1], live[1], 'what is the same is not touched');
+    d.wasShown(draft, boxes);
+    assert.deepEqual(d.take(draft, boxes), []);
+    assert.equal(byId(draft.next).a.text, 'One, changed');
+  });
+});
+
 describe('a save whose answer got lost', () => {
   /** The person typed, it was sent, nothing came back, and they typed on. */
   function typedOn(first, then) {
@@ -50,6 +85,14 @@ describe('a save whose answer got lost', () => {
     const { draft } = typedOn(change(PAGE, 'a', { text: 'One\n\nmine' }), change(PAGE, 'a', { text: 'One\n\nmine' }));
     assert.deepEqual(d.learn(draft, theyHave(change(PAGE, 'a', { text: 'One\n\ntheirs' }))), []);
     assert.equal(byId(draft.next).a.text, 'One\n\nmine\n\ntheirs');
+  });
+
+  it('it is still on its way while the page is looked at: later it is not taken for a change of theirs', () => {
+    const { draft, sent } = typedOn(change(PAGE, 'a', { text: 'Alpha' }), change(PAGE, 'a', { text: 'Beta' }));
+    assert.deepEqual(d.learn(draft, theyHave(PAGE)), []);
+    assert.equal(byId(draft.next).a.text, 'Beta');
+    assert.deepEqual(d.learn(draft, theyHave(sent)), []);
+    assert.deepEqual(draft.next.map((b) => b.text), ['Beta', 'Two']);
   });
 
   it('a box that was deleted and brought back meanwhile stays', () => {

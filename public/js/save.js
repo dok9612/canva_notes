@@ -1,45 +1,472 @@
-// Saving the open page: shortly after the last change, and at once when the person leaves.
-import { state, statusEl, toast } from './core.js';
-import { api } from './api.js';
+// Saving. What the person does on the canvas goes into the page's draft (draft.js) shortly
+// after the last change, and from there to the server: one version at a time, each with the
+// version of the file it was made from. If the file turns out to have changed, the two are
+// merged and the result is sent. Until the server has a version, this browser keeps a copy of
+// it (kept.js). A page that is left with unsaved changes goes on saving behind the scenes.
+import { emit, on, scroller, state, surface, toast } from './core.js';
+import { api, moves } from './api.js';
+import { movingWith } from './arrange.js';
+import { showBoxes } from './boxes.js';
+import { arrived, createDraft, isSaved, learn, opened, take, textOf, toShow, unanswered, wasShown } from './draft.js';
 import { serializeBoxes } from './format.js';
-import { commitEditing } from './editor.js';
+import { keep, leftBehind, letGo } from './kept.js';
+import { showStatus } from './status.js';
 
-let saveTimer;
-let saveChain = Promise.resolve();
+const PAUSE = 500;       // a change is saved once nothing else has happened for this long (ms) …
+const LATEST = 2500;     // … and while somebody goes on working, at least this often
+const PATIENCE = 3000;   // opening another page waits this long for a save, and no longer
+const HUNG = 5000;       // a request older than this when the window wakes up is given up
+const PARTING = 60000;   // bytes a closing window can still send: browsers stop at 64 KB
+const MAX_ROUNDS = 20;   // merges in a row before a save takes a rest
+const GRACE = 1500;      // an interruption shorter than this is not worth a word (ms)
+
+/** What sync.js does for saving: it knows how pages are changed, renamed and deleted elsewhere. */
+export const elsewhere = {
+  /** async (draft, here) => page: where the page of a draft is now. `here` is what the server
+   *  has under its name, or null. Null if the page is gone. */
+  locate: async (draft, here) => here,
+  /** async (draft, content) => page: the page is gone, so make it again with this content.
+   *  Null if there was nothing in it to keep. */
+  putBack: async () => null,
+  /** (draft, from, to): the page was renamed or moved, not by this window. */
+  moved: () => {},
+  /** (draft, conflicts): two versions of something had to be kept; tell the person. */
+  conflicts: () => {},
+};
+
+// ---------- the pages being looked after ----------
+// Besides what draft.js puts there, a draft has here:
+//   content     the file's text as the server last told it
+//   neighbours  the pages there were at that time
+//   unsure      it comes from an earlier window: look at the file before sending anything
+//   sending     the round trip going on, as a promise; `turn` and `sentAt` belong to it
+//   trips       counts the round trips as they begin and end: an answer that was asked for
+//               before the last of them may be older than what the draft knows
+//   moving      a rename or deletion that this window asked for, as a promise
+//   trouble     why the server does not take it, as the person was told
+const drafts = new Set(); // the open page's, and those of other pages until they are saved
+let open = null;          // the open page's
+let touched = false;      // the canvas was changed since the draft last took it in
+let live = [];            // the boxes that were on it at that change
+let savedHere = false;    // something was saved since the page was opened
+
+export const openDraft = () => open;
+const boxesNow = () => [...state.boxes.values()].map((record) => record.box);
 
 /** The open page as it would be saved now. */
-export const pageText = () => serializeBoxes([...state.boxes.values()].map((r) => r.box));
+export const pageText = () => serializeBoxes(boxesNow());
+
+/** Whether the open page has changes that the server does not have yet. */
+export const isDirty = () => touched || Boolean(open && !isSaved(open));
+
+/** Stop looking after a page. */
+export function drop(draft) {
+  drafts.delete(draft);
+  letGo(draft);
+  if (draft === open) noneOpen();
+}
+function noneOpen() {
+  open = null;
+  touched = false;
+  clearTimeout(saveTimer);
+  clearInterval(handTimer);
+  waitingSince = saveTimer = handTimer = 0;
+}
+
+// ---------- from the canvas into the draft ----------
+let saveTimer = 0;
+let waitingSince = 0;
+
+/** The person changed something on the open page: save it soon. */
+export function markDirty() {
+  if (!open) return;
+  touched = true;
+  live = boxesNow();
+  waitingSince ||= Date.now();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, Math.min(PAUSE, Math.max(0, waitingSince + LATEST - Date.now())));
+  report();
+}
+
+/** The boxes somebody has in hand: the one they write in, and the ones they are dragging. */
+function inHand() {
+  const dragged = new Set();
+  if (state.busy) {
+    const id = surface.querySelector('.dragging')?.closest('[data-id]')?.dataset.id;
+    for (const other of state.boxes.has(id) ? movingWith(id) : state.boxes.keys()) dragged.add(other);
+  }
+  const held = new Set(dragged);
+  if (state.editing) held.add(state.editing);
+  const field = document.activeElement?.closest('.box :is(textarea, [contenteditable="true"], input:not([type="checkbox"]))');
+  if (field) held.add(field.closest('.box').dataset.id);
+  return { held, dragged };
+}
+
+function absorb() {
+  if (!touched || !open) return;
+  touched = false;
+  elsewhere.conflicts(open, take(open, boxesNow(), inHand().dragged));
+  secure(open);
+}
+
+// ---------- from the draft onto the canvas ----------
+let handTimer = 0; // runs while there is news for a box that somebody has in hand
+
+/** Bring the canvas up to date. What somebody has in hand waits until they let go of it. */
+function show() {
+  if (!open) return;
+  absorb();
+  clearInterval(handTimer);
+  handTimer = 0;
+  const { held, dragged } = inHand();
+  const { boxes, changed, waiting } = toShow(open, boxesNow(), held);
+  if (changed) keepFocus(() => showBoxes(boxes));
+  wasShown(open, boxesNow(), dragged);
+  if (waiting) {
+    const before = [...held].join();
+    handTimer = setInterval(() => { if ([...inHand().held].join() !== before) show(); }, 150);
+  }
+  if (changed) emit('external');
+}
+
+// A note that changes is drawn anew. If it had the keyboard, it gets it back.
+function keepFocus(change) {
+  const focused = document.activeElement;
+  const id = focused?.closest('.box')?.dataset.id;
+  change();
+  if (!id || focused.isConnected) return;
+  const part = ['box-handle', 'box-resize', 'menu-trigger'].find((name) => focused.classList.contains(name)) || 'md';
+  (state.boxes.get(id)?.el.querySelector(`.${part}`) || scroller).focus({ preventScroll: true });
+}
+
+// ---------- pages come and go ----------
+on('page', () => {
+  leave();
+  savedHere = false;
+  const page = { rev: state.rev, content: state.saved };
+  // Changes from before may still be on their way: go on with those.
+  const before = [...drafts].find((draft) => draft.id === state.current);
+  if (before) { goOn(before, page); return; }
+  open = Object.assign(createDraft({ id: state.current, ...page }), { content: page.content, neighbours: state.pages });
+  drafts.add(open);
+  report();
+});
+
+// Another page has opened. Its boxes are on the canvas by now; `live` has the ones before.
+function leave() {
+  const draft = open;
+  if (!draft) return;
+  const changes = touched ? take(draft, live) : [];
+  noneOpen();
+  elsewhere.conflicts(draft, changes);
+  secure(draft);
+  flush(draft);
+}
+
+// A draft from before has changes for the page that is on the canvas now.
+function goOn(draft, { rev, content }) {
+  if (draft.unsure) {
+    elsewhere.conflicts(draft, learn(draft, { rev, content }));
+    Object.assign(draft, { content, neighbours: state.pages, unsure: false });
+  }
+  open = draft;
+  opened(draft, boxesNow());
+  // The other modules hear of the page as it was read first.
+  queueMicrotask(() => { if (open === draft) show(); });
+  flush(draft);
+}
+
+// pages.js has found out by itself that the open page was renamed somewhere else.
+on('renamed', ({ from, to }) => { if (open?.id === from) moveTo(open, to); });
+
+// This window gives a page another name, or deletes it (see api.js). Nothing is sent to the
+// page until that is done, and then it goes to the right one.
+moves.push(({ kind, id }, answer) => {
+  for (const draft of drafts) {
+    if (kind === 'page' ? draft.id !== id : !draft.id.startsWith(`${id}/`)) continue;
+    const done = answer.then((to) => {
+      if (kind === 'page' && to.name) setId(draft, to.name);
+      else if (kind === 'folder' && to.id) setId(draft, to.id + draft.id.slice(id.length));
+      else drop(draft);
+    }, () => { /* it did not happen */ }).then(() => { if (draft.moving === done) draft.moving = null; });
+    draft.moving = done;
+  }
+});
+
+/** Remember which page a draft belongs to from now on. */
+export function setId(draft, id) {
+  draft.id = id;
+  draft.keptVersion = null; // the copy in this browser has the id in it
+  secure(draft);
+}
+
+function moveTo(draft, to) {
+  const from = draft.id;
+  if (to === from) return;
+  setId(draft, to);
+  elsewhere.moved(draft, from, to);
+}
+
+let rescuing = false;
+let rescueAgain = false;
+/** Save what earlier windows of this browser could not. */
+export async function rescue() {
+  rescueAgain = true;
+  if (rescuing) return;
+  rescuing = true;
+  while (rescueAgain) {
+    rescueAgain = false;
+    await takeOver();
+  }
+  rescuing = false;
+}
+async function takeOver() {
+  for (const draft of await leftBehind()) {
+    draft.unsure = true;
+    drafts.add(draft);
+    if (open?.id === draft.id && !isDirty() && !inHand().held.size) {
+      const page = { rev: open.rev, content: open.content };
+      drop(open);
+      goOn(draft, page);
+    }
+    flush(draft).then(() => {
+      if (draft.sent && Date.now() - draft.since > 10000) toast('Changes from last time that were not saved yet are back.');
+    });
+  }
+}
+
+// ---------- to the server ----------
+/**
+ * Save everything now. Resolves when the server has it, or when that takes long and the
+ * changes are kept in this browser: they are then saved behind the scenes. Never fails.
+ */
+export async function save() {
+  clearTimeout(saveTimer);
+  waitingSince = 0;
+  if (handTimer) show(); else absorb();
+  const all = Promise.all([...drafts].map(flush));
+  const safe = [...drafts].every((draft) => isSaved(draft) || draft.kept);
+  await Promise.race([all, ...(safe ? [new Promise((resolve) => { setTimeout(resolve, PATIENCE); })] : [])]);
+}
 
 /** Resolves when no save is on its way to the server. */
-export const savesDone = () => saveChain;
-
-export function markDirty() {
-  state.dirty = true;
-  statusEl.textContent = 'Saving…';
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(save, 500);
+export async function savesDone() {
+  for (;;) {
+    const sending = [...drafts].map((draft) => draft.sending).filter(Boolean);
+    if (!sending.length) return;
+    await Promise.all(sending);
+  }
 }
 
-export function save(keepalive = false) {
-  clearTimeout(saveTimer);
-  if (!state.dirty || !state.current) return saveChain;
-  const name = state.current;
-  const content = pageText();
-  state.dirty = false;
-  saveChain = saveChain.then(() => api.save(name, content, { keepalive: keepalive && content.length < 30000 })).then(() => {
-    if (state.current === name) state.saved = content;
-    if (!state.dirty) statusEl.textContent = 'Saved';
-  }).catch((err) => {
-    if (state.current === name) {
-      state.dirty = true;
-      statusEl.textContent = 'Not saved';
-      clearTimeout(saveTimer);
-      saveTimer = setTimeout(save, 3000);
+// Have a copy of a draft in this browser, unless all of it is saved.
+function secure(draft, left = false) {
+  if (isSaved(draft)) return;
+  unanswered(draft, draft.next);
+  if (draft.kept && draft.keptVersion === draft.next && !left) return;
+  draft.keptVersion = draft.next;
+  if (!keep(draft, left)) window.addEventListener('beforeunload', askToStay);
+}
+
+/** Send what is new in a draft until the server has all of it, or cannot take it for now. */
+export async function flush(draft) {
+  for (let round = 0; drafts.has(draft) && !isSaved(draft); round += 1) {
+    if (round === MAX_ROUNDS) { tryLater(); break; }
+    draft.sending ||= send(draft);
+    if (!(await draft.sending)) break;
+  }
+  if (drafts.has(draft) && isSaved(draft)) {
+    if (draft === open) letGo(draft); else drop(draft);
+  }
+  report();
+}
+
+// One round trip. True if that moved things on: the server took the newest version, or said
+// what the file holds by now. False if the draft has to wait for a better moment.
+async function send(draft) {
+  const turn = {};
+  const isOver = () => draft.turn !== turn; // this window has given up on the request
+  Object.assign(draft, { turn, sentAt: Date.now(), trips: (draft.trips || 0) + 1 });
+  try {
+    await draft.moving;
+    if (!drafts.has(draft)) return false;
+    const { id, next: version } = draft;
+    secure(draft);
+    let page = draft.unsure || !draft.rev ? await read(id) : await offer(draft, textOf(draft));
+    await draft.moving;
+    if (isOver() || !drafts.has(draft)) return false;
+    if (!page && draft.id !== id) return true; // this window has just renamed it
+    if (!page?.taken) {
+      const found = await elsewhere.locate(draft, page);
+      if (isOver()) return false;
+      if (found) {
+        reached(draft);
+        hear(draft, found);
+        return true;
+      }
+      page = await elsewhere.putBack(draft, serializeBoxes(version));
+      if (isOver() || !page) return false;
     }
-    toast(`Could not save: ${err.message}`);
-  });
-  return saveChain;
+    arrived(draft, version, page.rev);
+    Object.assign(draft, { content: page.content, neighbours: state.pages, sent: true, unsure: false });
+    savedHere = true;
+    moveTo(draft, page.name);
+    tellState(draft);
+    reached(draft);
+    return true;
+  } catch (err) {
+    if (!isOver()) failed(draft, err);
+    return false;
+  } finally {
+    if (!isOver()) endTrip(draft);
+  }
 }
 
+// If the answer is still to come, it will not count any more.
+function endTrip(draft) {
+  Object.assign(draft, { sending: null, turn: null, trips: draft.trips + 1 });
+}
+
+/** A page as its file is now: { name, rev, content }, or null if there is none. */
+export async function read(id) {
+  try { return await api.page(id); } catch (err) {
+    if (err.status === 404) return null;
+    throw err;
+  }
+}
+
+// Offer the server a version. The answer is the page as its file is now, with `taken` if that
+// is the version; null if there is no such page.
+async function offer(draft, content) {
+  const keepalive = document.hidden && sizeOf(draft, content) < PARTING;
+  try {
+    const { rev, name = draft.id } = await api.save(draft.id, content, { baseRev: draft.rev, keepalive });
+    return { taken: true, name, rev, content };
+  } catch (err) {
+    if (err.status === 404) return null;
+    if (err.status === 409 && err.data?.conflict) return { name: draft.id, ...err.data };
+    throw err;
+  }
+}
+const sizeOf = (draft, content) => new Blob([JSON.stringify({ content, baseRev: draft.rev })]).size;
+
+/** The server has said what the file of a draft's page holds: { name, rev, content }. */
+export function hear(draft, { name, rev, content }) {
+  moveTo(draft, name);
+  Object.assign(draft, { content, neighbours: state.pages, unsure: false });
+  if (rev === draft.rev) return;
+  elsewhere.conflicts(draft, learn(draft, { rev, content }));
+  tellState(draft);
+  if (draft === open) show();
+  secure(draft);
+  report();
+}
+
+function tellState(draft) {
+  if (draft === open) Object.assign(state, { rev: draft.rev, saved: draft.content });
+}
+
+// ---------- when that does not work ----------
+let away = 0;         // since when the server cannot be reached; 0 while it can
+let signIn = '';      // where to sign in, if the server asks for that
+let tries = 0;
+let retryTimer = 0;
+
+// Try again in a while, and each time in a longer while.
+function tryLater() {
+  if (retryTimer) return;
+  retryTimer = setTimeout(() => { retryTimer = 0; flushAll(); }, Math.min(1000 * 2 ** tries, 30000));
+  tries += 1;
+}
+function tryAfresh() {
+  clearTimeout(retryTimer);
+  retryTimer = tries = 0;
+}
+const flushAll = () => { for (const draft of drafts) flush(draft); };
+
+/** The server cannot be reached. */
+export function lost() {
+  if (away) return;
+  away = Date.now();
+  setTimeout(report, GRACE + 20);
+}
+
+/** The server answers; and it has no objection to `draft`, if there is one. */
+export function reached(draft) {
+  const wasAway = away || signIn;
+  away = 0;
+  signIn = '';
+  if (draft) draft.trouble = '';
+  tryAfresh();
+  if (wasAway) flushAll();
+  else if ([...drafts].some((other) => other.trouble)) tryLater();
+  report();
+}
+
+/** The server asks for the password: it was changed, or this device was signed out. */
+export function signedOut(login = '/login') {
+  if (signIn) return;
+  signIn = login;
+  toast('You are signed out. Sign in to go on.', { label: 'Sign in', run: () => location.assign(`${login}${location.hash}`) });
+  report();
+}
+
+function failed(draft, err) {
+  if (err.offline) lost();
+  else if (err.status === 401) signedOut(err.data?.login);
+  else if (draft.trouble !== err.message) {
+    // Said once, not every time it is tried again.
+    draft.trouble = err.message;
+    toast(`Could not save: ${err.message}`);
+  }
+  tryLater();
+}
+
+/** The window or the connection is back: what waited goes now. */
+export function wake() {
+  tryAfresh();
+  // What was under way when the computer fell asleep will not come to an end any more. If it
+  // did arrive, the draft recognizes its own version in the file.
+  for (const draft of drafts) if (draft.sending && Date.now() - draft.sentAt > HUNG) endTrip(draft);
+  save();
+}
+
+// ---------- leaving ----------
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
-window.addEventListener('pagehide', () => { commitEditing(); save(true); });
+
+// The window closes, or a phone puts it away. A page that is too long to be sent now may or
+// may not make it; if not, the next window of this browser finds the copy and saves it.
+window.addEventListener('pagehide', () => {
+  absorb();
+  let room = PARTING;
+  for (const draft of [...drafts].sort((a, b) => (b === open) - (a === open))) {
+    if (isSaved(draft)) continue;
+    secure(draft, true);
+    if (draft.unsure || !draft.rev || draft.moving) continue;
+    const content = textOf(draft);
+    const size = sizeOf(draft, content);
+    const keepalive = size < room;
+    if (keepalive) room -= size;
+    api.save(draft.id, content, { baseRev: draft.rev, keepalive }).catch(() => { /* see above */ });
+  }
+});
+
+// Only when this browser has no room for a copy does it ask before it closes the window.
+function askToStay(e) {
+  absorb();
+  if ([...drafts].some((draft) => !isSaved(draft) && !draft.kept)) e.preventDefault();
+  else window.removeEventListener('beforeunload', askToStay);
+}
+
+// ---------- telling the person ----------
+function report() {
+  const unsaved = [...drafts].filter((draft) => (touched && draft === open) || !isSaved(draft));
+  state.dirty = unsaved.includes(open);
+  showStatus({
+    unsaved: unsaved.length > 0,
+    kept: unsaved.every((draft) => draft.kept !== false),
+    offline: away > 0 && Date.now() - away > GRACE,
+    signIn: Boolean(signIn),
+    refused: unsaved.some((draft) => draft.trouble),
+    saved: savedHere,
+  });
+}

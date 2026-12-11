@@ -82,5 +82,17 @@ export const api = {
   saveSettings: (patch) => call('PUT', '/api/settings', patch),
 };
 
+// Saving has to know when this window gives pages another id or deletes them, so that no
+// save goes to the old one: fn({ kind: 'page' or 'folder', id }, answer) for each such request.
+export const moves = [];
+for (const [method, kind] of [['rename', 'page'], ['move', 'page'], ['remove', 'page'], ['renameFolder', 'folder'], ['removeFolder', 'folder']]) {
+  const send = api[method];
+  api[method] = (id, ...rest) => {
+    const answer = send(id, ...rest);
+    for (const fn of moves) fn({ kind, id }, answer);
+    return answer;
+  };
+}
+
 export const fileUrl = (rel) => `/files/${rel.split('/').map(encodeURIComponent).join('/')}`;
 export const embedUrl = (rel) => `/embed/${rel.split('/').map(encodeURIComponent).join('/')}`;

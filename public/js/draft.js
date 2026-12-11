@@ -46,6 +46,8 @@ export function take(draft, live, dragged = new Set()) {
 
 /** The file turns out to say something else than this window thought. Returns the conflicts. */
 export function learn(draft, { rev, content }) {
+  // Nothing new. A save that is still on its way may arrive yet, so `own` stays as it is.
+  if (rev && rev === draft.rev) return [];
   const file = asInFile(parsePage(content));
   const { boxes, conflicts } = mergePages(startOf(draft, file), draft.next, file);
   Object.assign(draft, { rev, file, next: asInFile(boxes), own: [] });
@@ -113,7 +115,27 @@ function textStart(mine, now) {
   return mine.filter(within).reduce((best, box) => (best && best.text.length > box.text.length ? best : box), undefined);
 }
 
+/**
+ * Whether a page is the one this draft was made from, changed since perhaps, and not another
+ * one that has its name by now: at least half of the boxes are still in it.
+ */
+export function isSamePage(draft, content) {
+  const there = byId(parsePage(content));
+  const linesOf = (box) => (box.text || box.src || box.title || '').split('\n').map((line) => line.trim()).filter(Boolean);
+  const found = draft.file.filter((box) => {
+    const now = there.get(box.id);
+    // Ids are drawn at random, except where a page from another program has none (see format.js).
+    return now && (!/^(note|box)(-\d+)?$/.test(box.id) || linesOf(box).some((line) => linesOf(now).includes(line)));
+  });
+  return found.length > 0 && found.length * 2 >= draft.file.length;
+}
+
 // ---------- the canvas ----------
+/** The page was put on an empty canvas, as these boxes. */
+export function opened(draft, live) {
+  draft.shown = asInFile(live);
+}
+
 /**
  * What the canvas should show, given what is on it (just taken in with `take`). Boxes that
  * need no change are the very objects from `live`, and so are the ones in `held`.
