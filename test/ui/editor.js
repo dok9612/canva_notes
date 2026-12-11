@@ -535,6 +535,24 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await write('SQL in capitals', 'sql', 'select id, name from users', 'SELECT', 'Id, Name', 'FROM Users', 'WHERE id', 'ORDER BY name DESC', 'select', 'in', 'where age');
     await write('names that differ in case only', 'rust', 'let node = 1;', 'struct Node', 'enum Kind');
 
+    // Whole programs, from the first backtick on; the editor does the indentation.
+    const program = async (label, lines, expected) => {
+      await fresh();
+      for (const [i, line] of lines.entries()) {
+        await play(line);
+        await offered();
+        if (i < lines.length - 1) await play('<Enter>');
+      }
+      await is(`a whole program: ${label}`, expected);
+    };
+    await program('Python', ['```def two_sum(nums, target):', 'seen = {}', 'for i, n in enumerate(nums):', 'if target - n in seen:', 'return [seen[target - n], i]', 'seen[n] = i', '<Backspace>return []'],
+      py('def two_sum(nums, target):\n    seen = {}\n    for i, n in enumerate(nums):\n        if target - n in seen:\n            return [seen[target - n], i]\n        seen[n] = i\n    return []|'));
+    await program('Python with branches', ['```for x in xs:', 'try:', 'if x > 1:', 'pass', 'elif x:', 'break', 'else:', 'continue', 'except ValueError:', 'raise', 'finally:', 'done = {"a": 1}'],
+      py('for x in xs:\n    try:\n        if x > 1:\n            pass\n        elif x:\n            break\n        else:\n            continue\n    except ValueError:\n        raise\n    finally:\n        done = {"a": 1}|'));
+    await program('JavaScript', ['```js', 'function depth(node) {', 'if (!node) return 0', 'const val = node.val', 'for (const child of node.children) {', 'depth(child)<ArrowDown>', 'return val'],
+      '```js\nfunction depth(node) {\n  if (!node) return 0\n  const val = node.val\n  for (const child of node.children) {\n    depth(child)\n  }\n  return val|\n}\n```');
+    await program('shell', ['```sh', 'for f in a b; do', 'echo "$f"', 'done', 'cd src'], '```sh\nfor f in a b; do\n  echo "$f"\ndone\ncd src|\n```');
+
     // And the other way round: a word that is only begun is completed.
     const completes = async (label, lang, start, typed, whole) => {
       await fresh(`\`\`\`${lang}\n${start}\n|\n\`\`\``);
@@ -1042,7 +1060,16 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await elsewhere();
     await play('<Escape>');
     check('also one that was emptied', JSON.stringify(await texts()) === '[]', JSON.stringify(await texts()));
-    check('nothing is left behind of what popped up', await page.locator('.editor-popups > *').count() === 0);
+    const popups = page.locator('.editor-popups > *');
+    check('nothing is left behind of what popped up', await popups.count() === 0);
+    for (const [how, leave] of [['a click elsewhere', elsewhere], ['Cmd+Enter', () => play('<Meta+Enter>')]]) {
+      await fresh(py('nums = []\n|'));
+      await play('nums.');
+      await offered();
+      const open = await popups.count();
+      await leave();
+      check(`nor with a list still open: ${how}`, open === 1 && await popups.count() === 0 && (await texts())[0] === py('nums = []\nnums.'), JSON.stringify(await texts()));
+    }
 
     await fresh('some text|');
     await page.locator('.editor').fill('filled\nin');
