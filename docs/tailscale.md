@@ -29,7 +29,7 @@ Certificates are listed publicly, so the name of your computer (not your notes) 
 
 4. Go on with [On the phone](#on-the-phone).
 
-It stays on, also after a restart of the computer. To look at it or turn it off:
+It stays on, also after a restart of the computer. To see whether it is on, or to turn it off:
 
 ```sh
 scripts/phone.sh status
@@ -107,7 +107,7 @@ In Docker, put `NOTES_PASSWORD='...'` in `.env` and run `docker compose up -d`.
 
 The first visit can take a minute, or fail once, while Tailscale gets the certificate. Wait a minute and reload. If it keeps failing, HTTPS is not on: see [Before you start](#before-you-start). With way 2, run `docker compose restart` after you switched it on.
 
-### The page says 502
+### The page says 502, or stays empty
 
 Tailscale works, but Canvas Notes does not answer. Start it. If it runs on another port now, turn off the old address and turn on the new one:
 
