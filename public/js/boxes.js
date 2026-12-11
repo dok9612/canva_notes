@@ -189,8 +189,8 @@ export function removeBox(id) {
 /** Delete boxes, with a way back. */
 export function deleteBoxes(ids, message, label = 'Delete') {
   for (const id of [...ids]) removeBox(id);
-  const { undo } = changed(label);
-  toast(message, undo && { label: 'Undo', run: undo });
+  const change = changed(label);
+  change.withdraw = toast(message, change.undo && { label: 'Undo', run: change.undo });
 }
 
 export function deleteBox(box) {

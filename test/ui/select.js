@@ -884,6 +884,17 @@ async function otherPages(t) {
   const moved = await h.text();
   await t.open('Other');
   check('each page has its own steps', !(await h.undoable()).undo);
+  const other = await h.text();
+  await t.boxMenu((await t.boxIds())[0], 'Delete');
+  const offer = page.locator('#toast button', { hasText: 'Undo' });
+  const offered = await offer.isVisible();
+  await t.open('Away');
+  check('the offer to undo a deletion goes when its page is left', offered && await offer.isHidden());
+  await page.evaluate(async () => (await import('/js/core.js')).toast('Something else', { label: 'Undo', run: () => {} }));
+  await t.open('Other');
+  check('…any other message stays', await offer.isVisible());
+  await h.key('Meta+z');
+  check('…and the deletion can still be undone there', other.includes('Another page.') && await h.text() === other, await h.text());
   await t.open('Away');
   check('coming back to a page, its steps are still there', await h.text() === moved && (await h.undoable()).undo);
   await h.key('Meta+z', 2);

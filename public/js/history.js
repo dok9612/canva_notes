@@ -96,9 +96,14 @@ on('change', (change) => {
   const step = record(change.label);
   const { name } = page;
   nudged = false;
-  // For a message with an Undo button (see deleteBoxes).
-  if (step) change.undo = () => { if (page?.name === name) takeBack(step); };
+  if (!step) return;
+  // For a message with an Undo button (see deleteBoxes), which can be taken away again.
+  change.undo = () => { if (page?.name === name) takeBack(step); };
+  step.change = change;
 });
+// "Text box deleted. [Undo]" has nothing left to offer when that was undone with the keys, or
+// when another page is open.
+const withdrawOffer = (step) => step.change?.withdraw?.();
 
 // ---------- undo and redo ----------
 /** Make the page read like this again, touching only the boxes that differ. */
@@ -126,7 +131,7 @@ function go(from, to, side, verb) {
   page.now = writeDown(step[side]);
   page.run = null;
   showButtons();
-  if (step.label === 'Delete' || step.label === 'Cut') withdrawOffer();
+  withdrawOffer(step);
   announce(`${verb === 'undo' ? 'Undid' : 'Redid'} ${step.label.toLowerCase() || 'the last change'}`);
 }
 export const undo = () => go('past', 'future', 'before', 'undo');
@@ -162,15 +167,10 @@ function flash(ids) {
 }
 surface.addEventListener('animationend', (e) => { if (e.animationName === 'undone') e.target.classList.remove('undone'); });
 
-// "Text box deleted. [Undo]" has nothing left to offer when that was undone with the keys.
-function withdrawOffer() {
-  const toast = $('toast');
-  if (toast.querySelector('button')?.textContent === 'Undo') toast.hidden = true;
-}
-
 // ---------- pages ----------
 // A page that was open before has its steps back, as long as it reads the same as then.
 on('page', ({ name }) => {
+  page?.past.forEach(withdrawOffer);
   const texts = writeDown();
   const kept = pages.find((p) => p.name === name);
   page = kept && isSame(kept.now, texts) ? kept : { name, past: [], future: [], now: texts, run: null };

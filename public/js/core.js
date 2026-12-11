@@ -52,9 +52,11 @@ export function announce(message) {
 }
 
 let toastTimer;
-/** A short message at the bottom, with at most one button: { label, run }. */
+/** A short message at the bottom, with at most one button: { label, run }. Returns a function
+ *  that takes this message away, if it is still there. */
 export function toast(message, action) {
-  toastEl.replaceChildren(document.createTextNode(message));
+  const text = document.createTextNode(message);
+  toastEl.replaceChildren(text);
   if (action) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -66,6 +68,7 @@ export function toast(message, action) {
   toastEl.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { toastEl.hidden = true; }, action ? 8000 : 5000);
+  return () => { if (text.isConnected) toastEl.hidden = true; };
 }
 
 /** Ask before something that is hard to take back. Resolves to true or false. */
