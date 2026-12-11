@@ -49,7 +49,7 @@
 .page-list li.folder-item { display: block; }
 .page-list li.folder-item, .page-list li.folder-item:is(:hover, :active, :has([aria-current="page"])) { background: none; }
 .folder-row { display: flex; align-items: center; border-radius: 8px; }
-.folder-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.folder-row:hover { background: var(--hover); }
 .folder-toggle {
   flex: 1; min-width: 0; padding-inline-end: 8px; border: 0; border-radius: 8px;
   background: none; color: inherit; text-align: start; cursor: pointer;
@@ -104,13 +104,13 @@
 .page-list .drop-into { background: var(--soft); box-shadow: inset 0 0 0 2px var(--accent); }
 .drag-ghost {
   position: fixed; z-index: 20; inset: 0 auto auto 0; max-width: 240px; padding: 4px 10px; border-radius: 8px;
-  border: 1px solid var(--line); background: var(--bg); box-shadow: 0 6px 18px rgb(0 0 0 / .25); pointer-events: none;
+  border: 1px solid var(--line); background: var(--bg); box-shadow: var(--shadow); pointer-events: none;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 /* ---------- searching ---------- */
 /* What Enter opens. */
-.filter:focus ~ nav .best-match { background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+.filter:focus ~ nav .best-match { background: var(--hover); box-shadow: inset 0 0 0 1px var(--field); }
 .search-results { padding: 10px 2px 0; }
 .search-results h2 { margin: 0 6px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .search-results ul { list-style: none; margin: 0; padding: 0; }
@@ -123,14 +123,14 @@
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
   padding: 4px 6px; border-radius: 6px; font-size: 13px; line-height: 1.45; color: var(--muted); text-decoration: none;
 }
-.search-hit:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.search-hit:hover { background: var(--hover); }
 .search-hit:focus-visible, .more-hits:focus-visible { outline-offset: -2px; color: var(--text); }
-.search-hit mark { background: color-mix(in srgb, #ffd43b 45%, transparent); color: var(--text); border-radius: 3px; }
+.search-hit mark { background: var(--mark); color: var(--text); border-radius: 3px; }
 .more-hits {
   padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--accent); font-size: 13px; cursor: pointer;
 }
 .more-hits:hover { text-decoration: underline; }
-::highlight(found) { background-color: color-mix(in srgb, #ffd43b 55%, transparent); }
+::highlight(found) { background-color: var(--mark); color: var(--text); }
 
 /* ---------- the folders and the name of the open page ---------- */
 .page-name { flex: 1; display: flex; flex-wrap: wrap; align-items: center; min-width: 0; container: page-name / inline-size; }
@@ -143,7 +143,7 @@
   min-width: 0; padding: 4px 5px; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.crumb:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.crumb:hover { background: var(--hover); color: var(--text); }
 /* No room beside the name: the folders go above it, small. */
 @container page-name (max-width: 420px) {
   .crumbs { flex: 0 0 100%; max-width: none; margin: 0 1px -5px; font-size: 12px; }
@@ -160,9 +160,9 @@
   padding-inline-start: calc(8px + var(--depth, 0) * 16px);
   background: none; color: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere;
 }
-.folder-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.folder-choice:hover:not(:disabled) { background: var(--hover); }
 .folder-choice:focus-visible { outline-offset: -2px; background: var(--soft); }
-.folder-choice:disabled { color: var(--muted); cursor: default; }
+.folder-choice:disabled { color: var(--muted); opacity: 1; } /* it says why */
 .folder-choice small { font-size: 12px; white-space: nowrap; }
 
 /* ---------- the trash ---------- */
@@ -174,8 +174,7 @@
 .trash-about { flex: 1; min-width: 0; display: grid; }
 .trash-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trash-from { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.trash-item .btn.danger { border-color: transparent; background: none; }
-.trash-item .btn.danger:hover { background: var(--soft); }
+.trash-item .btn.danger { border-color: transparent; }
 .trash-problem:empty { display: none; }
 #trash form { justify-content: space-between; }
 

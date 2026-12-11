@@ -10,6 +10,7 @@
    pan or a selection goes through to the canvas, as if the frame were not there. */
 .surface > .box.box-group {
   --tone: var(--tint, var(--muted));
+  --frame: color-mix(in srgb, color-mix(in srgb, var(--tone) 45%, var(--field)) 90%, var(--bg)); /* 3 to 1 with every colour */
   /* From 75% down the header grows against the canvas, so it can be read from far away. */
   --far: max(1, .75 / var(--zoom, 1));
   --head: min(60px, 42px * var(--far));
@@ -24,7 +25,7 @@
 .box-group > .box-body {
   position: absolute; inset: 0; min-height: 0; border-radius: inherit; overflow: hidden;
   background: color-mix(in srgb, var(--tone) 9%, var(--bg));
-  border: var(--hair) solid color-mix(in srgb, var(--tone) 36%, var(--bg));
+  border: var(--hair) solid var(--frame);
   transition: background-color .15s, border-color .15s, box-shadow .15s;
 }
 .group-hint {
@@ -90,7 +91,7 @@
 
 /* A closed group looks like a small pile: there is more in it. */
 .box-group.collapsed:not(.empty) > .box-body {
-  box-shadow: 0 4px 0 -1px color-mix(in srgb, var(--tone) 16%, var(--bg)), 0 4px 0 calc(-1px + var(--hair)) color-mix(in srgb, var(--tone) 36%, var(--bg));
+  box-shadow: 0 4px 0 -1px color-mix(in srgb, var(--tone) 16%, var(--bg)), 0 4px 0 calc(-1px + var(--hair)) var(--frame);
 }
 
 /* ---------- the boxes in a group ---------- */

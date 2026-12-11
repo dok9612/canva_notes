@@ -36,6 +36,7 @@ function formula(cx, next, pos) {
 }
 
 const extras = {
+  remove: ['Superscript', 'Subscript', 'Emoji'], // the rendered note does not know them
   defineNodes: [
     { name: 'Wikilink', style: t.special(t.link) }, { name: 'WikilinkMark', style: t.processingInstruction },
     { name: 'Highlight', style: { 'Highlight/...': t.special(t.content) } }, { name: 'HighlightMark', style: t.processingInstruction },

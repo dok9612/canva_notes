@@ -74,7 +74,7 @@
   width: min(280px, calc(100vw - 16px)); max-height: calc(var(--app-height, 100dvh) - var(--bar-bottom, 56px) - 8px);
   margin: 4px 0 0; padding: 8px; overflow-y: auto; gap: 2px; flex-direction: column; align-items: stretch;
   border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--text);
-  box-shadow: 0 8px 28px rgb(0 0 0 / .25);
+  box-shadow: var(--shadow);
 }
 .tools[popover]:not(:popover-open) { display: none; }
 .tools[popover] .btn { text-align: start; border-color: transparent; padding: 8px 12px; }
@@ -127,8 +127,8 @@
   .sidebar .icon-btn { min-width: 44px; }
   .page-link { display: block; padding: 0 10px; line-height: 44px; }
   .zoom-control { height: 46px; }
-  .zoom-step { width: 44px; }
-  .zoom-level { min-width: 4.2em; font-size: 15px !important; }
+  .zoom-control .zoom-step { width: 44px; }
+  .zoom-control .zoom-level { min-width: 4.2em; font-size: 15px; }
   .btn:active, .icon-btn:active, .key:active, .menu-pop button:active, .page-list li:active { background: var(--soft); }
   .fit-screen { display: block; }
 

@@ -31,22 +31,20 @@
 .selection-bar {
   position: absolute; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 4px;
   max-width: calc(100% - 16px); white-space: nowrap; font-size: 14px;
-  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 6px 20px rgb(0 0 0 / .22);
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow);
 }
 .main:has(.surface.busy) .selection-bar { visibility: hidden; }
 .selection-count { padding: 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .selection-bar > button:not(.icon-btn) {
   padding: 3px 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer;
 }
-.selection-bar > button:not(.icon-btn):hover:not(:disabled) { background: color-mix(in srgb, var(--text) 10%, transparent); }
-.selection-bar > button:disabled { opacity: .45; cursor: default; }
+.selection-bar > button:not(.icon-btn):hover:not(:disabled) { background: var(--hover); }
 .selection-bar > button.danger { color: var(--danger); }
 @media (pointer: coarse) { .selection-bar > button:not(.icon-btn) { min-height: 44px; padding-inline: 14px; } }
 
 /* ---------- undo and redo ---------- */
 #undo-redo { display: flex; gap: 2px; }
 #undo-redo button { width: 32px; height: 36px; border-radius: 8px; }
-#undo-redo button:disabled { opacity: .35; cursor: default; background: transparent; color: var(--muted); }
 .main:has(.scroller[hidden]) #undo-redo { visibility: hidden; }
 /* On a phone, which has no keys for this, they stay when the other tools fold away (mobile.css). */
 @container topbar (max-width: 660px) { #undo-redo { display: flex !important; order: 1; } }

@@ -34,10 +34,7 @@
 .transfer-files small { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #transfer form > [data-do="choose"] { margin-top: 8px; }
 .transfer-where { display: flex; align-items: center; gap: 10px; }
-.transfer-where select {
-  flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px;
-  background: var(--bg); color: inherit; font: inherit;
-}
+.transfer-where select { flex: 1; min-width: 0; }
 #transfer fieldset { display: grid; gap: 8px; border: 0; }
 #transfer legend { margin-bottom: 8px; padding: 0; font-weight: 600; }
 #transfer fieldset label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
@@ -95,7 +92,7 @@
   :root, :root[data-theme] {
     color-scheme: light;
     --bg: var(--bg-l); --panel: var(--panel-l); --text: var(--text-l); --muted: var(--muted-l);
-    --line: var(--line-l); --accent: var(--accent-l); --code: var(--code-l);
+    --line: var(--line-l); --accent: var(--accent-l); --code: var(--code-l); --field: var(--field-l); --mark: var(--mark-l);
     --tok-keyword: var(--tok-keyword-l); --tok-string: var(--tok-string-l); --tok-number: var(--tok-number-l);
     --tok-comment: var(--tok-comment-l); --tok-title: var(--tok-title-l); --tok-attr: var(--tok-attr-l);
   }
