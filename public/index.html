@@ -19,7 +19,15 @@
 <link rel="manifest" href="manifest.json" crossorigin="use-credentials">
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <link rel="stylesheet" href="app.css">
-<link rel="stylesheet" href="mobile.css">
+<link rel="stylesheet" href="css/sidebar.css">
+<link rel="stylesheet" href="css/sync.css">
+<link rel="stylesheet" href="css/groups.css">
+<link rel="stylesheet" href="css/select.css">
+<link rel="stylesheet" href="css/snap.css">
+<link rel="stylesheet" href="css/box-style.css">
+<link rel="stylesheet" href="css/editor.css">
+<link rel="stylesheet" href="css/transfer.css">
+<link rel="stylesheet" href="css/mobile.css">
 <script defer src="vendor/markdown-it.min.js"></script>
 <script defer src="vendor/highlight.min.js"></script>
 <script defer src="vendor/katex/katex.min.js"></script>
@@ -55,6 +63,7 @@
           <button type="button" class="zoom-step" id="zoom-in" aria-label="Zoom in" title="Zoom in (Cmd+plus)">+</button>
         </div>
         <button type="button" class="btn" id="add-text">Add text box</button>
+        <button type="button" class="btn" id="add-group" hidden>Add group</button>
         <button type="button" class="btn" id="add-file">Add file</button>
         <input type="file" id="file-input" multiple hidden>
       </div>
@@ -87,6 +96,43 @@
       <input type="checkbox" name="embedTheme">
       <span>Show embedded HTML files in this theme too<br><small>Only files that have their own dark and light styles change.</small></span>
     </label>
+    <fieldset class="setting" id="settings-canvas">
+      <legend>Canvas</legend>
+      <label><input type="checkbox" name="snap"> Snap boxes to each other, with guide lines</label>
+      <label>Edge of a box that has none of its own
+        <select name="boxBorder">
+          <option value="none">Hidden</option>
+          <option value="solid">Solid</option>
+          <option value="dashed">Dashed</option>
+          <option value="dotted">Dotted</option>
+        </select>
+      </label>
+    </fieldset>
+    <fieldset class="setting" id="settings-editor">
+      <legend>Editor</legend>
+      <label>Language for a new code block
+        <select name="codeLang">
+          <option value="python">Python</option>
+          <option value="javascript">JavaScript</option>
+          <option value="typescript">TypeScript</option>
+          <option value="java">Java</option>
+          <option value="c">C</option>
+          <option value="cpp">C++</option>
+          <option value="csharp">C#</option>
+          <option value="go">Go</option>
+          <option value="rust">Rust</option>
+          <option value="sql">SQL</option>
+          <option value="bash">Shell</option>
+          <option value="html">HTML</option>
+          <option value="css">CSS</option>
+          <option value="json">JSON</option>
+          <option value="">None</option>
+        </select>
+      </label>
+      <label><input type="checkbox" name="closeBrackets"> Close brackets and quotes as you type</label>
+      <label><input type="checkbox" name="autocomplete"> Suggest words in code blocks</label>
+      <label><input type="checkbox" name="lineNumbers"> Number the lines of code blocks</label>
+    </fieldset>
     <div class="dialog-actions"><button value="done" class="btn primary">Done</button></div>
   </form>
 </dialog>

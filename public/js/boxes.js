@@ -1,0 +1,238 @@
+// Boxes on the canvas: building, changing, copying and removing them, and their menus.
+import { STEP, announce, emit, newId, state, surface, toast, TOP_GAP } from './core.js';
+import { clientToSurface, endedDrag, fitSurface, freeSpot, place, viewCorner } from './canvas.js';
+import { beginMove, beginResize, nudge, nudgeSize, settle } from './arrange.js';
+import { buildEmbed, embedItems } from './embed.js';
+import { commitEditing, startEdit } from './editor.js';
+import { markDirty } from './save.js';
+import { renderMarkdown, toggleTask } from './md.js';
+import { createMenu } from './menu.js';
+
+/** What each type of box is called and how it is built. groups.js adds "group".
+ *  build(record) fills a framed box; mount(box) => record replaces the whole frame. */
+export const kinds = {
+  text: { label: 'text box', build: (record) => renderText(record.box), items: (box) => [{ label: 'Edit', action: () => startEdit(box) }] },
+  html: { label: 'embedded file', build: buildEmbed, items: embedItems },
+};
+
+/** Other modules add to a box's menu by pushing a function (box) => [menu items]. */
+export const menuParts = [];
+
+/** The person changed the page: save it soon, make room, and tell the other modules. */
+export function changed(label = '') {
+  markDirty();
+  fitSurface();
+  emit('change', { label });
+}
+
+// ---------- building ----------
+// The usual frame: a bar with a handle and a menu above the box, its body, and a grip.
+function frameBox(box, kind) {
+  const el = document.createElement('article');
+  el.className = `box box-${box.type}`;
+
+  const bar = document.createElement('div');
+  bar.className = 'box-bar';
+
+  const handle = document.createElement('button');
+  handle.type = 'button';
+  handle.className = 'box-handle';
+  handle.setAttribute('aria-label', `Move this ${kind.label}. Drag, or use the arrow keys. Delete removes it.`);
+  handle.title = 'Drag to move (arrow keys also work)';
+  handle.innerHTML = '<svg viewBox="0 0 20 10" width="20" height="10" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="2.5" r="1.3"/><circle cx="10" cy="2.5" r="1.3"/><circle cx="16" cy="2.5" r="1.3"/><circle cx="4" cy="7.5" r="1.3"/><circle cx="10" cy="7.5" r="1.3"/><circle cx="16" cy="7.5" r="1.3"/></g></svg>';
+
+  const menu = createMenu({ label: `Actions for this ${kind.label}`, items: () => boxMenuItems(box) });
+  bar.append(handle, ...menu.nodes);
+  bar.addEventListener('contextmenu', (e) => { e.preventDefault(); menu.openAt(e.clientX, e.clientY); });
+
+  const body = document.createElement('div');
+  body.className = 'box-body';
+
+  const grip = document.createElement('button');
+  grip.type = 'button';
+  grip.className = 'box-resize';
+  grip.setAttribute('aria-label', `Resize this ${kind.label}. Drag, or use the arrow keys.`);
+  grip.title = 'Drag to resize (arrow keys also work)';
+
+  el.append(bar, body, grip);
+
+  handle.addEventListener('pointerdown', (e) => {
+    beginMove(box.id, handle, e, (ids) => announce(ids.size > 1 ? `${ids.size} boxes moved` : `${kind.label} moved`));
+  });
+  handle.addEventListener('keydown', (e) => {
+    const dir = { ArrowLeft: [-1, 0, 'left'], ArrowRight: [1, 0, 'right'], ArrowUp: [0, -1, 'up'], ArrowDown: [0, 1, 'down'] }[e.key];
+    if (dir) {
+      e.preventDefault();
+      const step = e.shiftKey ? 1 : STEP;
+      nudge(box.id, dir[0] * step, dir[1] * step);
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      announce(`Moved ${dir[2]}`);
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      deleteBox(box);
+    }
+  });
+
+  grip.addEventListener('pointerdown', (e) => beginResize(box.id, grip, e, null, () => announce(`${kind.label} resized`)));
+  grip.addEventListener('keydown', (e) => {
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 1 : STEP;
+    nudgeSize(box.id, dir[0] * step, dir[1] * step);
+    announce(dir[0] + dir[1] > 0 ? 'Made larger' : 'Made smaller');
+  });
+  return { box, el, bar, menu, body, grip };
+}
+
+/** Put a box on the canvas. Changes nothing else: call `changed()` if the person did it. */
+export function mountBox(box) {
+  const kind = kinds[box.type];
+  const record = kind.mount ? kind.mount(box) : frameBox(box, kind);
+  record.el.dataset.id = box.id;
+  state.boxes.set(box.id, record);
+  place(record);
+  kind.build?.(record);
+  surface.append(record.el);
+  emit('mount', record);
+  emit('paint', record);
+  return record;
+}
+
+export function renderText(box) {
+  const record = state.boxes.get(box.id);
+  const view = document.createElement('div');
+  view.className = 'md';
+  view.tabIndex = 0;
+  renderMarkdown(view, box.text, {
+    onTask(index, checked) {
+      box.text = toggleTask(box.text, index, checked);
+      renderText(box);
+      changed('Tick');
+    },
+  });
+  // Click to edit, unless the click was on something that has its own job
+  // (a link, a checkbox, a copy button) or was the end of selecting text.
+  view.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.target.closest('a, button, input, summary, video, audio')) return;
+    if (!document.getSelection().isCollapsed) return;
+    startEdit(box);
+  });
+  view.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target === view) { e.preventDefault(); startEdit(box); }
+  });
+  // Images load after layout; the page may need to grow for them.
+  view.addEventListener('load', fitSurface, true);
+  record.body.replaceChildren(view);
+  return view;
+}
+
+export function boxMenuItems(box) {
+  return [
+    ...kinds[box.type].items(box),
+    { label: 'Duplicate', action: () => duplicateBoxes([box.id]) },
+    ...menuParts.flatMap((part) => part(box)),
+    { label: 'Delete', danger: true, action: () => deleteBox(box) },
+  ];
+}
+
+// ---------- adding, copying, removing ----------
+/** Put a new box on the canvas, letting it join the group it lands in. */
+export function addBox(box) {
+  mountBox(box);
+  settle('add', new Set([box.id]));
+  fitSurface();
+  return box;
+}
+
+export function addTextBox(x, y, text = '', width = 480) {
+  return addBox({ id: newId(), type: 'text', x: Math.max(0, Math.round(x)), y: Math.max(TOP_GAP, Math.round(y)), w: width, text });
+}
+
+/** Copy boxes a little down and to the right. Copies of a group's members join its copy. */
+export function duplicateBoxes(ids) {
+  const fresh = new Map([...ids].map((id) => [id, newId()]));
+  for (const [id, copyId] of fresh) {
+    const { box } = state.boxes.get(id);
+    const copy = { ...structuredClone(box), id: copyId, x: box.x + 24, y: box.y + 24 };
+    if (fresh.has(copy.group)) copy.group = fresh.get(copy.group);
+    mountBox(copy);
+  }
+  changed('Duplicate');
+  return [...fresh.values()];
+}
+
+/** Take a box off the canvas. Changes nothing else: call `changed()` if the person did it. */
+export function removeBox(id) {
+  const record = state.boxes.get(id);
+  if (!record) return;
+  if (state.editing === id) state.editing = null;
+  record.el.remove();
+  state.boxes.delete(id);
+  emit('unmount', record);
+}
+
+/** Delete boxes, with a way back. */
+export function deleteBoxes(ids, message) {
+  const page = state.current;
+  const gone = [...ids].map((id) => state.boxes.get(id)?.box).filter(Boolean);
+  for (const { id } of gone) removeBox(id);
+  changed('Delete');
+  toast(message, {
+    label: 'Undo',
+    run: () => {
+      if (state.current !== page) return;
+      for (const box of gone) if (!state.boxes.has(box.id)) mountBox(box);
+      changed('Undo delete');
+    },
+  });
+}
+
+export function deleteBox(box) {
+  deleteBoxes([box.id], box.type === 'html' ? 'Embedded file removed from the page.' : 'Text box deleted.');
+}
+
+// ---------- bringing the canvas in line with a list of boxes ----------
+/** Show exactly these boxes, touching only what differs, so embedded files that did not
+ *  change keep running. Used for undo and for changes that come from another device. */
+export function showBoxes(next) {
+  const keep = new Set(next.map((b) => b.id));
+  for (const id of [...state.boxes.keys()]) if (!keep.has(id)) removeBox(id);
+  for (const box of next) {
+    let record = state.boxes.get(box.id);
+    if (record && (record.box.type !== box.type || record.box.src !== box.src)) {
+      removeBox(box.id);
+      record = null;
+    }
+    if (!record) { mountBox(box); continue; }
+    const old = record.box;
+    const textChanged = old.text !== box.text;
+    // Handlers hold on to the record's own box object, so change it in place.
+    for (const key of Object.keys(old)) if (!(key in box)) delete old[key];
+    Object.assign(old, box);
+    place(record);
+    if (box.type === 'text' && textChanged) renderText(old);
+    emit('paint', record);
+  }
+  // Keep the file order: it is the order boxes are saved in.
+  const records = next.map((b) => state.boxes.get(b.id));
+  state.boxes.clear();
+  for (const record of records) state.boxes.set(record.box.id, record);
+  fitSurface();
+}
+
+// ---------- starting a text box ----------
+document.getElementById('add-text').addEventListener('click', () => {
+  if (!state.current) return;
+  commitEditing();
+  const { x, y } = freeSpot(viewCorner());
+  startEdit(addTextBox(x, y));
+});
+
+// Click an empty spot to type there.
+surface.addEventListener('click', (e) => {
+  const drag = endedDrag();
+  if (e.target !== surface || !state.current || drag) return;
+  const at = clientToSurface(e.clientX, e.clientY);
+  startEdit(addTextBox(at.x - 12, at.y - 14));
+});

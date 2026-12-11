@@ -1,0 +1,97 @@
+// Shared by every part of the app: the page's fixed elements, the state, the messages to
+// the person, and the events that let modules hear about each other.
+export * from './util.js';
+
+export const $ = (id) => document.getElementById(id);
+export const scroller = $('scroller');
+export const surface = $('surface');
+export const titleInput = $('page-title');
+export const statusEl = $('save-status');
+const liveEl = $('live');
+const toastEl = $('toast');
+
+export const state = {
+  pages: [],
+  current: null,    // the id of the open page
+  boxes: new Map(), // id -> record { box, el, body, … }, in file order
+  editing: null,    // the id of the box being edited
+  dirty: false,
+  saved: '',
+  busy: false,      // a drag or resize is in progress
+  zoom: 1,          // the canvas zoom: one canvas unit is this many pixels on screen
+};
+
+// ---------- events between modules ----------
+// 'change'   { label }  the person changed something on the page (already marked for saving)
+// 'mount'    record     a box was put on the canvas
+// 'paint'    record     a box's data changed: bring its look in line
+// 'unmount'  record     a box was taken off the canvas
+// 'page'     { name }   a page was opened (its boxes are mounted)
+// 'settings' settings   settings were loaded or changed
+// 'zoom'     z          the canvas zoom changed
+// 'select'   Set<id>    the selection changed
+const handlers = new Map();
+export function on(name, fn) {
+  if (!handlers.has(name)) handlers.set(name, []);
+  handlers.get(name).push(fn);
+}
+export function emit(name, detail) {
+  for (const fn of handlers.get(name) || []) fn(detail);
+}
+
+// ---------- messages ----------
+let liveTimer;
+/** Tell screen readers what just happened. */
+export function announce(message) {
+  liveEl.textContent = message;
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => { liveEl.textContent = ''; }, 1500);
+}
+
+let toastTimer;
+/** A short message at the bottom, with at most one button: { label, run }. */
+export function toast(message, action) {
+  toastEl.replaceChildren(document.createTextNode(message));
+  if (action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn';
+    button.textContent = action.label;
+    button.addEventListener('click', () => { toastEl.hidden = true; action.run(); });
+    toastEl.append(button);
+  }
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.hidden = true; }, action ? 8000 : 5000);
+}
+
+/** Ask before something that is hard to take back. Resolves to true or false. */
+export function confirmDialog({ title, text, ok }) {
+  const dialog = $('confirm');
+  $('confirm-title').textContent = title;
+  $('confirm-text').textContent = text;
+  $('confirm-ok').textContent = ok;
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => {
+      const value = dialog.returnValue;
+      dialog.returnValue = '';
+      resolve(value === 'ok');
+    }, { once: true });
+  });
+}
+
+// Click-outside for browsers without <dialog closedby>. Tests the pointer position,
+// and needs press and release outside so a text-selection drag does not dismiss.
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const outside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
+    dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
+  }
+}

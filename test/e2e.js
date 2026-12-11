@@ -119,6 +119,8 @@ const boxInfo = (page, id) => page.evaluate((id) => {
   if (!el) return null;
   return { x: parseFloat(el.style.left), y: parseFloat(el.style.top), w: el.offsetWidth, h: el.offsetHeight };
 }, id);
+// The open editor's text. Whatever it is built from, its element has class "editor" and a `value`.
+const edValue = (page) => page.locator('.editor').evaluate((el) => el.value);
 const lastBoxId = (page) => page.evaluate(() => [...document.querySelectorAll('.box')].pop()?.dataset.id);
 
 let server = null;
@@ -157,7 +159,7 @@ async function main() {
 
   await page.locator('.copy-btn').first().click();
   check('code copy button copies the code', (await page.evaluate(() => navigator.clipboard.readText())).startsWith('function greet(name)'));
-  check('clicking copy does not open the editor', await page.locator('textarea.editor').count() === 0);
+  check('clicking copy does not open the editor', await page.locator('.editor').count() === 0);
 
   // ---- task checkbox edits the file without opening the editor ----
   await page.locator('.md li.task-item input').nth(1).check();
@@ -167,17 +169,17 @@ async function main() {
   // ---- click anywhere to create a text box (on an empty stretch of the page) ----
   await page.evaluate(() => scroller.scrollTo(0, 1000));
   await page.mouse.click(1000, 700);
-  await page.waitForSelector('textarea.editor');
+  await page.waitForSelector('.editor');
   const created = await lastBoxId(page);
-  const area = await page.locator('textarea.editor').boundingBox();
+  const area = await page.locator('.editor').boundingBox();
   check('click on empty canvas opens an editor at that spot', Math.abs(area.x - 1000) < 30 && Math.abs(area.y - 700) < 30, JSON.stringify(area));
   check('editor is focused', await page.evaluate(() => document.activeElement?.classList.contains('editor')));
   await page.keyboard.type('# Typed here\nSome **bold** and $x^2$ math\n- one');
   await page.keyboard.press('Enter');
   await page.keyboard.type('two');
-  const h1 = await page.locator('textarea.editor').evaluate((t) => t.offsetHeight);
+  const h1 = await page.locator('.editor').evaluate((t) => t.offsetHeight);
   check('editor grows with its content', h1 > 80, String(h1));
-  check('Enter continues a list', (await page.inputValue('textarea.editor')).endsWith('- one\n- two'));
+  check('Enter continues a list', (await edValue(page)).endsWith('- one\n- two'));
 
   // click elsewhere: first box renders, a new empty one opens there
   await page.mouse.click(500, 300);
@@ -195,15 +197,15 @@ async function main() {
 
   // ---- click a rendered box to edit its source ----
   await page.locator(`.box[data-id="${created}"] .md p`).first().click();
-  await page.waitForSelector('textarea.editor');
-  check('clicking a rendered box shows its Markdown source', (await page.inputValue('textarea.editor')).startsWith('# Typed here\nSome **bold**'));
+  await page.waitForSelector('.editor');
+  check('clicking a rendered box shows its Markdown source', (await edValue(page)).startsWith('# Typed here\nSome **bold**'));
   await page.keyboard.press('Escape');
-  check('Escape returns to the rendered view', await page.locator('textarea.editor').count() === 0);
+  check('Escape returns to the rendered view', await page.locator('.editor').count() === 0);
 
   // ---- XSS: raw HTML in a note must not run ----
   await page.mouse.click(500, 500);
-  await page.waitForSelector('textarea.editor');
-  await page.locator('textarea.editor').fill('<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>\n<b>kept</b> <kbd>K</kbd> List<T> stays\n\n[bad](javascript:window.__xss=3)');
+  await page.waitForSelector('.editor');
+  await page.locator('.editor').fill('<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>\n<b>kept</b> <kbd>K</kbd> List<T> stays\n\n[bad](javascript:window.__xss=3)');
   await page.keyboard.press('Escape');
   const xssBox = await lastBoxId(page);
   await sleep(300);
@@ -259,7 +261,7 @@ async function main() {
   pos = await page.evaluate(() => ({ x: scroller.scrollLeft, y: scroller.scrollTop, w: surface.offsetWidth, h: surface.offsetHeight }));
   check('scrolling right and down keeps going (canvas grows)', pos.x >= 20000 && pos.y >= 15000 && pos.w > size0.w && pos.h > size0.h, JSON.stringify({ size0, pos }));
   await page.mouse.click(700, 500);
-  await page.waitForSelector('textarea.editor');
+  await page.waitForSelector('.editor');
   await page.keyboard.type('Far away note');
   await page.keyboard.press('Escape');
   const far = await lastBoxId(page);
@@ -323,15 +325,15 @@ async function main() {
   check('dropped image shows in a new box', await until(() => page.locator('.md img[src*="red%20dot"]').evaluate((i) => i.complete && i.naturalWidth === 1)));
   check('image file is stored in assets/', fs.existsSync(path.join(vault, 'assets', 'red dot.png')));
   await page.mouse.click(1250, 760);
-  await page.waitForSelector('textarea.editor');
+  await page.waitForSelector('.editor');
   await page.keyboard.type('Pasted:');
   await page.evaluate((b64) => {
     const dt = new DataTransfer();
     dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'image.png', { type: 'image/png' }));
     document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   }, PNG.toString('base64'));
-  await until(async () => (await page.inputValue('textarea.editor')).includes('![image](assets/image.png)'));
-  check('pasting an image into the editor inserts it', (await page.inputValue('textarea.editor')) === 'Pasted:\n![image](assets/image.png)\n');
+  await until(async () => (await edValue(page)).includes('![image](assets/image.png)'));
+  check('pasting an image into the editor inserts it', (await edValue(page)) === 'Pasted:\n![image](assets/image.png)\n');
   await page.keyboard.press('Escape');
   check('pasted image renders', await until(() => page.locator('.md img[src="/files/assets/image.png"]').evaluate((i) => i.naturalWidth === 1)));
 
@@ -538,18 +540,18 @@ async function main() {
   // into a text box being edited
   await page.evaluate(() => scroller.scrollTo(14000, 0));
   await page.mouse.click(400, 500);
-  await page.waitForSelector('textarea.editor');
+  await page.waitForSelector('.editor');
   await page.keyboard.type('Intro: ');
-  await sendData(page, 'paste', { 'text/html': '<meta charset="utf-8"><p>Some <strong>bold</strong> and a <a href="https://example.com">link</a></p>', 'text/plain': 'Some bold and a link' }, { selector: 'textarea.editor' });
-  check('rich text pasted into a text box goes in as Markdown', await page.inputValue('textarea.editor') === 'Intro: Some **bold** and a [link](https://example.com)');
+  await sendData(page, 'paste', { 'text/html': '<meta charset="utf-8"><p>Some <strong>bold</strong> and a <a href="https://example.com">link</a></p>', 'text/plain': 'Some bold and a link' }, { selector: '.editor' });
+  check('rich text pasted into a text box goes in as Markdown', await edValue(page) === 'Intro: Some **bold** and a [link](https://example.com)');
   await page.keyboard.press('Escape');
   await page.mouse.click(900, 520);
-  await page.waitForSelector('textarea.editor');
+  await page.waitForSelector('.editor');
   const emptyAt = await page.evaluate(() => { const b = document.querySelector('.box.editing'); return { x: parseFloat(b.style.left), y: parseFloat(b.style.top) }; });
-  await sendData(page, 'paste', { files: [{ name: 'lc48_rotate.html', type: 'text/html', data: SCHEMED_HTML }] }, { selector: 'textarea.editor' });
+  await sendData(page, 'paste', { files: [{ name: 'lc48_rotate.html', type: 'text/html', data: SCHEMED_HTML }] }, { selector: '.editor' });
   await page.waitForSelector('.box-html iframe[src*="lc48_rotate"]');
   const rotId = await lastBoxId(page);
-  check('an HTML file pasted into a new, empty text box takes its place', JSON.stringify(await boxInfo(page, rotId).then((b) => ({ x: b.x, y: b.y }))) === JSON.stringify(emptyAt) && await page.locator('textarea.editor').count() === 0);
+  check('an HTML file pasted into a new, empty text box takes its place', JSON.stringify(await boxInfo(page, rotId).then((b) => ({ x: b.x, y: b.y }))) === JSON.stringify(emptyAt) && await page.locator('.editor').count() === 0);
 
   // drag text in from another app
   nBefore = await page.locator('.box').count();
@@ -630,8 +632,8 @@ async function main() {
   const cx = sr.x + 700;
   const cy = sr.y + 500;
   await page.mouse.click(cx, cy);
-  await page.waitForSelector('textarea.editor');
-  const ed = await page.locator('textarea.editor').boundingBox();
+  await page.waitForSelector('.editor');
+  const ed = await page.locator('.editor').boundingBox();
   check('at 50%, clicking an empty spot starts a text box right under the pointer', Math.abs(ed.x - cx) < 20 && Math.abs(ed.y - cy) < 20, `${cx},${cy} ${JSON.stringify(ed)}`);
   await page.keyboard.type('Half size');
   await page.keyboard.press('Escape');
@@ -719,10 +721,10 @@ async function main() {
   check('fallback: arrow keys work without focusgroup', await until(() => p2.evaluate(() => document.activeElement?.textContent === 'Duplicate' && document.activeElement.getAttribute('role') === 'menuitem')));
   await p2.keyboard.press('Escape');
   await p2.locator(`.box[data-id="${created}"] .md p`).first().click();
-  await p2.waitForSelector('textarea.editor');
-  const hA = await p2.locator('textarea.editor').evaluate((t) => t.offsetHeight);
+  await p2.waitForSelector('.editor');
+  const hA = await p2.locator('.editor').evaluate((t) => t.offsetHeight);
   await p2.keyboard.type('\nline\nline\nline');
-  const hB = await p2.locator('textarea.editor').evaluate((t) => t.offsetHeight);
+  const hB = await p2.locator('.editor').evaluate((t) => t.offsetHeight);
   check('fallback: editor still grows without field-sizing', hB > hA + 40, `${hA} -> ${hB}`);
   await p2.keyboard.press('Escape');
   check('fallback: no console errors', errors2.length === 0, errors2.join(' | '));

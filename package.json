@@ -4,9 +4,13 @@
   "private": true,
   "description": "Local notes on a near-infinite canvas: click anywhere to write Markdown, embed live HTML files. Notes are plain .md files.",
   "license": "MIT",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "node server.js --open",
-    "test": "node test/e2e.js"
+    "test": "npm run test:unit && npm run test:ui",
+    "test:unit": "node --test test/*.test.js",
+    "test:ui": "node test/run-ui.js"
   }
 }

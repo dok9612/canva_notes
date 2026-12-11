@@ -77,6 +77,37 @@
   }
 }
 
+/* Colours for box edges and groups. The names are the ones in page files (color=blue, see
+   js/util.js); anything with data-color gets its colour as --tint. The same values in
+   both themes' order: light, dark. */
+:root {
+  --gray-l: #7b818c;   --gray-d: #9a9890;
+  --red-l: #cf3f3f;    --red-d: #f2857c;
+  --orange-l: #c96a12; --orange-d: #f0a35e;
+  --yellow-l: #a98200; --yellow-d: #e3c45a;
+  --green-l: #2f8a4c;  --green-d: #7cc98f;
+  --teal-l: #14858a;   --teal-d: #62c6c4;
+  --blue-l: #2f6fd0;   --blue-d: #7fb0f5;
+  --purple-l: #7a4fd0; --purple-d: #b99cf5;
+  --pink-l: #c2448a;   --pink-d: #f090bd;
+}
+[data-color="gray"] { --tint: var(--gray-d); } [data-color="red"] { --tint: var(--red-d); }
+[data-color="orange"] { --tint: var(--orange-d); } [data-color="yellow"] { --tint: var(--yellow-d); }
+[data-color="green"] { --tint: var(--green-d); } [data-color="teal"] { --tint: var(--teal-d); }
+[data-color="blue"] { --tint: var(--blue-d); } [data-color="purple"] { --tint: var(--purple-d); }
+[data-color="pink"] { --tint: var(--pink-d); }
+@supports (color: light-dark(#000, #fff)) {
+  [data-color="gray"] { --tint: light-dark(var(--gray-l), var(--gray-d)); }
+  [data-color="red"] { --tint: light-dark(var(--red-l), var(--red-d)); }
+  [data-color="orange"] { --tint: light-dark(var(--orange-l), var(--orange-d)); }
+  [data-color="yellow"] { --tint: light-dark(var(--yellow-l), var(--yellow-d)); }
+  [data-color="green"] { --tint: light-dark(var(--green-l), var(--green-d)); }
+  [data-color="teal"] { --tint: light-dark(var(--teal-l), var(--teal-d)); }
+  [data-color="blue"] { --tint: light-dark(var(--blue-l), var(--blue-d)); }
+  [data-color="purple"] { --tint: light-dark(var(--purple-l), var(--purple-d)); }
+  [data-color="pink"] { --tint: light-dark(var(--pink-l), var(--pink-d)); }
+}
+
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); overflow: hidden; }
