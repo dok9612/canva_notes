@@ -612,21 +612,25 @@ const server = http.createServer((req, res) => {
 access.stopGracefully(server);
 // A long video over a slow connection takes a while: allow an hour, not Node's five minutes.
 server.requestTimeout = 60 * 60 * 1000;
+// Tailscale's proxy keeps an idle connection for 90 seconds. Closing it sooner, as Node does by
+// itself, can cut off a request that is just being sent on it.
+server.keepAliveTimeout = 100 * 1000;
 
-function listen() {
-  server.once('error', (err) => {
-    if (err.code === 'EADDRINUSE' && !access.strictPort && port < START_PORT + 20) { port += 1; listen(); return; }
-    console.error(err.code === 'EADDRINUSE' ? `Port ${port} is already in use.` : err.message);
-    process.exit(1);
-  });
-  server.listen(port, access.host, () => {
-    console.log(access.banner());
-    if (OPEN) {
-      const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
-      try { spawn(cmd, [access.url()], { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* open it by hand */ }
-    }
-  });
-}
+// On the usual port, or the next free one after it.
+const listen = () => server.listen(port, access.host);
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE' && !access.strictPort && port < START_PORT + 20) { port += 1; listen(); return; }
+  console.error(err.code === 'EADDRINUSE' ? `Port ${port} is already in use.` : err.message);
+  process.exit(1);
+});
+// Not given to listen() itself: each port that was tried would say so, and open a tab, of its own.
+server.once('listening', () => {
+  console.log(access.banner());
+  if (OPEN) {
+    const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
+    try { spawn(cmd, [access.url()], { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* open it by hand */ }
+  }
+});
 
 // `--set-password` and `--clear-password` do their job and leave; otherwise serve.
 if (!access.runCommand()) ensureVault().then(() => { startWatching(); listen(); }).catch((err) => {

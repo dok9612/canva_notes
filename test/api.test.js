@@ -1478,6 +1478,37 @@ describe('notes folders from the old version, or damaged ones', () => {
     await s.stop();
   });
 
+  test('a dozen busy ports in a row: the next free one is used, and it says so once', async () => {
+    const net = require('node:net');
+    let first = 0;
+    let busy = [];
+    // Anywhere out of the way of the other servers of this file.
+    for (let at = FIRST_PORT + 300; !first; at += 20) {
+      const tries = await Promise.all(Array.from({ length: 12 }, (_, i) => new Promise((resolve) => {
+        const s = net.createServer();
+        s.once('error', () => resolve(null));
+        s.listen(at + i, '127.0.0.1', () => resolve(s));
+      })));
+      busy = tries.filter(Boolean);
+      if (busy.length === 12) first = at;
+      else for (const s of busy) s.close();
+    }
+    const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-notes-busy-'));
+    const child = spawn(process.execPath, [SERVER, '--vault', vault, '--port', String(first)], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    for (const end = Date.now() + 8000; !out.includes('running at') && Date.now() < end;) await sleep(25);
+    await sleep(100);
+    child.kill();
+    for (const s of busy) s.close();
+    const said = out.match(/running at http:\/\/127\.0\.0\.1:\d+/g) || [];
+    assert.equal(said.length, 1, out + err);
+    assert.ok(Number(said[0].split(':').pop()) >= first + 12);
+    assert.equal(err, '');
+  });
+
   test('odd shapes inside order.json are ignored, not trusted', async () => {
     const s = await start({
       prepare: (vault) => {
