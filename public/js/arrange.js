@@ -55,8 +55,9 @@ function setBusy(on) {
   surface.classList.toggle('busy', on);
 }
 
-// Scroll the canvas when a drag nears its edge, so boxes can travel any distance.
-export function edgeScroller() {
+// Scroll the canvas when a drag nears its edge, so boxes can travel any distance. On a phone
+// a drag often starts near an edge: given its `start`, only going on towards the edge counts.
+export function edgeScroller(start = null) {
   let frame = 0;
   let vx = 0;
   let vy = 0;
@@ -70,8 +71,9 @@ export function edgeScroller() {
     update(event) {
       const r = scroller.getBoundingClientRect();
       const edge = 36;
-      vx = event.clientX > r.right - edge ? 14 : event.clientX < r.left + edge ? -14 : 0;
-      vy = event.clientY > r.bottom - edge ? 14 : event.clientY < r.top + edge ? -14 : 0;
+      const speed = (at, from, low, high) => (at > high - edge && !(at <= from) ? 14 : at < low + edge && !(at >= from) ? -14 : 0);
+      vx = speed(event.clientX, start?.x, r.left, r.right);
+      vy = speed(event.clientY, start?.y, r.top, r.bottom);
       if ((vx || vy) && !frame) frame = requestAnimationFrame(tick);
     },
     stop() { vx = vy = 0; cancelAnimationFrame(frame); frame = 0; },
@@ -85,7 +87,7 @@ export function trackDrag(handle, event, onDelta, onDone) {
   const start = { x: event.clientX, y: event.clientY, sl: scroller.scrollLeft, st: scroller.scrollTop };
   let last = event;
   let moved = false;
-  const edges = edgeScroller();
+  const edges = edgeScroller(start);
   handle.setPointerCapture(event.pointerId);
 
   const apply = () => {

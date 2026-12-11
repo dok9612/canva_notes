@@ -103,8 +103,8 @@ function prepare({ box, el }) {
     setCanvasZoom(1, { x: clamp(r.left, view.left, view.right), y: clamp(r.top, view.top, view.bottom) });
   }
   const view = viewRect();
-  const w = Math.min(box.w, view.w - MARGIN);
-  if (box.x < view.x || box.x + w > view.x + view.w) scroller.scrollLeft = (box.x - MARGIN / 2) * state.zoom;
+  const side = MARGIN / 2 / state.zoom;
+  if (box.x - side < view.x || box.x + el.offsetWidth + side > view.x + view.w) scroller.scrollLeft = (box.x - side) * state.zoom;
   showCursor();
 }
 

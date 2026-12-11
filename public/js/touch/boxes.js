@@ -98,11 +98,14 @@ const NEAR = 22;       // px around the small box of a task that still tick it
 const DOUBLE = 400;    // ms between the two taps that start a text box
 const SAME_SPOT = 40;  // px
 
-function taskNear(record, { clientX: x, clientY: y }) {
-  return [...record.el.querySelectorAll('.task-item input')].find((input) => {
+/** The box to tick that is nearest to a tap, if one is near at all. */
+function taskNear(record, { clientX, clientY }) {
+  const away = (input) => {
     const r = input.getBoundingClientRect();
-    return Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2)) <= NEAR;
-  });
+    return Math.hypot(clientX - (r.left + r.width / 2), clientY - (r.top + r.height / 2));
+  };
+  const near = [...record.el.querySelectorAll('.task-item input')].filter((input) => away(input) <= NEAR);
+  return near.sort((a, b) => away(a) - away(b))[0];
 }
 
 /** A tap on a box. Says whether it was dealt with here. */

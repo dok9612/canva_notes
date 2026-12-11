@@ -6,7 +6,7 @@ import { clamp, scroller, state, surface } from '../core.js';
 import { boundsOf } from '../arrange.js';
 import { CANVAS_MAX, CANVAS_MIN, cssZoom, setCanvasZoom, showCanvasAt } from '../zoom.js';
 
-const SLACK = 6;          // px the fingers may wander before a tap becomes a pinch
+const SLACK = 4;          // px the fingers may wander before a tap becomes a pinch
 const TAP = 300;          // ms, the longest two-finger tap
 const DOUBLE = 450;       // ms, the longest wait between two of them
 

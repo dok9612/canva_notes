@@ -178,7 +178,7 @@
 .touch .md .copy-btn::after { content: ""; position: absolute; inset: -10px -8px; }
 
 /* While you write on a small screen the box is no wider than what is in view. */
-.touch .box-text.editing { max-width: calc((var(--view-width, 100vw) - 12px) / var(--zoom, 1)); }
+.touch .box-text.editing { max-width: calc((var(--view-width, 100vw) - 16px) / var(--zoom, 1)); }
 
 /* A page with nothing on it says how to begin. */
 .touch .surface:not(:has(.box))::before {
