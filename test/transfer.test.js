@@ -619,14 +619,25 @@ describe('export', () => {
     assert.equal(s.has('Evil.md'), false);
   });
 
-  test('a file that cannot be read is named before the download begins', { skip: !process.getuid?.() }, () => withServer({ 'A.md': '![](assets/locked.png)', 'B.md': 'b', 'assets/locked.png': 'x' }, async (other) => {
-    fs.chmodSync(path.join(other.vault, 'assets/locked.png'), 0);
-    for (const query of ['', '?page=A']) {
-      const res = await other.fetch(`/api/export${query}`);
-      assert.equal(res.status, 500);
-      assert.match((await res.json()).error, /“assets\/locked\.png” cannot be read/);
-    }
-    assert.deepEqual(Object.keys(await unzip(await other.export('?page=B'))), ['B.md']);
+  test('what cannot be read is named before the download begins, and is no bother to the rest', { skip: !process.getuid?.() }, () => withServer({
+    'A.md': '![](assets/pic.png)', 'B.md': 'b', 'DSA/C.md': 'c', 'DSA/D.md': 'd', 'assets/pic.png': 'x',
+  }, async (other) => {
+    const refusesFor = async (locked, queries) => {
+      const file = path.join(other.vault, locked);
+      fs.chmodSync(file, 0);
+      try {
+        for (const query of queries) {
+          const res = await other.fetch(`/api/export${query}`);
+          assert.equal(res.status, 500, query);
+          assert.ok((await res.json()).error.startsWith(`“${locked}” cannot be read`), query);
+        }
+        assert.deepEqual(Object.keys(await unzip(await other.export('?page=B'))), ['B.md']);
+      } finally { fs.chmodSync(file, 0o755); }
+    };
+    await refusesFor('assets/pic.png', ['', '?page=A']);
+    await refusesFor('DSA', ['', '?folder=DSA']);
+    await refusesFor('DSA/C.md', ['', '?folder=DSA']);
+    await refusesFor('A.md', ['', '?page=A']);
   }));
 
   test('a download that is stopped half way ends there, and lets go of the file', () => withServer({ 'A.md': 'a', 'assets/big.bin': noise(12 * 1024 * 1024) }, async (other) => {
