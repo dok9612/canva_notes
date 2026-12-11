@@ -8,9 +8,9 @@ Canvas Notes itself is under the [MIT licence](LICENSE). It comes with these lib
 | [highlight.js](https://github.com/highlightjs/highlight.js) | 11.12.0 | BSD 3-Clause | Colours code blocks |
 | [KaTeX](https://github.com/KaTeX/KaTeX) | 0.16.47 | MIT, its fonts also SIL Open Font License 1.1 | Draws maths |
 | [DOMPurify](https://github.com/cure53/DOMPurify) | 3.5.1 | Mozilla Public License 2.0 or Apache License 2.0 | Removes anything harmful from a page |
-| [CodeMirror](https://codemirror.net) | 6 | MIT | The text editor |
+| [CodeMirror](https://codemirror.net) with [Lezer](https://lezer.codemirror.net) | 6 | MIT | The text editor |
 
-markdown-it, highlight.js, KaTeX and DOMPurify are the files their authors released, unchanged.
+markdown-it, highlight.js, KaTeX and DOMPurify are the files their authors released, unchanged. CodeMirror is released in many small packages. `public/vendor/codemirror.md` lists them with their versions, and says how they were put together into one file.
 
 The Docker image is built on the official [Node.js image](https://github.com/nodejs/docker-node), which has its own licences: [Node.js](https://github.com/nodejs/node/blob/main/LICENSE) and [Alpine Linux](https://alpinelinux.org).
 
@@ -23,7 +23,7 @@ It applies to the following, each with its own copyright line:
   - mdurl: Copyright (c) 2015 Vitaly Puzrin, Alex Kocharin
   - punycode.js and uc.micro: Copyright Mathias Bynens <https://mathiasbynens.be/>
 - KaTeX: Copyright (c) 2013-2020 Khan Academy and other contributors
-- CodeMirror: Copyright (C) 2018 by Marijn Haverbeke, Adrian Heine, and others
+- CodeMirror, Lezer and the small packages they use: Copyright (C) 2016-2024 by Marijn Haverbeke and others. The line of each package is at the top of `public/vendor/codemirror.mjs`.
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 >
