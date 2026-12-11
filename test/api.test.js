@@ -1630,12 +1630,66 @@ describe('change events', () => {
     for (let i = 0; i < 10; i++) fs.writeFileSync(s.file('DSA', `Burst ${i}.md`), 'b');
     await wait;
     await sleep(500);
-    assert.ok(ev.count() - seen <= 3, `a burst made ${ev.count() - seen} events`);
+    assert.ok(ev.count() - seen <= 2, `a burst made ${ev.count() - seen} events`);
+
+    // A program that never stops writing is still heard, but not at every write.
+    const before = ev.count();
+    for (let i = 0; i < 50; i++) { fs.writeFileSync(s.file('DSA', 'Burst 1.md'), `again ${i}`); await sleep(50); }
+    const heard = ev.count() - before;
+    assert.ok(heard >= 1 && heard <= 4, `${heard} events in two and a half seconds`);
     ev.close();
     await s.stop();
   });
 
-  test('watching folder by folder (older Node on Linux) hears the same changes', async () => {
+  // Both ways of watching, side by side.
+  const ways = [['the whole tree', {}], ['folder by folder', { NOTES_WATCH: 'folders' }]];
+  test('one change is one event, sent when it is complete', () => Promise.all(ways.map(async ([way, env]) => {
+    const s = await start({
+      env,
+      prepare: (vault) => {
+        fs.mkdirSync(path.join(vault, 'DSA', 'Trees'), { recursive: true });
+        fs.writeFileSync(path.join(vault, 'Hub.md'), 'hub');
+        for (let i = 0; i < 80; i++) fs.writeFileSync(path.join(vault, 'DSA', `Link ${i}.md`), 'see [[Hub]]');
+      },
+    });
+    const ev = events(s);
+    await ev.ready;
+    await sleep(500);
+    const links = (to) => Array.from({ length: 80 }, (_, i) => s.read('DSA', `Link ${i}.md`)).every((text) => text === `see [[${to}]]`);
+
+    for (const [what, change, done] of [
+      ['a save', () => s.save('Hub', 'changed')],
+      ['a new page', () => s.post('/api/page', { name: 'New', folder: 'DSA/Trees' })],
+      ['a rename that changes many links', () => s.post('/api/page/rename', { from: 'Hub', to: 'Center' }), () => links('Center')],
+      ['a folder rename', () => s.post('/api/folder/rename', { from: 'DSA/Trees', to: 'DSA/Woods' }), () => s.has('DSA', 'Woods', 'New.md')],
+      ['a new order', () => s.put('/api/order', { order: ['DSA/', 'Center'] })],
+      ['an upload', () => s.call('POST', '/api/asset?name=a.bin', Buffer.alloc(3 * 1024 * 1024, 1))],
+      ['a deleted page', () => s.del(`/api/page?name=${encodeURIComponent('DSA/Woods/New')}`)],
+    ]) {
+      const seen = ev.count();
+      const wait = ev.next();
+      const changing = change();
+      assert.equal(await wait, true, `${way}: ${what}`);
+      if (done) assert.ok(done(), `${way}: told of ${what} before it was complete`);
+      assert.ok((await changing).status < 300);
+      await sleep(350);
+      assert.ok(ev.count() - seen <= 2, `${way}: ${what} made ${ev.count() - seen} events`);
+    }
+
+    // What changes nothing in the notes is not worth a word.
+    const wait = ev.next(700);
+    await s.save('Center', 'changed');
+    await s.put('/api/settings', { theme: 'light' });
+    await s.save('Center', 'a conflict', 'stale');
+    await s.post('/api/page/rename', { from: 'Center', to: 'Center' });
+    await s.post('/api/page/rename', { from: 'Nowhere', to: 'Center' });
+    await s.pages();
+    assert.equal(await wait, false, `${way}: nothing happened`);
+    ev.close();
+    await s.stop();
+  })));
+
+  test('watching folder by folder, as on Linux, hears the same changes', async () => {
     const s = await start({
       env: { NOTES_WATCH: 'folders' },
       prepare: (vault) => {
@@ -1651,11 +1705,10 @@ describe('change events', () => {
     assert.equal(await wait, true, 'an outside edit deep in a folder');
     await sleep(400);
 
-    // A folder made later is watched too.
+    // A folder made later is watched too, and soon enough for what is put in it next.
     wait = ev.next();
     fs.mkdirSync(s.file('DSA', 'Later'));
     assert.equal(await wait, true);
-    await sleep(900);
     wait = ev.next();
     fs.writeFileSync(s.file('DSA', 'Later', 'New.md'), 'new');
     assert.equal(await wait, true, 'a page in a folder made after startup');
