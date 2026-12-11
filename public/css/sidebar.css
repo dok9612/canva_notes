@@ -38,7 +38,8 @@
 /* ---------- folders and pages ----------
    Every row is as wide as the list and indented by its depth (--depth, set on the list of
    each folder), so that what is highlighted always has the same shape. */
-.sidebar nav { position: relative; padding-bottom: 12px; }
+/* Contained: the browser need not go through thousands of rows after each letter typed in a note. */
+.sidebar nav { position: relative; padding-bottom: 12px; contain: strict; }
 .page-list { --depth: 0; --chevron: 0px; -webkit-user-select: none; user-select: none; }
 .page-list.has-folders { --chevron: 18px; } /* names line up whether or not they have a chevron */
 .page-list ul { list-style: none; margin: 0; padding: 0; }

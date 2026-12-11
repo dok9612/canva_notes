@@ -1,4 +1,11 @@
-/* Selected boxes, the selection rectangle and the bar next to them; undo and redo. */
+/* Selected boxes, the selection rectangle and the bar next to them; undo and redo.
+
+   Three things would make a page with hundreds of boxes slow, whatever file they are in:
+   - :has() on .main or the canvas: after each letter typed, every box is styled again.
+   - "inherit" on a part of a box for what is not inherited anyway (outline, border-radius):
+     then everything in the box is styled again each time it moves a little.
+   - a class on the canvas, for a drag or a key that is down, that changes what is inherited
+     (cursor, user-select): then everything on the page is styled again. */
 
 /* ---------- selected boxes ----------
    The line runs outside the box's own edge, so a coloured edge stays visible, and it is as
@@ -15,7 +22,7 @@
 .box.dragging, .box.dragging * { cursor: grabbing !important; }
 
 /* Shift, Cmd or Ctrl is down: a drag would draw a rectangle. */
-.surface.picking, .surface.picking > .box > .box-body, .surface.picking > .box .md { cursor: crosshair; }
+.surface.picking, .surface.picking > .box:hover > .box-body, .surface.picking > .box:hover .md { cursor: crosshair; }
 
 /* Focused by the mouse, the canvas has no ring (see select.js). */
 .scroller.by-pointer { outline: 0; }
@@ -33,7 +40,7 @@
   max-width: calc(100% - 16px); white-space: nowrap; font-size: 14px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 6px 20px rgb(0 0 0 / .22);
 }
-.main:has(.surface.busy) .selection-bar { visibility: hidden; }
+.selection-bar.away { visibility: hidden; } /* during a drag */
 .selection-count { padding: 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .selection-bar > button:not(.icon-btn) {
   padding: 3px 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer;
@@ -47,7 +54,7 @@
 #undo-redo { display: flex; gap: 2px; }
 #undo-redo button { width: 32px; height: 36px; border-radius: 8px; }
 #undo-redo button:disabled { opacity: .35; cursor: default; background: transparent; color: var(--muted); }
-.main:has(.scroller[hidden]) #undo-redo { visibility: hidden; }
+.main.no-page #undo-redo { visibility: hidden; }
 /* On a phone, which has no keys for this, they stay when the other tools fold away (mobile.css). */
 @container topbar (max-width: 660px) { #undo-redo { display: flex !important; order: 1; } }
 @media (pointer: coarse) { #undo-redo button { width: 44px; height: 44px; } }

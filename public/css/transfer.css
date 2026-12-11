@@ -123,7 +123,7 @@
   .box, .box::before { outline: 0 !important; box-shadow: none !important; }
   .surface > .box { border-color: transparent !important; }
   .surface > .box-html:not([data-edge], [data-border="none"]) { border-color: var(--line) !important; }
-  .surface > .box[data-edge] { border-radius: 10px !important; }
+  .surface > .box[data-edge] { --round: 10px !important; }
   .print-fit { overflow: hidden !important; }
   .print-fit > * { zoom: var(--print-fit); }
   .md pre code { white-space: pre-wrap; overflow-wrap: anywhere; }

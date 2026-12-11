@@ -55,7 +55,8 @@ function frameBox(box, kind) {
   handle.className = 'box-handle';
   handle.setAttribute('aria-label', `Move this ${kind.label}. Drag, or use the arrow keys. Delete removes it.`);
   handle.title = 'Drag to move (arrow keys also work)';
-  handle.innerHTML = '<svg viewBox="0 0 20 10" width="20" height="10" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="2.5" r="1.3"/><circle cx="10" cy="2.5" r="1.3"/><circle cx="16" cy="2.5" r="1.3"/><circle cx="4" cy="7.5" r="1.3"/><circle cx="10" cy="7.5" r="1.3"/><circle cx="16" cy="7.5" r="1.3"/></g></svg>';
+  // Six dots as one shape: a page may have hundreds of these.
+  handle.innerHTML = '<svg viewBox="0 0 20 10" width="20" height="10" aria-hidden="true"><path d="M4 2.5h0m6 0h0m6 0h0m-12 5h0m6 0h0m6 0h0" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
 
   const menu = createMenu({ label: `Actions for this ${kind.label}`, items: () => boxMenuItems(box) });
   bar.append(handle, ...menu.nodes);

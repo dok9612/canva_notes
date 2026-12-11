@@ -86,7 +86,7 @@
 .box.selected > .box-side, .box.selected > .box-bar > .box-side { --line-at: calc(-3 * var(--px)); }
 :root:not(.touch) .box.selected > .box-bar {
   --px: calc(1px / var(--zoom, 1));
-  outline: inherit; outline-offset: inherit; clip-path: inset(-200px -200px 0);
+  outline: calc(2 * var(--px)) solid var(--accent); outline-offset: calc(2 * var(--px)); clip-path: inset(-200px -200px 0);
 }
 :root:not(.touch) .box.selected > .box-bar::after {
   content: ""; position: absolute; inset: auto calc(-1px - 2 * var(--px)) 0; height: calc(5 * var(--px)); pointer-events: none;

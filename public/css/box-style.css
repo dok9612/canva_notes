@@ -14,20 +14,20 @@
 
 /* The bar belongs to its box: the line goes on around it. */
 .box[data-edge]::before, .box[data-edge] > .box-bar::before {
-  content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+  content: ""; position: absolute; inset: -1px; border-radius: var(--round); pointer-events: none;
   border: var(--edge-width) var(--edge-style, solid) var(--edge-color);
 }
 .box[data-edge] > .box-bar { border-color: transparent; border-radius: 10px 10px 0 0; }
-.box[data-edge] > .box-bar::before { bottom: 0; border-bottom: 0; clip-path: inset(-20px -20px 0); }
+.box[data-edge] > .box-bar::before { bottom: 0; border-bottom: 0; border-radius: inherit; clip-path: inset(-20px -20px 0); }
 .box[data-edge][data-color] > .box-bar { background: color-mix(in srgb, var(--tint) 14%, var(--panel)); }
 
 /* As round as a code block, but not where the bar is. And a card of its own: the dots of the
    canvas stay outside. */
-.surface .box[data-edge] { border-color: transparent; border-radius: 10px; }
-.surface .box[data-edge]:is(:focus-within, .editing, .touch-active, :has(:popover-open)) { border-radius: 0 0 10px 10px; }
-@media (hover: hover) { .surface .box[data-edge]:hover { border-radius: 0 0 10px 10px; } }
+.surface .box[data-edge] { --round: 10px; border-color: transparent; border-radius: var(--round); }
+.surface .box[data-edge]:is(:focus-within, .editing, .touch-active, :has(:popover-open)) { --round: 0 0 10px 10px; }
+@media (hover: hover) { .surface .box[data-edge]:hover { --round: 0 0 10px 10px; } }
 .box-text[data-edge] { background: var(--bg); }
-.box-html[data-edge] > .box-body { border-radius: inherit; }
+.box-html[data-edge] > .box-body { border-radius: var(--round); }
 
 /* Without this the space under a last code block or table shows. */
 .md > :is(.codeblock, .table-wrap, .math-block):last-child { margin-bottom: 0; }
@@ -52,7 +52,7 @@
     --edge-glow: max(3px * var(--zoom, 1), 2px);
   }
 }
-.surface .box.bar-below[data-edge] { border-radius: 10px 10px 0 0; }
+.surface .box.bar-below[data-edge] { --round: 10px 10px 0 0; }
 .box.bar-below[data-edge] > .box-bar { border-color: transparent; border-radius: 0 0 10px 10px; }
 .box.bar-below[data-edge] > .box-bar::before {
   inset-block: 0 -1px; clip-path: inset(0 -20px -20px);

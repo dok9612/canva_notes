@@ -108,7 +108,7 @@ export function createMenu({ label, items }) {
   trigger.setAttribute('aria-haspopup', 'menu');
   trigger.setAttribute('aria-expanded', 'false');
   trigger.setAttribute('aria-label', label);
-  trigger.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></svg>';
+  trigger.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 8h0m5 0h0m5 0h0" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>';
 
   // Zero-size element moved to the pointer so a right-click menu has an anchor.
   const anchor = document.createElement('span');
@@ -322,8 +322,12 @@ export function createMenu({ label, items }) {
     if (pop.matches(':popover-open')) pop.hidePopover();
     pointAt = { x, y };
     pop.classList.remove('js-pos');
-    anchor.style.left = `${x}px`;
-    anchor.style.top = `${y}px`;
+    undoZoom();
+    const put = (left, top) => Object.assign(anchor.style, { left: `${left}px`, top: `${top}px` });
+    put(x, y);
+    // "Fixed" is counted from a parent that has CSS containment, as the sidebar's list does.
+    const at = anchor.getBoundingClientRect();
+    put(2 * x - at.left, 2 * y - at.top);
     enterOnOpen.add(pop);
     pop.showPopover({ source: anchor });
   }

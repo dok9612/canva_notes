@@ -586,8 +586,11 @@ for (const name of ['change', 'external']) on(name, refresh);
 for (const name of ['paint', 'zoom', 'settings']) on(name, placeSoon);
 scroller.addEventListener('scroll', placeSoon, { passive: true });
 new ResizeObserver(refresh).observe(scroller);
-// The end of a drag, also of one that was called off.
-new MutationObserver(placeSoon).observe(surface, { attributes: true, attributeFilter: ['class'] });
+// Out of the way during a drag, and back in its place after it, also if it was called off.
+new MutationObserver(() => {
+  bar.classList.toggle('away', surface.classList.contains('busy'));
+  placeSoon();
+}).observe(surface, { attributes: true, attributeFilter: ['class'] });
 
 // Lines that keep their width on screen (select.css) need the canvas zoom.
 on('zoom', (z) => surface.style.setProperty('--zoom', z));
