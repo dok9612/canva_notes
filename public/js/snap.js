@@ -1,9 +1,8 @@
 // Snapping boxes to each other while they are dragged, with guide lines, and lining boxes up
 // without dragging. The geometry is in snap-math.js; this file measures the page and draws.
 import { TOP_GAP, announce, on, scroller, state, surface } from './core.js';
-import { arrange, boundsOf, isHidden, rectOf, settle } from './arrange.js';
+import { arrange, boundsOf, isHidden, moveBy, rectOf, settle } from './arrange.js';
 import { changed, selectionParts } from './boxes.js';
-import { place } from './canvas.js';
 import { settings } from './settings.js';
 import { aligned, snapMove, snapResize, spaced } from './snap-math.js';
 
@@ -34,19 +33,23 @@ function measure(ids, view) {
 }
 
 // Measured once when a drag starts, and again when the canvas has scrolled a good way since
-// or was zoomed. `key` is an object that lives as long as the drag.
+// or was zoomed. `key` is an object that lives as long as the drag; `about` says what is
+// dragged: { ids, inside }, see snap-math.js.
 let drag = null;
-function sceneFor(key, ids, inside) {
+function sceneFor(key, about) {
+  if (drag?.key !== key) drag = { key, held: {}, ...about() };
   const view = inView();
-  const seen = drag?.key === key ? drag.view : null;
-  const far = !seen || seen.w !== view.w || Math.abs(view.x - seen.x) > view.w / 4 || Math.abs(view.y - seen.y) > view.h / 4;
-  if (far) drag = { key, view, held: seen ? drag.held : {}, scene: { ...measure(ids, view), inside } };
+  const seen = drag.view;
+  if (!seen || seen.w !== view.w || Math.abs(view.x - seen.x) > view.w / 4 || Math.abs(view.y - seen.y) > view.h / 4) {
+    drag.view = view;
+    drag.scene = { ...measure(drag.ids, view), inside: drag.inside };
+  }
   return drag;
 }
 
 arrange.snapMove = ({ ids, rect, dx, dy, free }) => {
   if (!settings.snap || free) { letGo(); return { dx, dy }; }
-  const now = sceneFor(ids, ids);
+  const now = sceneFor(ids, () => ({ ids }));
   const to = snapMove({ ...rect, x: rect.x + dx, y: rect.y + dy }, now.scene, { px: 1 / state.zoom, held: now.held, min: { x: 0, y: TOP_GAP } });
   now.held = to.held;
   draw(to.guides);
@@ -55,10 +58,11 @@ arrange.snapMove = ({ ids, rect, dx, dy, free }) => {
 
 arrange.snapResize = ({ id, rect, edges, free, from, dx, dy, limits, ratio }) => {
   if (!settings.snap || free) { letGo(); return rect; }
-  // A group is fitted around its members, not lined up with them.
-  const members = drag?.key === limits ? null : membersOf(id);
-  const now = sceneFor(limits, new Set([id, ...(members || drag.members)]), members?.length ? boundsOf(members) : drag?.scene.inside);
-  if (members) now.members = members;
+  // A group is fitted around the boxes in it, not lined up with them.
+  const now = sceneFor(limits, () => {
+    const members = membersOf(id);
+    return { ids: new Set([id, ...members]), inside: members.length ? boundsOf(members) : null };
+  });
   const to = snapResize(from, edges, dx, dy, now.scene, { px: 1 / state.zoom, held: now.held, limits, ratio });
   now.held = to.held;
   draw(to.guides);
@@ -145,16 +149,10 @@ function thingsIn(ids) {
 function moveTo(things, places) {
   const moved = new Set();
   things.forEach(({ ids, rect }, i) => {
-    const dx = Math.max(0, places[i].x) - rect.x;
-    const dy = Math.max(TOP_GAP, places[i].y) - rect.y;
+    const [dx, dy] = [places[i].x - rect.x, places[i].y - rect.y];
     if (!dx && !dy) return;
-    for (const id of ids) {
-      const record = state.boxes.get(id);
-      record.box.x += dx;
-      record.box.y += dy;
-      place(record);
-      moved.add(id);
-    }
+    moveBy(ids, dx, dy);
+    for (const id of ids) moved.add(id);
   });
   if (!moved.size) return;
   settle('move', moved);

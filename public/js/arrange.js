@@ -127,6 +127,7 @@ export function trackDrag(handle, event, onDelta, onDone, onCancel = null) {
   dragged = { handle, pointer };
 
   const apply = () => {
+    if (!handle.isConnected) return; // the box is gone, and the drag is about to end
     if (!moved) {
       const far = Math.hypot(last.clientX - start.x + scroller.scrollLeft - start.left, last.clientY - start.y + scroller.scrollTop - start.top);
       if (far < 4) return;
@@ -204,12 +205,9 @@ export function trackDrag(handle, event, onDelta, onDone, onCancel = null) {
 function mover(ids) {
   const all = boundsOf(ids);
   const from = [...ids].map((id) => { const r = state.boxes.get(id); return { r, x: r.box.x, y: r.box.y }; });
-  const put = (mx, my) => {
-    for (const { r, x, y } of from) {
-      r.box.x = x + mx;
-      r.box.y = y + my;
-      place(r);
-    }
+  const put = (r, x, y) => {
+    Object.assign(r.box, { x, y });
+    place(r);
   };
   return {
     /** What one sees moving: not the boxes in a collapsed group. */
@@ -218,11 +216,14 @@ function mover(ids) {
     within: (dx, dy) => ({ dx: Math.max(-all.x, dx), dy: Math.max(TOP_GAP - all.y, dy) }),
     to(dx, dy) {
       const far = this.within(dx, dy);
-      put(Math.round(far.dx), Math.round(far.dy));
+      for (const { r, x, y } of from) put(r, Math.round(x + far.dx), Math.round(y + far.dy));
     },
-    back: () => put(0, 0),
+    back() { for (const { r, x, y } of from) put(r, x, y); },
   };
 }
+
+/** Move exactly these boxes, together, as far as the canvas goes. Changes nothing else. */
+export const moveBy = (ids, dx, dy) => mover(ids).to(dx, dy);
 
 /** Start dragging a box (and what moves with it) by `handle`, from a pointerdown event. */
 export function beginMove(id, handle, event, onDone) {
@@ -251,7 +252,7 @@ export function beginMove(id, handle, event, onDone) {
 /** Move a box (and what moves with it) by an exact distance, as the arrow keys do. */
 export function nudge(id, dx, dy) {
   const ids = movingWith(id);
-  mover(ids).to(dx, dy);
+  moveBy(ids, dx, dy);
   settle('nudge', ids);
   changed('Move');
   return ids;
@@ -421,8 +422,11 @@ surface.addEventListener('pointerdown', (e) => {
   const strip = sideAt(e);
   const record = strip && state.boxes.get(strip.closest('.box').dataset.id);
   if (!record) return;
-  e.preventDefault(); // the text being written in this box keeps its cursor
   beginResize(record.box.id, strip, e, edgesOf(strip.dataset.side), () => announce(`${kinds[record.box.type].label} resized`));
+});
+// The text that is being written keeps its cursor while its box is resized.
+surface.addEventListener('mousedown', (e) => {
+  if (sideAt(e) || e.target.closest?.('.box.editing > .box-resize')) e.preventDefault();
 });
 surface.addEventListener('dblclick', (e) => {
   const strip = sideAt(e);

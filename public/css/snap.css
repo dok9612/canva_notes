@@ -89,6 +89,8 @@
 }
 .surface.busy .box-side::after { opacity: 0 !important; }
 
+@media (forced-colors: active) { .box-side::after { forced-color-adjust: none; } }
+
 /* A collapsed group is only its header. */
 .box-group.collapsed > .box-side { display: none; }
 
