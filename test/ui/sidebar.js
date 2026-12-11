@@ -691,6 +691,29 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   check('leaving the title then does not bring the old name back', await isOpen('Algorithms/Lists') && there('Algorithms/Lists') && !there('Algorithms/Arrays'));
   await api('DELETE', `/api/page?name=${encodeURIComponent('Algorithms/Lists')}`);
   check('when it is deleted there, the page beside it opens here', await isOpen('Algorithms/Trees') && !there('Algorithms/Lists'), address());
+
+  // A page that was also written to is found later, by its boxes (js/sync.js). The list has its
+  // new name by then, and another page may have the old one.
+  await link('Inbox').click();
+  await isOpen('Inbox');
+  await page.evaluate(async (text) => {
+    const { follow, refreshPages } = await import('/js/pages.js');
+    const send = (method, url, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    await send('POST', '/api/page/rename', { from: 'Inbox', to: 'To sort' });
+    await send('PUT', '/api/page?name=To%20sort', { content: text });
+    await send('POST', '/api/page', { name: 'Inbox' });
+    await refreshPages();
+    follow({ kind: 'page', from: 'Inbox', to: 'To sort' });
+  }, box('# To sort'));
+  check('the open page can follow a name that the list has already', await isOpen('To sort')
+    && same(await page.locator('.page-link[aria-current="page"]').allInnerTexts(), ['To sort']), address());
+  check('and the page that has the old name is left alone', await page.locator(pageRow('Inbox')).count() === 1
+    && await link('Inbox').innerText() === 'Inbox' && await page.locator(pageRow('To sort')).count() === 1);
+  await menu(pageRow('Inbox'), 'Delete');
+  check('its menu is still its own', await page.locator('#confirm-title').innerText() === 'Delete “Inbox”?');
+  await page.keyboard.press('Escape');
+  await sleep(100);
+
   await page.click('#open-trash');
   await trashed.first().waitFor();
   await api('DELETE', '/api/trash');

@@ -79,22 +79,26 @@ async function findAgain(id, times) {
 export function follow(change) {
   if (change.from === change.to) return;
   changes.push(change);
-  for (const id of state.pages) {
-    const now = idAfter('page', id, change);
-    if (now === id) continue;
-    rememberCanvasZoom(now, savedCanvasZoom(id));
-    rememberCanvasZoom(id, 1);
+  // The list may have the new id already, when sync.js finds out later where a page went.
+  if (!(change.kind === 'page' ? state.pages : folders).includes(change.to)) {
+    taken = asked + 1;
+    state.pages = state.pages.map((id) => idAfter('page', id, change));
+    written = new Map([...written].map(([id, time]) => [idAfter('page', id, change), time]));
+    sidebar.renamed(change);
   }
-  taken = asked + 1;
-  state.pages = state.pages.map((id) => idAfter('page', id, change));
-  written = new Map([...written].map(([id, time]) => [idAfter('page', id, change), time]));
-  sidebar.renamed(change);
+  for (const id of state.pages) {
+    const was = idAfter('page', id, { kind: change.kind, from: change.to, to: change.from });
+    if (savedCanvasZoom(was) === 1 || was === id) continue;
+    rememberCanvasZoom(id, savedCanvasZoom(was));
+    rememberCanvasZoom(was, 1);
+  }
   const from = state.current;
   const to = from && idAfter('page', from, change);
   if (to === from) return;
   state.current = to;
   setAddress(to);
   showName();
+  sidebar.markCurrent();
   emit('renamed', { from, to });
 }
 
