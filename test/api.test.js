@@ -1,0 +1,1257 @@
+// API tests for the Canvas Notes server: every route, against the real server and a
+// throwaway notes folder. No dependencies:  node --test test/api.test.js
+'use strict';
+const { test, describe, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+
+const FIRST_PORT = Number(process.env.TEST_PORT) || 4801;
+const SERVER = path.join(__dirname, '..', 'server.js');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const servers = [];
+let nextPort = FIRST_PORT;
+
+// Start the real server on a fresh notes folder. prepare(vault) can fill it first.
+async function start({ prepare, env } = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-notes-api-'));
+  const vault = path.join(home, 'vault');
+  fs.mkdirSync(vault);
+  if (prepare) prepare(vault, home);
+  const child = spawn(process.execPath, [SERVER, '--vault', vault, '--port', String(nextPort)], {
+    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env },
+  });
+  nextPort += 1;
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { err += d; });
+  const end = Date.now() + 8000;
+  let port = 0;
+  while (!port) {
+    const m = /running at http:\/\/127\.0\.0\.1:(\d+)\//.exec(out);
+    if (m) port = Number(m[1]);
+    else if (child.exitCode !== null || Date.now() > end) throw new Error(`server did not start: ${out}${err}`);
+    else await sleep(25);
+  }
+  const base = `http://127.0.0.1:${port}`;
+  // Like the app's own fetch: JSON in, JSON out, same-origin.
+  const call = async (method, url, body, headers = {}) => {
+    const init = { method, headers: { Origin: base, ...headers } };
+    if (method === 'GET') delete init.headers.Origin;
+    if (Buffer.isBuffer(body)) {
+      init.body = body;
+      init.headers['Content-Type'] = 'application/octet-stream';
+    } else if (body !== undefined) {
+      init.body = JSON.stringify(body);
+      init.headers['Content-Type'] = 'application/json';
+    }
+    const res = await fetch(base + url, init);
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* not JSON */ }
+    return { status: res.status, json, text };
+  };
+  const server = {
+    home, vault, base, port, call,
+    stderr: () => err,
+    get: (url) => call('GET', url),
+    post: (url, body) => call('POST', url, body),
+    put: (url, body) => call('PUT', url, body),
+    del: (url) => call('DELETE', url),
+    pages: async () => (await call('GET', '/api/pages')).json,
+    page: (id) => call('GET', `/api/page?name=${encodeURIComponent(id)}`),
+    save: (id, content, baseRev) => call('PUT', `/api/page?name=${encodeURIComponent(id)}`, { content, baseRev }),
+    file: (...rel) => path.join(vault, ...rel),
+    has: (...rel) => fs.existsSync(path.join(vault, ...rel)),
+    read: (...rel) => fs.readFileSync(path.join(vault, ...rel), 'utf8'),
+    order: () => JSON.parse(fs.readFileSync(path.join(vault, '.canvas-notes', 'order.json'), 'utf8')),
+    stop: () => new Promise((resolve) => {
+      if (child.exitCode !== null) return resolve();
+      child.once('exit', resolve);
+      child.kill();
+    }),
+  };
+  servers.push(server);
+  return server;
+}
+
+after(async () => {
+  await Promise.all(servers.map((s) => s.stop()));
+  for (const s of servers) fs.rmSync(s.home, { recursive: true, force: true });
+});
+
+// Every file under a directory with its contents, to prove nothing changed.
+function snapshot(dir) {
+  const out = {};
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) { out[`${path.relative(dir, full)}/`] = ''; walk(full); } else out[path.relative(dir, full)] = fs.readFileSync(full, 'utf8');
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+// Listen to the server's change events.
+function events(server) {
+  let count = 0;
+  let waiting = null;
+  let opened;
+  const ready = new Promise((r) => { opened = r; });
+  const req = http.get(`${server.base}/api/events`, (res) => {
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => {
+      if (chunk.includes('retry:')) opened();
+      const n = chunk.split('event: change').length - 1;
+      if (!n) return;
+      count += n;
+      if (waiting) { waiting(true); waiting = null; }
+    });
+  });
+  req.on('error', () => {});
+  return {
+    ready,
+    count: () => count,
+    // True if a change event arrives within ms (events already seen do not count).
+    next: (ms = 3000) => new Promise((resolve) => {
+      const timer = setTimeout(() => { waiting = null; resolve(false); }, ms);
+      waiting = (v) => { clearTimeout(timer); resolve(v); };
+    }),
+    close: () => req.destroy(),
+  };
+}
+
+const BOX = (id, text) => `<!-- box id=${id} x=80 y=120 w=480 -->\n${text}\n`;
+
+// ---------------------------------------------------------------------------
+describe('folders, tree and order', () => {
+  let s;
+  before(async () => { s = await start(); });
+
+  test('a fresh notes folder lists the Welcome page in the new shape', async () => {
+    const { status, json } = await s.get('/api/pages');
+    assert.equal(status, 200);
+    assert.equal(typeof json.vault, 'string');
+    assert.deepEqual(json.pages, ['Welcome']);
+    assert.deepEqual(json.folders, []);
+    assert.equal(json.tree.length, 1);
+    assert.deepEqual({ ...json.tree[0], mtime: 0 }, { type: 'page', id: 'Welcome', name: 'Welcome', mtime: 0 });
+    assert.ok(Number.isInteger(json.tree[0].mtime) && json.tree[0].mtime > 1.6e12);
+  });
+
+  test('POST /api/folder makes real directories with unique names', async () => {
+    let r = await s.post('/api/folder', {});
+    assert.equal(r.status, 201);
+    assert.deepEqual(r.json, { id: 'New folder' });
+    assert.deepEqual((await s.post('/api/folder', {})).json, { id: 'New folder 2' });
+    assert.deepEqual((await s.post('/api/folder', { name: 'new FOLDER' })).json, { id: 'new FOLDER 3' });
+    r = await s.post('/api/folder', { name: 'DSA' });
+    assert.deepEqual(r.json, { id: 'DSA' });
+    assert.deepEqual((await s.post('/api/folder', { name: 'Trees', parent: 'DSA' })).json, { id: 'DSA/Trees' });
+    assert.ok(fs.statSync(s.file('DSA', 'Trees')).isDirectory());
+    const listed = await s.pages();
+    assert.deepEqual(listed.folders, ['New folder', 'New folder 2', 'new FOLDER 3', 'DSA', 'DSA/Trees']);
+    assert.deepEqual(listed.tree.find((n) => n.id === 'DSA'), {
+      type: 'folder', id: 'DSA', name: 'DSA', children: [{ type: 'folder', id: 'DSA/Trees', name: 'Trees', children: [] }],
+    });
+    for (const id of ['New folder', 'New folder 2', 'new FOLDER 3']) assert.equal((await s.del(`/api/folder?name=${encodeURIComponent(id)}`)).status, 200);
+  });
+
+  test('folders nest three deep and no deeper', async () => {
+    assert.equal((await s.post('/api/folder', { name: 'Deep', parent: 'DSA/Trees' })).json.id, 'DSA/Trees/Deep');
+    const r = await s.post('/api/folder', { name: 'Deeper', parent: 'DSA/Trees/Deep' });
+    assert.equal(r.status, 400);
+    assert.match(r.json.error, /3 deep/);
+    assert.ok(!s.has('DSA', 'Trees', 'Deep', 'Deeper'));
+    // A page can still live in the deepest folder.
+    assert.equal((await s.post('/api/page', { name: 'Leaf', folder: 'DSA/Trees/Deep' })).json.name, 'DSA/Trees/Deep/Leaf');
+  });
+
+  test('the top-level assets folder is reserved, in any case', async () => {
+    for (const name of ['assets', 'Assets', 'ASSETS']) {
+      const r = await s.post('/api/folder', { name });
+      assert.equal(r.status, 400, name);
+    }
+    assert.equal((await s.post('/api/folder', { name: 'Elsewhere' })).status, 201);
+    assert.equal((await s.post('/api/folder/rename', { from: 'Elsewhere', to: 'Assets' })).status, 400);
+    assert.equal((await s.post('/api/page', { name: 'x', folder: 'assets' })).status, 404);
+    assert.equal((await s.post('/api/page', { name: 'assets/x' })).status, 404);
+    assert.equal((await s.post('/api/page/move', { name: 'Welcome', folder: 'assets' })).status, 404);
+    assert.ok(!(await s.pages()).folders.some((f) => f.toLowerCase() === 'assets'));
+    // Inside a folder the name is free, and a page may be called assets.
+    assert.equal((await s.post('/api/folder', { name: 'assets', parent: 'Elsewhere' })).json.id, 'Elsewhere/assets');
+    assert.equal((await s.post('/api/page', { name: 'assets' })).json.name, 'assets');
+    assert.ok(s.has('assets.md') && fs.statSync(s.file('assets')).isDirectory());
+    await s.del('/api/page?name=assets');
+    await s.del('/api/folder?name=Elsewhere');
+  });
+
+  test('POST /api/page creates pages in folders, with unique names and a rev', async () => {
+    let r = await s.post('/api/page', { name: 'Binary Search', folder: 'DSA', content: 'lo hi mid' });
+    assert.equal(r.status, 201);
+    assert.equal(r.json.name, 'DSA/Binary Search');
+    assert.equal(typeof r.json.rev, 'string');
+    assert.equal(s.read('DSA', 'Binary Search.md'), 'lo hi mid');
+    assert.equal((await s.page('DSA/Binary Search')).json.rev, r.json.rev);
+
+    assert.equal((await s.post('/api/page', { folder: 'DSA' })).json.name, 'DSA/Untitled');
+    assert.equal((await s.post('/api/page', { folder: 'DSA' })).json.name, 'DSA/Untitled 2');
+    // The same name in another case is the same file on a Mac, so it gets a new name too.
+    assert.equal((await s.post('/api/page', { name: 'untitled', folder: 'DSA' })).json.name, 'DSA/untitled 3');
+    assert.equal((await s.post('/api/page', { name: 'BINARY search', folder: 'DSA', content: 'other' })).json.name, 'DSA/BINARY search 2');
+    assert.equal(s.read('DSA', 'Binary Search.md'), 'lo hi mid');
+
+    // Without a folder, a path in the name picks the folder.
+    assert.equal((await s.post('/api/page', { name: 'DSA/Graphs' })).json.name, 'DSA/Graphs');
+    // With a folder, the name is only a name: a slash in it is cleaned away.
+    assert.equal((await s.post('/api/page', { name: 'a/b', folder: 'DSA' })).json.name, 'DSA/a b');
+    r = await s.post('/api/page', { name: 'x', folder: 'Nowhere' });
+    assert.equal(r.status, 404);
+    assert.equal((await s.post('/api/page', { name: 'Nowhere/x' })).status, 404);
+    assert.ok(!s.has('Nowhere'));
+    for (const id of ['DSA/Untitled', 'DSA/Untitled 2', 'DSA/untitled 3', 'DSA/BINARY search 2', 'DSA/a b']) {
+      assert.equal((await s.del(`/api/page?name=${encodeURIComponent(id)}`)).status, 200, id);
+    }
+  });
+
+  test('"after" places a new page right after a sibling', async () => {
+    await s.post('/api/page', { name: 'Arrays', folder: 'DSA', after: 'DSA/Binary Search' });
+    const dsa = (await s.pages()).tree.find((n) => n.id === 'DSA');
+    assert.deepEqual(dsa.children.map((c) => c.id), ['DSA/Trees', 'DSA/Binary Search', 'DSA/Arrays', 'DSA/Graphs']);
+    // A sibling from another folder is ignored: the page goes to the end.
+    await s.post('/api/page', { name: 'Zed', after: 'DSA/Binary Search' });
+    assert.equal((await s.pages()).tree.at(-1).id, 'Zed');
+    await s.del('/api/page?name=Zed');
+  });
+
+  test('pages and folders come back depth-first, in sidebar order', async () => {
+    const listed = await s.pages();
+    assert.deepEqual(listed.pages, ['Welcome', 'DSA/Trees/Deep/Leaf', 'DSA/Binary Search', 'DSA/Arrays', 'DSA/Graphs']);
+    assert.deepEqual(listed.folders, ['DSA', 'DSA/Trees', 'DSA/Trees/Deep']);
+  });
+
+  test('PUT /api/order reorders one folder and answers like GET /api/pages', async () => {
+    let r = await s.put('/api/order', { parent: 'DSA', order: ['Graphs', 'Trees/', 'Arrays', 'Binary Search'] });
+    assert.equal(r.status, 200);
+    assert.deepEqual(Object.keys(r.json).sort(), ['folders', 'pages', 'tree', 'vault']);
+    assert.deepEqual(r.json.pages, ['Welcome', 'DSA/Graphs', 'DSA/Trees/Deep/Leaf', 'DSA/Arrays', 'DSA/Binary Search']);
+    assert.deepEqual(s.order().order.DSA, ['Graphs', 'Trees/', 'Arrays', 'Binary Search']);
+    assert.equal(s.order().version, 2);
+
+    // The root, in the old form (no parent): folders end in "/".
+    r = await s.put('/api/order', { order: ['DSA/', 'Welcome'] });
+    assert.deepEqual(r.json.tree.map((n) => n.id), ['DSA', 'Welcome']);
+    assert.deepEqual(s.order().order[''], ['DSA/', 'Welcome']);
+
+    // Children left out sort after the listed ones by name; unknown names are dropped;
+    // a full id is forgiven.
+    r = await s.put('/api/order', { parent: 'DSA', order: ['DSA/Binary Search', 'ghost', 42, 'Binary Search'] });
+    assert.deepEqual(r.json.tree[0].children.map((c) => c.name), ['Binary Search', 'Arrays', 'Graphs', 'Trees']);
+    assert.deepEqual(s.order().order.DSA, ['Binary Search']);
+
+    assert.equal((await s.put('/api/order', { parent: 'Nowhere', order: [] })).status, 404);
+    assert.equal((await s.put('/api/order', { parent: 'DSA' })).status, 400);
+    assert.equal((await s.put('/api/order', { parent: '../', order: [] })).status, 404);
+    await s.put('/api/order', { order: ['Welcome', 'DSA/'] });
+    await s.put('/api/order', { parent: 'DSA', order: ['Trees/', 'Binary Search', 'Arrays', 'Graphs'] });
+  });
+
+  test('renaming a page keeps its place; a new folder in "to" moves it', async () => {
+    let r = await s.post('/api/page/rename', { from: 'DSA/Binary Search', to: 'DSA/Bisect' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { name: 'DSA/Bisect' });
+    assert.ok(s.has('DSA', 'Bisect.md') && !s.has('DSA', 'Binary Search.md'));
+    assert.deepEqual(s.order().order.DSA, ['Trees/', 'Bisect', 'Arrays', 'Graphs']);
+
+    r = await s.post('/api/page/rename', { from: 'DSA/Bisect', to: 'DSA/Trees/Binary Search' });
+    assert.deepEqual(r.json, { name: 'DSA/Trees/Binary Search' });
+    assert.ok(s.has('DSA', 'Trees', 'Binary Search.md'));
+    assert.deepEqual(s.order().order.DSA, ['Trees/', 'Arrays', 'Graphs']);
+    assert.deepEqual(s.order().order['DSA/Trees'], ['Deep/', 'Binary Search']);
+
+    r = await s.post('/api/page/rename', { from: 'DSA/Trees/Binary Search', to: 'Binary Search' });
+    assert.deepEqual(r.json, { name: 'Binary Search' });
+    assert.deepEqual(s.order().order[''], ['Welcome', 'DSA/', 'Binary Search']);
+    await s.post('/api/page/rename', { from: 'Binary Search', to: 'DSA/Binary Search' });
+    await s.put('/api/order', { parent: 'DSA', order: ['Trees/', 'Binary Search', 'Arrays', 'Graphs'] });
+
+    assert.equal((await s.post('/api/page/rename', { from: 'DSA/Nope', to: 'DSA/Yes' })).status, 404);
+    assert.equal((await s.post('/api/page/rename', { from: 'DSA/Arrays', to: 'Nowhere/Arrays' })).status, 404);
+    assert.equal((await s.post('/api/page/rename', { from: 'DSA/Arrays', to: 'DSA/' })).status, 400);
+    assert.deepEqual((await s.post('/api/page/rename', { from: 'DSA/Arrays', to: 'DSA/Arrays' })).json, { name: 'DSA/Arrays' });
+  });
+
+  test('a rename never overwrites: clashes are 409, in any case', async () => {
+    const before = s.read('DSA', 'Graphs.md');
+    await s.save('DSA/Arrays', 'arrays text');
+    for (const to of ['DSA/Graphs', 'DSA/graphs', 'DSA/GRAPHS']) {
+      const r = await s.post('/api/page/rename', { from: 'DSA/Arrays', to });
+      assert.equal(r.status, 409, to);
+      assert.match(r.json.error, /already exists/);
+    }
+    assert.equal((await s.post('/api/page/rename', { from: 'Welcome', to: 'DSA/graphs' })).status, 409);
+    assert.equal(s.read('DSA', 'Graphs.md'), before);
+    assert.equal(s.read('DSA', 'Arrays.md'), 'arrays text');
+  });
+
+  test('a case-only rename works and really renames the file', async () => {
+    const r = await s.post('/api/page/rename', { from: 'DSA/Arrays', to: 'DSA/ARRAYS' });
+    assert.deepEqual(r.json, { name: 'DSA/ARRAYS' });
+    assert.ok(fs.readdirSync(s.file('DSA')).includes('ARRAYS.md'));
+    assert.ok(!fs.readdirSync(s.file('DSA')).includes('Arrays.md'));
+    assert.equal(s.read('DSA', 'ARRAYS.md'), 'arrays text');
+    assert.deepEqual(s.order().order.DSA, ['Trees/', 'Binary Search', 'ARRAYS', 'Graphs']);
+    await s.post('/api/page/rename', { from: 'DSA/ARRAYS', to: 'DSA/Arrays' });
+    assert.ok(fs.readdirSync(s.file('DSA')).includes('Arrays.md'));
+  });
+
+  test('POST /api/page/move puts a page in a folder at an index', async () => {
+    let r = await s.post('/api/page/move', { name: 'DSA/Graphs', folder: '', index: 0 });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { name: 'Graphs' });
+    assert.deepEqual((await s.pages()).tree.map((n) => n.id), ['Graphs', 'Welcome', 'DSA']);
+    assert.deepEqual(s.order().order.DSA, ['Trees/', 'Binary Search', 'Arrays']);
+
+    r = await s.post('/api/page/move', { name: 'Graphs', folder: 'DSA', index: 1 });
+    assert.deepEqual(r.json, { name: 'DSA/Graphs' });
+    assert.deepEqual(s.order().order.DSA, ['Trees/', 'Graphs', 'Binary Search', 'Arrays']);
+    assert.deepEqual(s.order().order[''], ['Welcome', 'DSA/']);
+
+    // Within its own folder a move is a reorder; without an index it changes nothing.
+    r = await s.post('/api/page/move', { name: 'DSA/Graphs', folder: 'DSA', index: 99 });
+    assert.deepEqual(r.json, { name: 'DSA/Graphs' });
+    assert.deepEqual(s.order().order.DSA, ['Trees/', 'Binary Search', 'Arrays', 'Graphs']);
+    await s.post('/api/page/move', { name: 'DSA/Graphs', folder: 'DSA' });
+    assert.deepEqual(s.order().order.DSA, ['Trees/', 'Binary Search', 'Arrays', 'Graphs']);
+
+    // No index: the end of the new folder.
+    r = await s.post('/api/page/move', { name: 'DSA/Graphs', folder: 'DSA/Trees' });
+    assert.deepEqual(r.json, { name: 'DSA/Trees/Graphs' });
+    assert.equal(s.order().order['DSA/Trees'].at(-1), 'Graphs');
+    await s.post('/api/page/move', { name: 'DSA/Trees/Graphs', folder: 'DSA' });
+
+    await s.post('/api/page', { name: 'graphs', content: 'root one' });
+    r = await s.post('/api/page/move', { name: 'DSA/Graphs', folder: '' });
+    assert.equal(r.status, 409);
+    assert.equal(s.read('graphs.md'), 'root one');
+    assert.ok(s.has('DSA', 'Graphs.md'));
+    await s.del('/api/page?name=graphs');
+    assert.equal((await s.post('/api/page/move', { name: 'DSA/Graphs', folder: 'Nowhere' })).status, 404);
+    assert.equal((await s.post('/api/page/move', { name: 'DSA/Nope', folder: '' })).status, 404);
+  });
+
+  test('POST /api/page/duplicate makes "X copy" right after X', async () => {
+    await s.save('DSA/Graphs', BOX('g1', 'graph notes'));
+    let r = await s.post('/api/page/duplicate', { name: 'DSA/Graphs' });
+    assert.equal(r.status, 201);
+    assert.equal(r.json.name, 'DSA/Graphs copy');
+    assert.equal(s.read('DSA', 'Graphs copy.md'), BOX('g1', 'graph notes'));
+    r = await s.post('/api/page/duplicate', { name: 'DSA/Graphs' });
+    assert.equal(r.json.name, 'DSA/Graphs copy 2');
+    assert.deepEqual(s.order().order.DSA, ['Trees/', 'Binary Search', 'Arrays', 'Graphs', 'Graphs copy 2', 'Graphs copy']);
+    assert.equal((await s.post('/api/page/duplicate', { name: 'DSA/Nope' })).status, 404);
+    await s.del(`/api/page?name=${encodeURIComponent('DSA/Graphs copy')}`);
+    await s.del(`/api/page?name=${encodeURIComponent('DSA/Graphs copy 2')}`);
+  });
+
+  test('renaming a folder carries its pages and its order along', async () => {
+    await s.put('/api/order', { parent: 'DSA/Trees', order: ['Deep/'] });
+    let r = await s.post('/api/folder/rename', { from: 'DSA', to: 'Algorithms' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { id: 'Algorithms' });
+    const listed = await s.pages();
+    assert.deepEqual(listed.folders, ['Algorithms', 'Algorithms/Trees', 'Algorithms/Trees/Deep']);
+    assert.deepEqual(listed.pages, ['Welcome', 'Algorithms/Trees/Deep/Leaf', 'Algorithms/Binary Search', 'Algorithms/Arrays', 'Algorithms/Graphs']);
+    const order = s.order().order;
+    assert.deepEqual(order[''], ['Welcome', 'Algorithms/']);
+    assert.deepEqual(order.Algorithms, ['Trees/', 'Binary Search', 'Arrays', 'Graphs']);
+    assert.deepEqual(order['Algorithms/Trees'], ['Deep/']);
+    assert.ok(!Object.keys(order).some((k) => k === 'DSA' || k.startsWith('DSA/')));
+
+    // Case-only rename.
+    r = await s.post('/api/folder/rename', { from: 'Algorithms', to: 'ALGORITHMS' });
+    assert.deepEqual(r.json, { id: 'ALGORITHMS' });
+    assert.ok(fs.readdirSync(s.vault).includes('ALGORITHMS'));
+    r = await s.post('/api/folder/rename', { from: 'ALGORITHMS', to: 'DSA' });
+    assert.deepEqual(r.json, { id: 'DSA' });
+  });
+
+  test('a folder can move into another, but not into itself, a clash, or too deep', async () => {
+    await s.post('/api/folder', { name: 'Box' });
+    let r = await s.post('/api/folder/rename', { from: 'DSA/Trees', to: 'Box/Trees' });
+    assert.deepEqual(r.json, { id: 'Box/Trees' });
+    assert.ok(s.has('Box', 'Trees', 'Deep', 'Leaf.md'));
+    assert.deepEqual(s.order().order['Box/Trees'], ['Deep/']);
+    assert.deepEqual(s.order().order.Box, ['Trees/']);
+    assert.ok(!s.order().order.DSA.includes('Trees/'));
+
+    assert.equal((await s.post('/api/folder/rename', { from: 'Box', to: 'Box/Trees/Box' })).status, 400);
+    assert.equal((await s.post('/api/folder/rename', { from: 'Box', to: 'Box/Inner' })).status, 400);
+    // Box holds two more levels, so it cannot go two levels down.
+    await s.post('/api/folder', { name: 'Sub', parent: 'DSA' });
+    r = await s.post('/api/folder/rename', { from: 'Box', to: 'DSA/Sub/Box' });
+    assert.equal(r.status, 400);
+    assert.match(r.json.error, /3 deep/);
+    assert.ok(s.has('Box', 'Trees'));
+
+    await s.post('/api/folder', { name: 'trees', parent: 'DSA' });
+    r = await s.post('/api/folder/rename', { from: 'Box/Trees', to: 'DSA/Trees' });
+    assert.equal(r.status, 409);
+    assert.match(r.json.error, /already exists/);
+    assert.equal((await s.post('/api/folder/rename', { from: 'Nowhere', to: 'X' })).status, 404);
+    assert.equal((await s.post('/api/folder/rename', { from: '', to: 'X' })).status, 400);
+    assert.equal((await s.post('/api/folder/rename', { from: 'Box', to: 'Nowhere/Box' })).status, 404);
+    await s.del('/api/folder?name=DSA/trees');
+    await s.del('/api/folder?name=DSA/Sub');
+
+    // Back where it was, first in DSA (the optional index).
+    r = await s.post('/api/folder/rename', { from: 'Box/Trees', to: 'DSA/Trees', index: 0 });
+    assert.deepEqual(r.json, { id: 'DSA/Trees' });
+    assert.deepEqual(s.order().order.DSA, ['Trees/', 'Binary Search', 'Arrays', 'Graphs']);
+    await s.del('/api/folder?name=Box');
+  });
+
+  test('deleting a folder trashes it with its pages; restoring brings it all back', async () => {
+    const beforeTree = (await s.pages()).tree;
+    const leaf = s.read('DSA', 'Trees', 'Deep', 'Leaf.md');
+    let r = await s.del('/api/folder?name=DSA');
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { ok: true, pages: 4 });
+    assert.ok(!s.has('DSA'));
+    assert.deepEqual((await s.pages()).pages, ['Welcome']);
+    assert.deepEqual((await s.pages()).folders, []);
+    assert.deepEqual(Object.keys(s.order().order), ['']);
+
+    const { items } = (await s.get('/api/trash')).json;
+    const item = items.find((i) => i.from === 'DSA');
+    assert.equal(item.kind, 'folder');
+    assert.equal(item.name, 'DSA');
+    assert.equal(item.pages, 4);
+    assert.ok(!Number.isNaN(Date.parse(item.deletedAt)));
+    assert.ok(fs.statSync(s.file('.trash', item.id)).isDirectory());
+
+    r = await s.post('/api/trash/restore', { id: item.id });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.name, 'DSA');
+    assert.equal(s.read('DSA', 'Trees', 'Deep', 'Leaf.md'), leaf);
+    const strip = (nodes) => nodes.map((n) => (n.children ? { id: n.id, children: strip(n.children) } : { id: n.id }));
+    assert.deepEqual(strip((await s.pages()).tree), strip(beforeTree));
+    assert.ok(!(await s.get('/api/trash')).json.items.some((i) => i.id === item.id));
+
+    assert.equal((await s.del('/api/folder?name=Nowhere')).status, 404);
+    assert.equal((await s.del('/api/folder?name=')).status, 400);
+    assert.equal((await s.del('/api/folder')).status, 400);
+    assert.ok(s.has('Welcome.md'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('path safety', () => {
+  let s;
+  let outside;
+  before(async () => {
+    s = await start({
+      prepare: (vault, home) => {
+        fs.writeFileSync(path.join(home, 'outside.md'), 'OUTSIDE SECRET');
+        fs.mkdirSync(path.join(home, 'outdir'));
+        fs.writeFileSync(path.join(home, 'outdir', 'note.md'), 'OUTSIDE SECRET');
+        fs.writeFileSync(path.join(vault, 'Welcome.md'), 'welcome');
+        fs.writeFileSync(path.join(vault, '.secret.md'), 'HIDDEN SECRET');
+        fs.mkdirSync(path.join(vault, '.hidden'));
+        fs.writeFileSync(path.join(vault, '.hidden', 'note.md'), 'HIDDEN SECRET');
+        fs.mkdirSync(path.join(vault, 'assets'));
+        fs.writeFileSync(path.join(vault, 'assets', 'inside.md'), 'ASSET SECRET');
+        fs.mkdirSync(path.join(vault, 'Real'));
+        fs.writeFileSync(path.join(vault, 'Real', 'Page.md'), 'real page');
+        // Links out of the vault must not be followed.
+        fs.symlinkSync(path.join(home, 'outdir'), path.join(vault, 'Linked'));
+        fs.symlinkSync(path.join(home, 'outside.md'), path.join(vault, 'LinkedPage.md'));
+      },
+    });
+    outside = path.join(s.home, 'outside');
+  });
+
+  const evil = () => [
+    '../outside', '..', '.', '../', '/..', '../../outside', 'Real/../../outside', 'Real/../Welcome', 'Real/..',
+    '..\\outside', '..%2foutside', '%2e%2e%2foutside', '%2e%2e/outside', './Welcome', 'Real/./Page',
+    outside, `/${outside}`, '/Welcome', '//Welcome', 'Real//Page', 'Welcome/', '/',
+    '.secret', '.hidden/note', '.trash/x', '.canvas-notes/order', '.canvas-notes/settings', 'Real/.secret',
+    'assets/inside', 'Assets/inside', 'ASSETS/inside', 'assets', 'assets/',
+    'Linked/note', 'LinkedPage', 'Welcome\u0000', '..\u0000', 'Real/Page\u0000/x', 'C:\\Windows\\win', '~/outside',
+    'a/b/c/d/e/f/g/h/i/j/k/l', ' ', '',
+  ];
+
+  test('no evil id reads, writes, moves or deletes anything', async () => {
+    const vaultBefore = snapshot(s.vault);
+    const homeBefore = fs.readdirSync(s.home).sort();
+    const q = encodeURIComponent;
+    for (const id of evil()) {
+      const tries = [
+        ['GET', `/api/page?name=${q(id)}`],
+        ['PUT', `/api/page?name=${q(id)}`, { content: 'pwned' }],
+        ['DELETE', `/api/page?name=${q(id)}`],
+        ['POST', '/api/page/rename', { from: id, to: 'Stolen' }],
+        ['POST', '/api/page/move', { name: id, folder: '' }],
+        ['POST', '/api/page/move', { name: 'Welcome', folder: id || '..' }],
+        ['POST', '/api/page/duplicate', { name: id }],
+        ['POST', '/api/page', { name: 'x', folder: id || '..' }],
+        ['POST', '/api/folder', { name: 'x', parent: id || '..' }],
+        ['POST', '/api/folder/rename', { from: id, to: 'Stolen' }],
+        ['POST', '/api/folder/rename', { from: 'Real', to: `${id || '..'}/Stolen` }],
+        ['DELETE', `/api/folder?name=${q(id)}`],
+        ['PUT', '/api/order', { parent: id || '..', order: [] }],
+        ['POST', '/api/trash/restore', { id }],
+        ['DELETE', `/api/trash?id=${q(id)}`],
+      ];
+      for (const [method, url, body] of tries) {
+        const r = await s.call(method, url, body);
+        const what = `${method} ${url} ${JSON.stringify(body || '')} for ${JSON.stringify(id)}`;
+        assert.ok(r.status === 400 || r.status === 404, `${what} answered ${r.status} ${r.text}`);
+        assert.ok(!/SECRET/.test(r.text), `${what} leaked a file`);
+      }
+    }
+    assert.deepEqual(snapshot(s.vault), vaultBefore);
+    assert.deepEqual(fs.readdirSync(s.home).sort(), homeBefore);
+    assert.equal(fs.readFileSync(`${outside}.md`, 'utf8'), 'OUTSIDE SECRET');
+  });
+
+  test('raw encoded slashes and dots in the query do not get through either', async () => {
+    for (const raw of ['..%2Foutside', '%2e%2e%2Foutside', '..%5Coutside', '%252e%252e%252foutside', '.%2e/outside', 'Real%2F..%2F..%2Foutside', '%2Fetc%2Fpasswd', '%00']) {
+      const r = await s.get(`/api/page?name=${raw}`);
+      assert.ok(r.status === 400 || r.status === 404, `${raw} answered ${r.status}`);
+      assert.ok(!/SECRET/.test(r.text));
+    }
+    for (const url of ['/files/..%2Foutside.md', '/files/%2e%2e/outside.md', '/files/.secret.md', '/files/.hidden/note.md', '/files/Real/..%2F..%2Foutside.md', '/embed/..%2Foutside.md']) {
+      const r = await s.get(url);
+      assert.equal(r.status, 404, url);
+      assert.ok(!/SECRET/.test(r.text));
+    }
+  });
+
+  test('new names are cleaned, so they can only ever land inside the vault', async () => {
+    const homeBefore = fs.readdirSync(s.home).sort();
+    const made = [];
+    for (const name of ['../escape', '..\\escape', '.dotted', '/abs/olute', 'a\u0000b', '....', 'x/../../y']) {
+      for (const [url, body] of [
+        ['/api/page', { name, folder: '' }], ['/api/folder', { name }],
+        ['/api/page/rename', { from: 'Real/Page', to: `Real/${name.replace(/\//g, '\\')}` }],
+      ]) {
+        const r = await s.post(url, body);
+        if (r.status >= 400) { assert.equal(r.status, 400, `${url} ${name}`); continue; }
+        const id = r.json.name || r.json.id;
+        made.push(id);
+        assert.ok(id.split('/').every((part) => part && !part.startsWith('.') && !/[\\\u0000]/.test(part)), `${name} became ${id}`);
+        if (url === '/api/page/rename') await s.post(url, { from: id, to: 'Real/Page' });
+      }
+    }
+    assert.ok(made.length > 5);
+    assert.deepEqual(fs.readdirSync(s.home).sort(), homeBefore);
+    assert.ok(!fs.readdirSync(s.vault).some((n) => n.startsWith('.') && !['.secret.md', '.hidden', '.canvas-notes', '.trash'].includes(n)));
+    assert.equal(s.read('Real', 'Page.md'), 'real page');
+  });
+
+  test('hidden entries, assets and links out of the vault are never listed', async () => {
+    const listed = await s.pages();
+    assert.ok(listed.pages.includes('Welcome') && listed.pages.includes('Real/Page'));
+    for (const id of [...listed.pages, ...listed.folders]) {
+      assert.ok(!/secret|hidden|assets|Linked|inside/i.test(id), id);
+    }
+    assert.deepEqual((await s.get('/api/search?q=SECRET')).json.results, []);
+  });
+
+  test('the request guards still hold', async () => {
+    const json = { 'Content-Type': 'application/json' };
+    const send = (headers, method = 'POST') => fetch(`${s.base}/api/page`, { method, headers, body: '{"name":"Guard"}' }).then((r) => r.status);
+    assert.equal(await send(json), 403, 'no Origin');
+    assert.equal(await send({ ...json, Origin: 'http://evil.example' }), 403, 'cross origin');
+    assert.equal(await send({ ...json, Origin: 'null' }), 403, 'sandboxed embed');
+    assert.equal(await send({ ...json, Origin: s.base, 'Sec-Fetch-Site': 'cross-site' }), 403);
+    assert.equal(await send({ Origin: s.base, 'Content-Type': 'text/plain' }), 415);
+    assert.equal((await s.call('POST', '/api/page', undefined, { 'Content-Type': 'application/json' })).status, 400);
+    for (const body of ['null', '[]', '"x"', '{oops']) {
+      const r = await fetch(`${s.base}/api/page`, { method: 'POST', headers: { ...json, Origin: s.base }, body });
+      assert.equal(r.status, 400, body);
+    }
+    const wrongHost = await new Promise((resolve) => {
+      http.get({ host: '127.0.0.1', port: s.port, path: '/api/pages', headers: { Host: 'evil.example' } }, (res) => { res.resume(); resolve(res.statusCode); });
+    });
+    assert.equal(wrongHost, 403);
+    assert.ok(!(await s.pages()).pages.some((p) => p.startsWith('Guard')));
+    assert.equal((await s.get('/api/nope')).status, 404);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('revisions and conflicts', () => {
+  let s;
+  before(async () => { s = await start(); });
+
+  test('rev follows the bytes of the file', async () => {
+    const made = (await s.post('/api/page', { name: 'Rev', content: 'one' })).json;
+    const got = (await s.page('Rev')).json;
+    assert.deepEqual(got, { name: 'Rev', content: 'one', rev: made.rev });
+    const saved = await s.save('Rev', 'two');
+    assert.equal(saved.status, 200);
+    assert.equal(saved.json.ok, true);
+    assert.notEqual(saved.json.rev, made.rev);
+    assert.equal((await s.page('Rev')).json.rev, saved.json.rev);
+    // The same bytes give the same rev again; an edit on disk changes it.
+    assert.equal((await s.save('Rev', 'one')).json.rev, made.rev);
+    fs.writeFileSync(s.file('Rev.md'), 'edited in another app');
+    const after = (await s.page('Rev')).json;
+    assert.notEqual(after.rev, made.rev);
+    assert.equal(after.content, 'edited in another app');
+  });
+
+  test('a save with a stale baseRev is refused with the current file', async () => {
+    await s.save('Rev', 'start');
+    const phone = (await s.page('Rev')).json;
+    const laptop = (await s.page('Rev')).json;
+    const first = await s.save('Rev', 'from the laptop', laptop.rev);
+    assert.equal(first.status, 200);
+
+    const second = await s.save('Rev', 'from the phone', phone.rev);
+    assert.equal(second.status, 409);
+    assert.equal(second.json.conflict, true);
+    assert.equal(typeof second.json.error, 'string');
+    assert.equal(second.json.content, 'from the laptop');
+    assert.equal(second.json.rev, first.json.rev);
+    assert.equal(s.read('Rev.md'), 'from the laptop');
+
+    // Having seen the other side's text, the phone can save on top of it.
+    const third = await s.save('Rev', 'from the laptop\nand the phone', second.json.rev);
+    assert.equal(third.status, 200);
+    assert.equal(s.read('Rev.md'), 'from the laptop\nand the phone');
+  });
+
+  test('an edit made outside the app is a conflict too', async () => {
+    const mine = (await s.page('Rev')).json;
+    fs.writeFileSync(s.file('Rev.md'), 'obsidian was here');
+    const r = await s.save('Rev', 'mine', mine.rev);
+    assert.equal(r.status, 409);
+    assert.equal(r.json.content, 'obsidian was here');
+    assert.equal(s.read('Rev.md'), 'obsidian was here');
+  });
+
+  test('no baseRev overwrites, as before; the same text again is never a conflict', async () => {
+    const r = await s.save('Rev', 'old client');
+    assert.equal(r.status, 200);
+    assert.equal(s.read('Rev.md'), 'old client');
+    // A retry after a lost answer: stale baseRev, but the file already holds this text.
+    const again = await s.save('Rev', 'old client', 'stale-rev');
+    assert.equal(again.status, 200);
+    assert.equal(again.json.rev, r.json.rev);
+    assert.equal((await s.save('Rev', 'x', null)).status, 200);
+  });
+
+  test('saving needs content and an existing page', async () => {
+    assert.equal((await s.put('/api/page?name=Rev', {})).status, 400);
+    assert.equal((await s.put('/api/page?name=Rev', { content: 5 })).status, 400);
+    assert.equal((await s.save('Missing', 'x')).status, 404);
+    assert.ok(!s.has('Missing.md'));
+    assert.equal((await s.put('/api/page', { content: 'x' })).status, 400);
+    assert.equal((await s.page('Missing')).status, 404);
+  });
+
+  test('many saves at once never interleave or leave temp files', async () => {
+    await s.post('/api/page', { name: 'Busy', folder: '' });
+    const texts = Array.from({ length: 40 }, (_, i) => `${String(i).padStart(2, '0')} `.repeat(20000));
+    const results = await Promise.all(texts.map((t) => s.save('Busy', t)));
+    assert.ok(results.every((r) => r.status === 200));
+    const final = s.read('Busy.md');
+    assert.ok(texts.includes(final), 'the file is exactly one of the saved texts');
+    assert.equal((await s.page('Busy')).json.rev, results[texts.indexOf(final)].json.rev);
+    assert.deepEqual(fs.readdirSync(s.vault).filter((n) => n.endsWith('.tmp')), []);
+  });
+
+  test('of many saves from the same base, exactly one wins', async () => {
+    const base = (await s.page('Busy')).json.rev;
+    const results = await Promise.all(Array.from({ length: 25 }, (_, i) => s.save('Busy', `writer ${i}`, base)));
+    const won = results.filter((r) => r.status === 200);
+    const lost = results.filter((r) => r.status === 409);
+    assert.equal(won.length, 1);
+    assert.equal(lost.length, 24);
+    const winner = `writer ${results.indexOf(won[0])}`;
+    assert.equal(s.read('Busy.md'), winner);
+    assert.ok(lost.every((r) => r.json.content === winner && r.json.rev === won[0].json.rev));
+  });
+
+  test('many creates at once all get their own name and a place in the order', async () => {
+    const results = await Promise.all(Array.from({ length: 30 }, (_, i) => s.post('/api/page', { name: 'Same', content: `#${i}` })));
+    assert.ok(results.every((r) => r.status === 201));
+    const names = results.map((r) => r.json.name);
+    assert.equal(new Set(names.map((n) => n.toLowerCase())).size, 30);
+    results.forEach((r, i) => assert.equal(s.read(`${r.json.name}.md`), `#${i}`));
+    const order = s.order().order[''];
+    assert.ok(names.every((n) => order.includes(n)));
+    assert.equal(new Set(order).size, order.length);
+    // A mix of changes at once still leaves a consistent order file.
+    await Promise.all(names.map((n, i) => (i % 3 === 0 ? s.del(`/api/page?name=${encodeURIComponent(n)}`)
+      : i % 3 === 1 ? s.post('/api/page/rename', { from: n, to: `Renamed ${i}` })
+        : s.post('/api/page/duplicate', { name: n }))));
+    const listed = await s.pages();
+    const after = s.order().order[''];
+    assert.deepEqual([...after].sort(), [...listed.pages].sort());
+    assert.equal(listed.pages.filter((p) => p.startsWith('Renamed ')).length, 10);
+    assert.equal((await s.get('/api/trash')).json.items.length, 10);
+  });
+
+  test('uploads of the same name at once never overwrite each other', async () => {
+    const results = await Promise.all(Array.from({ length: 12 }, (_, i) => s.call('POST', '/api/asset?name=shot.png', Buffer.from(`image ${i}`))));
+    assert.ok(results.every((r) => r.status === 201), results.map((r) => r.status).join());
+    assert.equal(new Set(results.map((r) => r.json.name)).size, 12);
+    results.forEach((r, i) => assert.equal(s.read(r.json.path), `image ${i}`));
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('trash', () => {
+  let s;
+  const LEGACY = 'Old note 2025-01-02T03-04-05-678Z.md';
+  before(async () => {
+    s = await start({
+      prepare: (vault) => {
+        fs.writeFileSync(path.join(vault, 'Welcome.md'), 'welcome');
+        fs.mkdirSync(path.join(vault, '.trash'));
+        fs.writeFileSync(path.join(vault, '.trash', LEGACY), 'from the old version');
+        fs.writeFileSync(path.join(vault, '.trash', 'Dropped in.md'), 'by hand');
+        fs.writeFileSync(path.join(vault, '.trash', 'picture.png'), 'not a page');
+      },
+    });
+  });
+  const trash = async () => (await s.get('/api/trash')).json.items;
+
+  test('entries from the old version are listed', async () => {
+    const items = await trash();
+    assert.deepEqual(items.find((i) => i.id === LEGACY), {
+      id: LEGACY, name: 'Old note', kind: 'page', from: 'Old note', deletedAt: '2025-01-02T03:04:05.678Z',
+    });
+    const dropped = items.find((i) => i.id === 'Dropped in.md');
+    assert.equal(dropped.from, 'Dropped in');
+    assert.ok(!Number.isNaN(Date.parse(dropped.deletedAt)));
+    assert.equal(items.length, 2);
+  });
+
+  test('a deleted page goes to .trash under its name and remembers its folder', async () => {
+    await s.post('/api/folder', { name: 'Work' });
+    for (const name of ['A', 'B', 'C']) await s.post('/api/page', { name, folder: 'Work', content: `page ${name}` });
+    const r = await s.del(`/api/page?name=${encodeURIComponent('Work/B')}`);
+    assert.deepEqual(r.json, { ok: true });
+    assert.ok(!s.has('Work', 'B.md'));
+    assert.deepEqual(s.order().order.Work, ['A', 'C']);
+    const files = fs.readdirSync(s.file('.trash'));
+    assert.ok(files.some((f) => /^B \d{4}-\d\d-\d\dT[\d-]+Z\.md$/.test(f)), files.join());
+
+    const items = await trash();
+    assert.equal(items[0].from, 'Work/B', 'newest first');
+    assert.deepEqual(Object.keys(items[0]).sort(), ['deletedAt', 'from', 'id', 'kind', 'name']);
+    assert.equal(items[0].name, 'B');
+    assert.equal(items[0].kind, 'page');
+    assert.ok(Date.now() - Date.parse(items[0].deletedAt) < 60000);
+    assert.equal(items.at(-1).id, LEGACY, 'oldest last');
+    assert.equal((await s.del('/api/page?name=Work/B')).status, 404);
+  });
+
+  test('restore puts a page back where it was, in its old place', async () => {
+    const item = (await trash())[0];
+    const r = await s.post('/api/trash/restore', { id: item.id });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.name, 'Work/B');
+    assert.equal(s.read('Work', 'B.md'), 'page B');
+    assert.deepEqual(s.order().order.Work, ['A', 'B', 'C']);
+    assert.ok(!(await trash()).some((i) => i.id === item.id));
+    assert.equal((await s.post('/api/trash/restore', { id: item.id })).status, 404);
+  });
+
+  test('restore picks a free name when the old one is taken, in any case', async () => {
+    await s.del('/api/page?name=Work/A');
+    await s.post('/api/page', { name: 'a', folder: 'Work', content: 'the new a' });
+    const item = (await trash()).find((i) => i.from === 'Work/A');
+    const r = await s.post('/api/trash/restore', { id: item.id });
+    assert.equal(r.json.name, 'Work/A 2');
+    assert.equal(s.read('Work', 'A 2.md'), 'page A');
+    assert.equal(s.read('Work', 'a.md'), 'the new a');
+  });
+
+  test('restore makes the folder again when it is gone', async () => {
+    await s.post('/api/folder', { name: 'Inner', parent: 'Work' });
+    await s.post('/api/page', { name: 'Deep one', folder: 'Work/Inner', content: 'deep' });
+    await s.del(`/api/page?name=${encodeURIComponent('Work/Inner/Deep one')}`);
+    assert.deepEqual((await s.del('/api/folder?name=Work')).json, { ok: true, pages: 4 });
+    const item = (await trash()).find((i) => i.from === 'Work/Inner/Deep one');
+    const r = await s.post('/api/trash/restore', { id: item.id });
+    assert.equal(r.json.name, 'Work/Inner/Deep one');
+    assert.equal(s.read('Work', 'Inner', 'Deep one.md'), 'deep');
+    assert.deepEqual((await s.pages()).folders, ['Work', 'Work/Inner']);
+
+    // The folder itself comes back beside the one made meanwhile.
+    const folder = (await trash()).find((i) => i.kind === 'folder' && i.from === 'Work');
+    assert.equal(folder.pages, 4);
+    const back = await s.post('/api/trash/restore', { id: folder.id });
+    assert.equal(back.json.name, 'Work 2');
+    assert.equal(s.read('Work 2', 'C.md'), 'page C');
+    assert.deepEqual(s.order().order['Work 2'], ['a', 'A 2', 'B', 'C', 'Inner/']);
+  });
+
+  test('an old-version entry restores to the top level', async () => {
+    const r = await s.post('/api/trash/restore', { id: LEGACY });
+    assert.equal(r.json.name, 'Old note');
+    assert.equal(s.read('Old note.md'), 'from the old version');
+    assert.ok(!s.has('.trash', LEGACY));
+    assert.ok((await s.pages()).pages.includes('Old note'));
+  });
+
+  test('delete forever removes one entry; an empty id never empties the trash', async () => {
+    await s.del(`/api/page?name=${encodeURIComponent('Old note')}`);
+    await s.del(`/api/folder?name=${encodeURIComponent('Work 2')}`);
+    const before = await trash();
+    assert.ok(before.length >= 3);
+    assert.equal((await s.del('/api/trash?id=')).status, 404);
+    assert.equal((await s.del('/api/trash?id=nope.md')).status, 404);
+    assert.equal((await s.del(`/api/trash?id=${encodeURIComponent('picture.png')}`)).status, 404);
+    assert.equal((await trash()).length, before.length);
+
+    const folder = before.find((i) => i.kind === 'folder');
+    const r = await s.del(`/api/trash?id=${encodeURIComponent(folder.id)}`);
+    assert.deepEqual(r.json, { ok: true });
+    assert.ok(!s.has('.trash', folder.id));
+    assert.equal((await trash()).length, before.length - 1);
+  });
+
+  test('a damaged trash index only costs the folders things came from', async () => {
+    await s.post('/api/page', { name: 'Indexed', folder: 'Work', content: 'x' });
+    await s.del('/api/page?name=Work/Indexed');
+    fs.writeFileSync(s.file('.trash', '.index.json'), '{ not json');
+    const item = (await trash()).find((i) => i.name === 'Indexed');
+    assert.equal(item.from, 'Indexed');
+    assert.equal(item.kind, 'page');
+    // Deleting still works and rewrites the index.
+    await s.post('/api/page', { name: 'After', folder: 'Work' });
+    assert.equal((await s.del('/api/page?name=Work/After')).status, 200);
+    assert.equal((await trash()).find((i) => i.name === 'After').from, 'Work/After');
+  });
+
+  test('DELETE /api/trash empties it', async () => {
+    const count = (await trash()).length;
+    assert.ok(count >= 3);
+    const r = await s.del('/api/trash');
+    assert.deepEqual(r.json, { ok: true, removed: count });
+    assert.deepEqual(await trash(), []);
+    assert.deepEqual(fs.readdirSync(s.file('.trash')), ['picture.png']);
+    assert.deepEqual((await s.del('/api/trash')).json, { ok: true, removed: 0 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('search', () => {
+  let s;
+  before(async () => {
+    s = await start({
+      prepare: (vault) => {
+        fs.mkdirSync(path.join(vault, 'DSA'));
+        fs.writeFileSync(path.join(vault, 'Welcome.md'), `${BOX('w1', '# Hello\nThe quick brown Fox')}\n${BOX('w2', 'second box\nanother fox here')}`);
+        fs.writeFileSync(path.join(vault, 'DSA', 'Fox hunting.md'), `loose line about nothing\n${BOX('f1', 'no match here')}`);
+        fs.writeFileSync(path.join(vault, 'DSA', 'Graphs.md'), `${BOX('"g 1"', `${'pad '.repeat(100)}needle in a long line ${'pad '.repeat(100)}`)}`);
+        fs.writeFileSync(path.join(vault, '한글 노트.md'), BOX('k1', '이진 탐색은 빠르다\nCafé au lait'));
+        fs.writeFileSync(path.join(vault, 'Many.md'), BOX('m1', Array.from({ length: 30 }, (_, i) => `repeat ${i}`).join('\n')));
+        fs.writeFileSync(path.join(vault, '.hidden.md'), 'fox in hiding');
+      },
+    });
+  });
+  const search = async (q, limit) => (await s.get(`/api/search?q=${encodeURIComponent(q)}${limit ? `&limit=${limit}` : ''}`)).json.results;
+
+  test('page names come first, then lines, with the box each line is in', async () => {
+    const results = await search('fox');
+    assert.deepEqual(results, [
+      { page: 'DSA/Fox hunting', box: null, line: 0, snippet: 'Fox hunting', title: true },
+      { page: 'Welcome', box: 'w1', line: 3, snippet: 'The quick brown Fox' },
+      { page: 'Welcome', box: 'w2', line: 7, snippet: 'another fox here' },
+    ]);
+  });
+
+  test('box marker lines are skipped; loose lines have no box', async () => {
+    assert.deepEqual(await search('box id='), []);
+    assert.deepEqual(await search('x=80'), []);
+    assert.deepEqual(await search('about nothing'), [{ page: 'DSA/Fox hunting', box: null, line: 1, snippet: 'loose line about nothing' }]);
+  });
+
+  test('matching ignores case and works for Korean and accents', async () => {
+    assert.equal((await search('탐색'))[0].page, '한글 노트');
+    assert.equal((await search('탐색'))[0].box, 'k1');
+    assert.equal((await search('노트'))[0].title, true);
+    assert.equal((await search('CAFÉ'))[0].snippet, 'Café au lait');
+    // The same text typed in decomposed form (as a Mac keyboard may) still matches.
+    assert.equal((await search('Café'.normalize('NFD')))[0].snippet, 'Café au lait');
+    assert.equal((await search('탐색'.normalize('NFD'))).length, 1);
+  });
+
+  test('long lines are cut around the match; quoted box ids are read', async () => {
+    const [hit] = await search('NEEDLE');
+    assert.equal(hit.box, 'g 1');
+    assert.ok(hit.snippet.includes('needle in a long line'));
+    assert.ok(hit.snippet.length <= 162 && hit.snippet.startsWith('…') && hit.snippet.endsWith('…'));
+  });
+
+  test('limit caps the results; one page cannot take them all', async () => {
+    assert.equal((await search('repeat')).length, 10);
+    assert.equal((await search('repeat', 3)).length, 3);
+    assert.equal((await search('a', 1)).length, 1);
+    assert.equal((await search('repeat', 'lots')).length, 10);
+    assert.equal((await search('o', 100000)).length <= 200, true);
+  });
+
+  test('nothing to look for gives nothing', async () => {
+    assert.deepEqual(await search(''), []);
+    assert.deepEqual(await search('   '), []);
+    assert.deepEqual((await s.get('/api/search')).json, { results: [] });
+    assert.deepEqual(await search('zzzz-not-there'), []);
+    assert.deepEqual(await search('hiding'), []);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('notes folders from the old version, or damaged ones', () => {
+  test('the old order.json list is honoured, and kept when first rewritten', async () => {
+    const s = await start({
+      prepare: (vault) => {
+        for (const name of ['Alpha', 'Beta', 'Gamma', 'Delta']) fs.writeFileSync(path.join(vault, `${name}.md`), name);
+        fs.mkdirSync(path.join(vault, 'Folder'));
+        fs.mkdirSync(path.join(vault, '.canvas-notes'));
+        fs.writeFileSync(path.join(vault, '.canvas-notes', 'order.json'), JSON.stringify(['Gamma', 'Alpha', 'Delta', 'Beta'], null, 2));
+      },
+    });
+    const raw = s.read('.canvas-notes', 'order.json');
+    assert.deepEqual((await s.pages()).pages, ['Gamma', 'Alpha', 'Delta', 'Beta']);
+    assert.deepEqual((await s.pages()).tree.map((n) => n.id), ['Gamma', 'Alpha', 'Delta', 'Beta', 'Folder']);
+    await s.get('/api/search?q=alpha');
+    await s.page('Alpha');
+    assert.equal(s.read('.canvas-notes', 'order.json'), raw, 'reading never rewrites it');
+
+    // The old client's calls still work, and the first write moves to the new form.
+    const made = await s.post('/api/page', { name: 'New', after: 'Alpha', content: '' });
+    assert.equal(made.json.name, 'New');
+    assert.deepEqual(s.order(), { version: 2, order: { '': ['Gamma', 'Alpha', 'New', 'Delta', 'Beta', 'Folder/'] } });
+    assert.equal(s.read('.canvas-notes', 'order.v1.json'), raw);
+    const renamed = await s.post('/api/page/rename', { from: 'Delta', to: 'Delta 4' });
+    assert.deepEqual(renamed.json, { name: 'Delta 4' });
+    const reordered = await s.put('/api/order', { order: ['Beta', 'Gamma', 'Alpha', 'New', 'Delta 4'] });
+    assert.deepEqual(reordered.json.pages, ['Beta', 'Gamma', 'Alpha', 'New', 'Delta 4']);
+    assert.deepEqual((await s.del('/api/page?name=New')).json, { ok: true });
+    assert.deepEqual((await s.pages()).pages, ['Beta', 'Gamma', 'Alpha', 'Delta 4']);
+    await s.stop();
+  });
+
+  test('a damaged order.json or settings.json does not stop the server', async () => {
+    const s = await start({
+      prepare: (vault) => {
+        for (const name of ['b', 'A', 'c10', 'c9']) fs.writeFileSync(path.join(vault, `${name}.md`), name);
+        fs.mkdirSync(path.join(vault, '.canvas-notes'));
+        fs.writeFileSync(path.join(vault, '.canvas-notes', 'order.json'), '{"version":2,"order":{"":["c10"');
+        fs.writeFileSync(path.join(vault, '.canvas-notes', 'settings.json'), '\u0000\u0000garbage');
+        fs.writeFileSync(path.join(vault, '.A.md.0a1b2c3d.tmp'), 'left by a crash');
+        fs.utimesSync(path.join(vault, '.A.md.0a1b2c3d.tmp'), new Date(Date.now() - 3600e3), new Date(Date.now() - 3600e3));
+        fs.writeFileSync(path.join(vault, '.A.md.99999999.tmp'), 'a save in flight');
+      },
+    });
+    assert.deepEqual((await s.pages()).pages, ['A', 'b', 'c9', 'c10']);
+    assert.deepEqual((await s.get('/api/settings')).json, { theme: 'dark', embedTheme: true });
+    assert.deepEqual((await s.put('/api/settings', { theme: 'light' })).json, { theme: 'light', embedTheme: true });
+    assert.equal((await s.get('/')).status, 200);
+    assert.equal((await s.put('/api/order', { order: ['c10', 'A'] })).status, 200);
+    assert.deepEqual(s.order().order[''], ['c10', 'A']);
+    assert.equal(s.read('.canvas-notes', 'order.damaged.json'), '{"version":2,"order":{"":["c10"');
+    assert.ok(!s.has('.A.md.0a1b2c3d.tmp'), 'old temp files are swept at startup');
+    assert.ok(s.has('.A.md.99999999.tmp'), 'fresh ones are left alone');
+    assert.equal(s.stderr(), '');
+    await s.stop();
+  });
+
+  test('odd shapes inside order.json are ignored, not trusted', async () => {
+    const s = await start({
+      prepare: (vault) => {
+        for (const name of ['A', 'B']) fs.writeFileSync(path.join(vault, `${name}.md`), name);
+        fs.mkdirSync(path.join(vault, '__proto__'));
+        fs.writeFileSync(path.join(vault, '__proto__', 'P.md'), 'p');
+        fs.mkdirSync(path.join(vault, '.canvas-notes'));
+        fs.writeFileSync(path.join(vault, '.canvas-notes', 'order.json'),
+          '{"version":2,"order":{"":["B",7,null,"B","../x","A"],"__proto__":["P"],"ghost":"nope","gone/away":["x"]}}');
+      },
+    });
+    assert.deepEqual((await s.pages()).pages, ['B', 'A', '__proto__/P']);
+    await s.post('/api/page', { name: 'Q', folder: '__proto__' });
+    assert.deepEqual(s.order().order.__proto__, ['P', 'Q']);
+    assert.deepEqual(s.order().order[''], ['B', '../x', 'A']);
+    await s.stop();
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('names', () => {
+  let s;
+  before(async () => {
+    s = await start({
+      prepare: (vault) => {
+        fs.writeFileSync(path.join(vault, 'Welcome.md'), 'welcome');
+        // Files another app made, with names the app itself would have cleaned.
+        fs.writeFileSync(path.join(vault, 'Weird #1 [draft].md'), 'weird');
+        fs.mkdirSync(path.join(vault, 'Notes & More'));
+        fs.writeFileSync(path.join(vault, 'Notes & More', 'Q&A.md'), 'q and a');
+        fs.writeFileSync(path.join(vault, 'not a page.txt'), 'text');
+        fs.writeFileSync(path.join(vault, '.md'), 'no name');
+      },
+    });
+  });
+
+  test('Korean, emoji and accented names work for pages and folders', async () => {
+    assert.equal((await s.post('/api/folder', { name: '알고리즘' })).json.id, '알고리즘');
+    const made = await s.post('/api/page', { name: '이진 탐색 🔍', folder: '알고리즘', content: '내용' });
+    assert.equal(made.json.name, '알고리즘/이진 탐색 🔍');
+    assert.deepEqual((await s.page('알고리즘/이진 탐색 🔍')).json, { name: '알고리즘/이진 탐색 🔍', content: '내용', rev: made.json.rev });
+    assert.ok(fs.readdirSync(s.file('알고리즘')).includes('이진 탐색 🔍.md'));
+    const renamed = await s.post('/api/page/rename', { from: '알고리즘/이진 탐색 🔍', to: '알고리즘/Café Ünïcode' });
+    assert.equal(renamed.json.name, '알고리즘/Café Ünïcode');
+    assert.equal((await s.post('/api/folder/rename', { from: '알고리즘', to: '자료구조' })).json.id, '자료구조');
+    assert.deepEqual((await s.pages()).pages.filter((p) => p.includes('/Café')), ['자료구조/Café Ünïcode']);
+  });
+
+  test('decomposed (NFD) names mean the same page; ids are always NFC', async () => {
+    const nfd = '자료구조/Café Ünïcode'.normalize('NFD');
+    assert.notEqual(nfd, '자료구조/Café Ünïcode');
+    const got = await s.page(nfd);
+    assert.equal(got.status, 200);
+    assert.equal(got.json.name, '자료구조/Café Ünïcode');
+    const made = await s.post('/api/page', { name: 'Résumé 한글'.normalize('NFD') });
+    assert.equal(made.json.name, 'Résumé 한글');
+    assert.ok(fs.readdirSync(s.vault).includes('Résumé 한글.md'));
+    // A second one, typed the other way, is a clash and not a twin.
+    assert.equal((await s.post('/api/page', { name: 'Résumé 한글' })).json.name, 'Résumé 한글 2');
+    assert.equal((await s.post('/api/page/rename', { from: 'Welcome', to: 'Résumé 한글'.normalize('NFD') })).status, 409);
+    // A file whose name is decomposed on disk is listed, and opened, by its NFC id.
+    fs.writeFileSync(s.file(`${'Zoë'.normalize('NFD')}.md`), 'zoe');
+    assert.ok((await s.pages()).pages.includes('Zoë'));
+    assert.equal((await s.page('Zoë')).json.content, 'zoe');
+    assert.equal((await s.save('Zoë', 'zoe 2')).status, 200);
+    assert.equal(fs.readdirSync(s.vault).filter((n) => n.normalize('NFC') === 'Zoë.md').length, 1);
+  });
+
+  test('a page is found whatever the case, and answers with its real id', async () => {
+    const got = await s.page('WELCOME');
+    assert.equal(got.status, 200);
+    assert.equal(got.json.name, 'Welcome');
+    assert.equal((await s.page('자료구조/café ünïcode')).json.name, '자료구조/Café Ünïcode');
+    assert.equal((await s.save('welcome', 'saved by another case')).status, 200);
+    assert.equal(s.read('Welcome.md'), 'saved by another case');
+    assert.deepEqual(fs.readdirSync(s.vault).filter((n) => n.toLowerCase() === 'welcome.md'), ['Welcome.md']);
+  });
+
+  test('files made elsewhere with unusual names can be opened and renamed', async () => {
+    const listed = await s.pages();
+    assert.ok(listed.pages.includes('Weird #1 [draft]'));
+    assert.ok(listed.pages.includes('Notes & More/Q&A'));
+    assert.ok(!listed.pages.some((p) => p === '' || p.includes('not a page')));
+    assert.equal((await s.page('Weird #1 [draft]')).json.content, 'weird');
+    assert.equal((await s.save('Weird #1 [draft]', 'still weird')).status, 200);
+    assert.equal(s.read('Weird #1 [draft].md'), 'still weird');
+    // The app's own names stay clean: characters that break links or paths become spaces.
+    const renamed = await s.post('/api/page/rename', { from: 'Weird #1 [draft]', to: 'Tidy: #2 [final]?' });
+    assert.equal(renamed.json.name, 'Tidy 2 final');
+    // An old client that asks for a name with such characters still finds the cleaned page.
+    assert.equal((await s.page('Tidy: 2 final?')).json.name, 'Tidy 2 final');
+    const long = await s.post('/api/page', { name: 'x'.repeat(300) });
+    assert.equal(long.json.name, 'x'.repeat(120));
+    const longKorean = await s.post('/api/page', { name: '가'.repeat(120) });
+    assert.equal(longKorean.status, 400, 'too long for a file name: a clear error, not a crash');
+    assert.equal((await s.post('/api/page', { name: '   ' })).json.name, 'Untitled');
+    assert.equal((await s.post('/api/page', { name: '...' })).status, 400);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('links follow a rename', () => {
+  let s;
+  const LINKS = [
+    'See [[Target]] and [[Target|the target]] and [[ Target ]].',
+    'Not these: ![[Target]] `[[Target]]` [[Target 2]] [[target]] [[Other/Target]] [Target](x)',
+    '```',
+    '[[Target]] in a code block',
+    '```',
+    '[[Target]]',
+  ].join('\n');
+  before(async () => {
+    s = await start({
+      prepare: (vault) => {
+        fs.mkdirSync(path.join(vault, 'Old'));
+        fs.mkdirSync(path.join(vault, 'Other'));
+        fs.writeFileSync(path.join(vault, 'Target.md'), 'I link to myself: [[Target]]');
+        fs.writeFileSync(path.join(vault, 'Linker.md'), BOX('a1', LINKS));
+        fs.writeFileSync(path.join(vault, 'Other', 'Deep linker.md'), 'x [[Target]] y [[Old/Inside]] z [[Old/Sub/Leaf|leaf]] [[Old]] [[Older/Inside]]');
+        fs.writeFileSync(path.join(vault, 'Old', 'Inside.md'), 'inside');
+        fs.writeFileSync(path.join(vault, 'Binary.md'), Buffer.concat([Buffer.from('[[Target]] '), Buffer.from([0xff, 0xfe, 0xfd])]));
+        fs.writeFileSync(path.join(vault, 'Untouched.md'), 'no links here');
+      },
+    });
+  });
+
+  test('renaming a page updates exact [[links]] to it and nothing else', async () => {
+    const untouched = fs.statSync(s.file('Untouched.md')).mtimeMs;
+    const binary = fs.readFileSync(s.file('Binary.md'));
+    assert.equal((await s.post('/api/page/rename', { from: 'Target', to: 'Goal' })).json.name, 'Goal');
+    assert.equal(s.read('Linker.md'), BOX('a1', [
+      'See [[Goal]] and [[Goal|the target]] and [[ Goal ]].',
+      'Not these: ![[Target]] `[[Target]]` [[Target 2]] [[target]] [[Other/Target]] [Target](x)',
+      '```',
+      '[[Target]] in a code block',
+      '```',
+      '[[Goal]]',
+    ].join('\n')));
+    assert.equal(s.read('Goal.md'), 'I link to myself: [[Goal]]');
+    assert.ok(s.read('Other', 'Deep linker.md').startsWith('x [[Goal]] y'));
+    assert.equal(fs.statSync(s.file('Untouched.md')).mtimeMs, untouched, 'pages without the link are not rewritten');
+    assert.ok(fs.readFileSync(s.file('Binary.md')).equals(binary), 'a file that is not clean UTF-8 is left alone');
+  });
+
+  test('moving a page, and renaming a folder, update links by id', async () => {
+    assert.equal((await s.post('/api/page/move', { name: 'Goal', folder: 'Other' })).json.name, 'Other/Goal');
+    assert.ok(s.read('Linker.md').includes('See [[Other/Goal]] and [[Other/Goal|the target]]'));
+    assert.equal(s.read('Other', 'Goal.md'), 'I link to myself: [[Other/Goal]]');
+
+    assert.equal((await s.post('/api/folder/rename', { from: 'Old', to: 'New' })).json.id, 'New');
+    assert.equal(s.read('Other', 'Deep linker.md'), 'x [[Other/Goal]] y [[New/Inside]] z [[New/Sub/Leaf|leaf]] [[Old]] [[Older/Inside]]');
+    assert.deepEqual(fs.readdirSync(s.vault).filter((n) => n.endsWith('.tmp')), []);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('change events', () => {
+  test('changes inside folders are announced; hidden and temp files are not', async () => {
+    const s = await start({
+      prepare: (vault) => {
+        fs.mkdirSync(path.join(vault, 'DSA', 'Trees'), { recursive: true });
+        fs.writeFileSync(path.join(vault, 'DSA', 'Trees', 'Page.md'), 'one');
+      },
+    });
+    const ev = events(s);
+    await ev.ready;
+    await sleep(400); // let the events from starting up settle
+
+    let wait = ev.next();
+    fs.writeFileSync(s.file('DSA', 'Trees', 'Page.md'), 'edited in another app');
+    assert.equal(await wait, true, 'an outside edit deep in a folder');
+    await sleep(400);
+
+    wait = ev.next();
+    await s.save('DSA/Trees/Page', 'saved through the API');
+    assert.equal(await wait, true, 'a save through the API');
+    await sleep(400);
+
+    wait = ev.next();
+    await s.post('/api/folder', { name: 'Empty', parent: 'DSA' });
+    assert.equal(await wait, true, 'a new folder');
+    await sleep(400);
+
+    wait = ev.next(900);
+    fs.writeFileSync(s.file('DSA', 'Trees', '.Page.md.0a1b2c3d.tmp'), 'temp');
+    fs.rmSync(s.file('DSA', 'Trees', '.Page.md.0a1b2c3d.tmp'));
+    fs.mkdirSync(s.file('.trash'), { recursive: true });
+    fs.writeFileSync(s.file('.trash', 'x.md'), 'trash');
+    fs.writeFileSync(s.file('.canvas-notes-scratch'), 'hidden');
+    assert.equal(await wait, false, 'hidden files, temp files and the trash stay quiet');
+
+    // One burst of changes is one event, not one per file.
+    const seen = ev.count();
+    wait = ev.next();
+    for (let i = 0; i < 10; i++) fs.writeFileSync(s.file('DSA', `Burst ${i}.md`), 'b');
+    await wait;
+    await sleep(500);
+    assert.ok(ev.count() - seen <= 3, `a burst made ${ev.count() - seen} events`);
+    ev.close();
+    await s.stop();
+  });
+
+  test('watching folder by folder (older Node on Linux) hears the same changes', async () => {
+    const s = await start({
+      env: { NOTES_WATCH: 'folders' },
+      prepare: (vault) => {
+        fs.mkdirSync(path.join(vault, 'DSA', 'Trees'), { recursive: true });
+        fs.writeFileSync(path.join(vault, 'DSA', 'Trees', 'Page.md'), 'one');
+      },
+    });
+    const ev = events(s);
+    await ev.ready;
+    await sleep(500);
+    let wait = ev.next();
+    fs.writeFileSync(s.file('DSA', 'Trees', 'Page.md'), 'edited in another app');
+    assert.equal(await wait, true, 'an outside edit deep in a folder');
+    await sleep(400);
+
+    // A folder made later is watched too.
+    wait = ev.next();
+    fs.mkdirSync(s.file('DSA', 'Later'));
+    assert.equal(await wait, true);
+    await sleep(900);
+    wait = ev.next();
+    fs.writeFileSync(s.file('DSA', 'Later', 'New.md'), 'new');
+    assert.equal(await wait, true, 'a page in a folder made after startup');
+    await sleep(400);
+
+    wait = ev.next(900);
+    fs.writeFileSync(s.file('DSA', 'Later', '.New.md.0a1b2c3d.tmp'), 'temp');
+    assert.equal(await wait, false);
+    ev.close();
+    await s.stop();
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('the rest of the API still works', () => {
+  let s;
+  before(async () => { s = await start(); });
+
+  test('the first run makes a Welcome page; a vault with pages only in folders gets none', async () => {
+    assert.ok(s.has('Welcome.md') && s.has('assets', 'welcome-demo.html'));
+    const t = await start({
+      prepare: (vault) => {
+        fs.mkdirSync(path.join(vault, 'Only'));
+        fs.writeFileSync(path.join(vault, 'Only', 'Page.md'), 'p');
+      },
+    });
+    assert.deepEqual((await t.pages()).pages, ['Only/Page']);
+    assert.ok(!t.has('Welcome.md'));
+    await t.stop();
+  });
+
+  test('the old client calls answer in shapes it understands', async () => {
+    const created = await s.post('/api/page', { name: 'Untitled', after: 'Welcome', content: '' });
+    assert.equal(created.status, 201);
+    assert.equal(created.json.name, 'Untitled');
+    const saved = await s.put('/api/page?name=Untitled', { content: 'text' });
+    assert.equal(saved.json.ok, true);
+    const got = await s.page('Untitled');
+    assert.equal(got.json.name, 'Untitled');
+    assert.equal(got.json.content, 'text');
+    assert.deepEqual((await s.post('/api/page/rename', { from: 'Untitled', to: 'Project ideas' })).json, { name: 'Project ideas' });
+    const clash = await s.post('/api/page/rename', { from: 'Project ideas', to: 'welcome' });
+    assert.equal(clash.status, 409);
+    assert.equal(clash.json.error, 'A page named “welcome” already exists.');
+    const order = await s.put('/api/order', { order: ['Project ideas', 'Welcome'] });
+    assert.deepEqual(order.json.pages, ['Project ideas', 'Welcome']);
+    assert.deepEqual((await s.del('/api/page?name=Project%20ideas')).json, { ok: true });
+    assert.ok(fs.readdirSync(s.file('.trash')).some((f) => f.startsWith('Project ideas')));
+    assert.deepEqual((await s.pages()).pages, ['Welcome']);
+  });
+
+  test('settings and uploads are unchanged', async () => {
+    assert.deepEqual((await s.get('/api/settings')).json, { theme: 'dark', embedTheme: true });
+    assert.equal((await s.put('/api/settings', { theme: 'neon' })).status, 400);
+    assert.deepEqual((await s.put('/api/settings', { embedTheme: false })).json, { theme: 'dark', embedTheme: false });
+    const up = await s.call('POST', `/api/asset?name=${encodeURIComponent('../../evil name.PNG')}`, Buffer.from('png'));
+    assert.deepEqual(up.json, { path: 'assets/evil name.png', name: 'evil name.png' });
+    assert.equal((await s.get('/files/assets/evil%20name.png')).text, 'png');
+    assert.equal((await s.get('/files/Welcome.md')).status, 200);
+  });
+});

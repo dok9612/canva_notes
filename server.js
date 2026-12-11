@@ -29,9 +29,7 @@ const START_PORT = Number(opt('port') || process.env.PORT || 4747);
 const OPEN = args.includes('--open');
 const PUBLIC = path.join(__dirname, 'public');
 const META_DIR = path.join(VAULT, '.canvas-notes');
-const ORDER_FILE = path.join(META_DIR, 'order.json');
 const SETTINGS_FILE = path.join(META_DIR, 'settings.json');
-const TRASH_DIR = path.join(VAULT, '.trash');
 const ASSETS = 'assets';
 const MAX_UPLOAD = 500 * 1024 * 1024;
 const MAX_JSON = 50 * 1024 * 1024;
@@ -76,7 +74,6 @@ function cleanPageName(raw) {
   if (!name) throw new HttpError(400, 'A page needs a name.');
   return name;
 }
-const pageFile = (name) => path.join(VAULT, `${cleanPageName(name)}.md`);
 
 // Resolve a vault-relative path, refusing anything outside the vault or hidden.
 function vaultPath(rel) {
@@ -93,48 +90,60 @@ async function exists(p) {
   try { await fsp.access(p); return true; } catch { return false; }
 }
 
+// Replace a file in one step: readers see the old bytes or the new, never half of each.
+// The data is flushed to disk before the swap, so a power cut cannot leave an empty file.
 async function writeAtomic(file, data) {
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${crypto.randomBytes(4).toString('hex')}.tmp`);
+  const dir = path.dirname(file);
+  // The hidden temp name is kept short, so a long page name still fits beside its suffix.
+  const tmp = path.join(dir, `.${path.basename(file).slice(0, 60)}.${crypto.randomBytes(4).toString('hex')}.tmp`);
   try {
-    await fsp.writeFile(tmp, data);
+    const fh = await fsp.open(tmp, 'w');
+    try {
+      await fh.writeFile(data);
+      await fh.sync();
+    } finally { await fh.close(); }
     await fsp.rename(tmp, file);
   } catch (err) {
     await fsp.rm(tmp, { force: true });
     throw err;
   }
+  // Make the rename itself durable where the system allows it (not on Windows).
+  try {
+    const dh = await fsp.open(dir, 'r');
+    try { await dh.sync(); } finally { await dh.close(); }
+  } catch { /* best effort */ }
 }
 
-async function readOrder() {
-  try {
-    const v = JSON.parse(await fsp.readFile(ORDER_FILE, 'utf8'));
-    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
-  } catch { return []; }
-}
-async function writeOrder(order) {
-  await fsp.mkdir(META_DIR, { recursive: true });
-  await writeAtomic(ORDER_FILE, JSON.stringify(order, null, 2));
-}
+// Pages, folders, their order, the trash and search: everything stored in the vault.
+const store = require('./lib/store')({ VAULT, META_DIR, HttpError, cleanPageName, writeAtomic, onChange: announce });
 
 // App settings live in the vault, so they survive a change of port or browser.
-const THEMES = ['dark', 'light', 'system'];
-const DEFAULT_SETTINGS = { theme: 'dark', embedTheme: true };
+// Each one: its default, and the test a new value must pass.
+const bool = (v) => typeof v === 'boolean';
+const oneOf = (...list) => (v) => list.includes(v);
+const SETTINGS = {
+  theme: ['dark', oneOf('dark', 'light', 'system')],
+  embedTheme: [true, bool],
+  // The canvas: snap boxes to each other with guide lines; the edge of a box that has none of its own.
+  snap: [true, bool],
+  boxBorder: ['none', oneOf('none', 'solid', 'dashed', 'dotted')],
+  // The editor: the language a new ``` block starts with, and what it does as you type.
+  codeLang: ['python', (v) => typeof v === 'string' && /^[\w+#.-]{0,30}$/.test(v)],
+  closeBrackets: [true, bool],
+  autocomplete: [true, bool],
+  lineNumbers: [true, bool],
+};
 async function readSettings() {
   let saved = {};
-  try { saved = JSON.parse(await fsp.readFile(SETTINGS_FILE, 'utf8')) || {}; } catch { /* first run */ }
-  return {
-    theme: THEMES.includes(saved.theme) ? saved.theme : DEFAULT_SETTINGS.theme,
-    embedTheme: typeof saved.embedTheme === 'boolean' ? saved.embedTheme : DEFAULT_SETTINGS.embedTheme,
-  };
+  try { saved = JSON.parse(await fsp.readFile(SETTINGS_FILE, 'utf8')) || {}; } catch { /* first run, or a damaged file */ }
+  return Object.fromEntries(Object.entries(SETTINGS).map(([key, [fallback, ok]]) => [key, ok(saved[key]) ? saved[key] : fallback]));
 }
 async function writeSettings(patch) {
   const next = await readSettings();
-  if ('theme' in patch) {
-    if (!THEMES.includes(patch.theme)) throw new HttpError(400, 'Unknown theme');
-    next.theme = patch.theme;
-  }
-  if ('embedTheme' in patch) {
-    if (typeof patch.embedTheme !== 'boolean') throw new HttpError(400, 'embedTheme must be true or false');
-    next.embedTheme = patch.embedTheme;
+  for (const [key, [, ok]] of Object.entries(SETTINGS)) {
+    if (!(key in patch)) continue;
+    if (!ok(patch[key])) throw new HttpError(400, `That is not a valid value for ${key}.`);
+    next[key] = patch[key];
   }
   await fsp.mkdir(META_DIR, { recursive: true });
   await writeAtomic(SETTINGS_FILE, JSON.stringify(next, null, 2));
@@ -200,25 +209,18 @@ async function sendEmbed(req, res, file, scheme) {
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 
-async function listPages() {
-  const entries = await fsp.readdir(VAULT, { withFileTypes: true });
-  const names = entries
-    .filter((e) => e.isFile() && e.name.endsWith('.md') && !e.name.startsWith('.'))
-    .map((e) => e.name.slice(0, -3));
-  const order = await readOrder();
-  const rank = new Map(order.map((n, i) => [n, i]));
-  names.sort((a, b) => {
-    const ra = rank.has(a) ? rank.get(a) : Infinity;
-    const rb = rank.has(b) ? rank.get(b) : Infinity;
-    return ra - rb || a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
-  });
-  return names;
-}
-
-async function uniqueName(dir, base, ext) {
-  let candidate = `${base}${ext}`;
-  for (let i = 2; await exists(path.join(dir, candidate)); i++) candidate = `${base} ${i}${ext}`;
-  return candidate;
+// Write a new file under the first free name ("photo.png", "photo 2.png", …), never
+// over one that is there, even when two uploads of the same name arrive together.
+async function writeUnique(dir, base, ext, data) {
+  for (let i = 1; ; i++) {
+    const name = i === 1 ? `${base}${ext}` : `${base} ${i}${ext}`;
+    try {
+      await fsp.writeFile(path.join(dir, name), data, { flag: 'wx' });
+      return name;
+    } catch (err) {
+      if (err.code !== 'EEXIST' || i > 9999) throw err;
+    }
+  }
 }
 
 function readBody(req, limit) {
@@ -236,10 +238,13 @@ function readBody(req, limit) {
 }
 async function readJson(req) {
   if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'Expected JSON');
-  try { return JSON.parse((await readBody(req, MAX_JSON)).toString('utf8')); } catch (err) {
+  let value;
+  try { value = JSON.parse((await readBody(req, MAX_JSON)).toString('utf8')); } catch (err) {
     if (err instanceof HttpError) throw err;
     throw new HttpError(400, 'Bad JSON');
   }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'Expected a JSON object');
+  return value;
 }
 
 function send(res, status, body, headers = {}) {
@@ -280,105 +285,119 @@ async function sendFile(req, res, file, headers) {
 }
 
 // ---------- request guards ----------
-// Only this machine's browser, on this app's own pages, may use the API. This stops
-// other websites (and embedded HTML files, whose origin is "null") from reading or
-// changing notes, and blocks DNS-rebinding by checking the Host header.
-function allowedHosts() {
-  return new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
-}
-function guardHost(req) {
-  if (!allowedHosts().has(req.headers.host)) throw new HttpError(403, 'Forbidden host');
-}
-function guardApi(req) {
-  const site = req.headers['sec-fetch-site'];
-  if (site && site !== 'same-origin') throw new HttpError(403, 'Forbidden');
-  const origin = req.headers.origin;
-  if (origin !== undefined && origin !== `http://${req.headers.host}`) throw new HttpError(403, 'Forbidden');
-  if (req.method !== 'GET' && origin === undefined && !site) throw new HttpError(403, 'Forbidden');
-}
+// Who may reach the app (bind address, allowed Host names, same-origin checks, the
+// optional password, /healthz) lives in lib/access.js.
+const access = require('./lib/access')({
+  args, env: process.env, VAULT, META_DIR, HttpError, send, sendJson, readBody, getPort: () => port,
+});
+const { guardHost, guardApi } = access;
 
 // ---------- live change events ----------
 const listeners = new Set();
 let watchTimer = null;
+// Tell every open window that something changed, once per burst of changes. The API
+// calls this after its own changes, so a second device hears of them even where
+// watching the folder does not work; the watcher calls it for edits made outside the app.
+function announce() {
+  if (watchTimer) return;
+  watchTimer = setTimeout(() => {
+    watchTimer = null;
+    for (const res of listeners) res.write('event: change\ndata: {}\n\n');
+  }, 150);
+}
+// Hidden entries never count: the trash, the app's own metadata, and the temp files
+// that atomic writes leave for a moment.
+const hiddenPath = (name) => String(name || '').split(/[\\/]/).some((p) => p.startsWith('.'));
+
 function startWatching() {
   try {
+    if (process.env.NOTES_WATCH === 'folders') throw new Error('asked to watch folder by folder');
     fs.watch(VAULT, { recursive: true }, (_event, filename) => {
-      const name = String(filename || '');
-      if (name.split(/[\\/]/).some((p) => p.startsWith('.'))) return;
-      clearTimeout(watchTimer);
-      watchTimer = setTimeout(() => {
-        for (const res of listeners) res.write('event: change\ndata: {}\n\n');
-      }, 150);
+      if (!hiddenPath(filename)) announce();
     }).on('error', () => {});
-  } catch { /* watching is a convenience; the app works without it */ }
+  } catch {
+    // Older Node on Linux cannot watch a whole tree, so watch each folder instead.
+    watchFolders().catch(() => { /* watching is a convenience; the app works without it */ });
+  }
+}
+
+const watched = new Map();
+let rewatchTimer = null;
+async function watchFolders() {
+  const dirs = new Set([VAULT, path.join(VAULT, ASSETS), ...(await store.folderDirs())]);
+  for (const [dir, watcher] of watched) {
+    if (!dirs.has(dir)) { watcher.close(); watched.delete(dir); }
+  }
+  for (const dir of dirs) {
+    if (watched.has(dir)) continue;
+    try {
+      const watcher = fs.watch(dir, (_event, filename) => {
+        if (hiddenPath(filename)) return;
+        announce();
+        // A folder may have come or gone: bring the set of watchers up to date.
+        clearTimeout(rewatchTimer);
+        rewatchTimer = setTimeout(() => watchFolders().catch(() => {}), 300);
+      });
+      watcher.on('error', () => { watcher.close(); watched.delete(dir); });
+      watched.set(dir, watcher);
+    } catch { /* gone again already */ }
+  }
 }
 
 // ---------- API ----------
+// The notes folder as shown in the sidebar, with the home directory written as "~".
+function vaultLabel() {
+  const home = os.homedir();
+  return VAULT.startsWith(home + path.sep) ? `~${VAULT.slice(home.length)}` : VAULT;
+}
+
 async function api(req, res, url) {
   guardApi(req);
   const route = `${req.method} ${url.pathname}`;
   const q = url.searchParams;
 
   if (route === 'GET /api/pages') {
-    const home = os.homedir();
-    const vault = VAULT.startsWith(home + path.sep) ? `~${VAULT.slice(home.length)}` : VAULT;
-    return sendJson(res, 200, { pages: await listPages(), vault });
+    return sendJson(res, 200, { vault: vaultLabel(), ...(await store.listing()) });
   }
-  if (route === 'GET /api/page') {
-    const name = cleanPageName(q.get('name'));
-    let content;
-    try { content = await fsp.readFile(pageFile(name), 'utf8'); } catch { throw new HttpError(404, 'No such page'); }
-    return sendJson(res, 200, { name, content });
-  }
+  if (route === 'GET /api/page') return sendJson(res, 200, await store.readPage(q.get('name')));
   if (route === 'PUT /api/page') {
-    const name = cleanPageName(q.get('name'));
     const body = await readJson(req);
     if (typeof body.content !== 'string') throw new HttpError(400, 'Missing content');
-    if (!(await exists(pageFile(name)))) throw new HttpError(404, 'No such page');
-    await writeAtomic(pageFile(name), body.content);
-    return sendJson(res, 200, { ok: true });
+    const saved = await store.savePage(q.get('name'), body.content, body.baseRev);
+    // Someone else changed the page first: hand back the file as it is now.
+    if (saved.conflict) return sendJson(res, 409, { error: 'This page was changed somewhere else.', ...saved });
+    return sendJson(res, 200, saved);
   }
-  if (route === 'POST /api/page') {
-    const body = await readJson(req);
-    const base = cleanPageName(body.name || 'Untitled');
-    const file = await uniqueName(VAULT, base, '.md');
-    const name = file.slice(0, -3);
-    await fsp.writeFile(path.join(VAULT, file), typeof body.content === 'string' ? body.content : '', { flag: 'wx' });
-    const order = (await listPages()).filter((n) => n !== name);
-    const after = order.indexOf(body.after);
-    order.splice(after >= 0 ? after + 1 : order.length, 0, name);
-    await writeOrder(order);
-    return sendJson(res, 201, { name });
-  }
+  if (route === 'POST /api/page') return sendJson(res, 201, await store.createPage(await readJson(req)));
   if (route === 'POST /api/page/rename') {
     const body = await readJson(req);
-    const from = cleanPageName(body.from);
-    const to = cleanPageName(body.to);
-    if (from === to) return sendJson(res, 200, { name: to });
-    if (!(await exists(pageFile(from)))) throw new HttpError(404, 'No such page');
-    // A case-only rename is the same file on macOS, so only block real clashes.
-    if (from.toLowerCase() !== to.toLowerCase() && (await exists(pageFile(to)))) {
-      throw new HttpError(409, `A page named “${to}” already exists.`);
-    }
-    const order = await listPages();
-    await fsp.rename(pageFile(from), pageFile(to));
-    await writeOrder(order.map((n) => (n === from ? to : n)));
-    return sendJson(res, 200, { name: to });
+    return sendJson(res, 200, await store.renamePage(body.from, body.to));
   }
-  if (route === 'DELETE /api/page') {
-    const name = cleanPageName(q.get('name'));
-    if (!(await exists(pageFile(name)))) throw new HttpError(404, 'No such page');
-    await fsp.mkdir(TRASH_DIR, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    await fsp.rename(pageFile(name), path.join(TRASH_DIR, `${name} ${stamp}.md`));
-    await writeOrder((await listPages()).filter((n) => n !== name));
-    return sendJson(res, 200, { ok: true });
+  if (route === 'POST /api/page/move') {
+    const body = await readJson(req);
+    return sendJson(res, 200, await store.movePage(body.name, body.folder ?? '', body.index));
   }
+  if (route === 'POST /api/page/duplicate') return sendJson(res, 201, await store.duplicatePage((await readJson(req)).name));
+  if (route === 'DELETE /api/page') return sendJson(res, 200, await store.deletePage(q.get('name')));
   if (route === 'PUT /api/order') {
     const body = await readJson(req);
     if (!Array.isArray(body.order)) throw new HttpError(400, 'Missing order');
-    await writeOrder(body.order.filter((x) => typeof x === 'string'));
-    return sendJson(res, 200, { pages: await listPages() });
+    return sendJson(res, 200, { vault: vaultLabel(), ...(await store.setOrder(body.parent ?? '', body.order)) });
+  }
+  if (route === 'POST /api/folder') return sendJson(res, 201, await store.createFolder(await readJson(req)));
+  if (route === 'POST /api/folder/rename') {
+    const body = await readJson(req);
+    return sendJson(res, 200, await store.renameFolder(body.from, body.to, body.index));
+  }
+  if (route === 'DELETE /api/folder') return sendJson(res, 200, await store.deleteFolder(q.get('name')));
+  if (route === 'GET /api/trash') return sendJson(res, 200, await store.listTrash());
+  if (route === 'POST /api/trash/restore') return sendJson(res, 200, await store.restore((await readJson(req)).id));
+  if (route === 'DELETE /api/trash') {
+    // Only a request with no id at all empties the trash; an empty id is a mistake.
+    return sendJson(res, 200, q.has('id') ? await store.purge(q.get('id')) : await store.emptyTrash());
+  }
+  if (route === 'GET /api/search') {
+    return sendJson(res, 200, await store.search(q.get('q'), q.has('limit') ? Number(q.get('limit')) : 50));
   }
   if (route === 'GET /api/settings') return sendJson(res, 200, await readSettings());
   if (route === 'PUT /api/settings') {
@@ -394,9 +413,7 @@ async function api(req, res, url) {
     if (!base) base = 'file';
     const dir = path.join(VAULT, ASSETS);
     await fsp.mkdir(dir, { recursive: true });
-    const data = await readBody(req, MAX_UPLOAD);
-    const file = await uniqueName(dir, base, ext);
-    await fsp.writeFile(path.join(dir, file), data, { flag: 'wx' });
+    const file = await writeUnique(dir, base, ext, await readBody(req, MAX_UPLOAD));
     return sendJson(res, 201, { path: `${ASSETS}/${file}`, name: file });
   }
   if (route === 'GET /api/events') {
@@ -416,6 +433,7 @@ async function api(req, res, url) {
 async function handle(req, res) {
   guardHost(req);
   const url = new URL(req.url, `http://${req.headers.host}`);
+  if (await access.handle(req, res, url)) return; // sign-in, /healthz; may rewrite url.pathname
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { throw new HttpError(400, 'Bad path'); }
 
@@ -480,7 +498,8 @@ $$\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}$$
 
 async function ensureVault() {
   await fsp.mkdir(path.join(VAULT, ASSETS), { recursive: true });
-  if ((await listPages()).length === 0) {
+  await store.sweepTemp().catch(() => { /* tidying up is optional */ });
+  if ((await store.listing()).pages.length === 0) {
     const demo = path.join(VAULT, ASSETS, 'welcome-demo.html');
     if (!(await exists(demo))) await fsp.copyFile(path.join(PUBLIC, 'welcome-demo.html'), demo);
     await fsp.writeFile(path.join(VAULT, 'Welcome.md'), WELCOME, { flag: 'wx' });
@@ -497,23 +516,25 @@ const server = http.createServer((req, res) => {
   });
 });
 
+access.stopGracefully(server);
+
 function listen() {
   server.once('error', (err) => {
-    if (err.code === 'EADDRINUSE' && port < START_PORT + 20) { port += 1; listen(); } else { console.error(err.message); process.exit(1); }
+    if (err.code === 'EADDRINUSE' && !access.strictPort && port < START_PORT + 20) { port += 1; listen(); return; }
+    console.error(err.code === 'EADDRINUSE' ? `Port ${port} is already in use.` : err.message);
+    process.exit(1);
   });
-  server.listen(port, '127.0.0.1', () => {
-    const address = `http://127.0.0.1:${port}/`;
-    console.log(`\n  Canvas Notes is running at ${address}`);
-    console.log(`  Notes folder: ${VAULT}`);
-    console.log('  Press Ctrl+C to stop.\n');
+  server.listen(port, access.host, () => {
+    console.log(access.banner());
     if (OPEN) {
       const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
-      try { spawn(cmd, [address], { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* open it by hand */ }
+      try { spawn(cmd, [access.url()], { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* open it by hand */ }
     }
   });
 }
 
-ensureVault().then(() => { startWatching(); listen(); }).catch((err) => {
+// `--set-password` and `--clear-password` do their job and leave; otherwise serve.
+if (!access.runCommand()) ensureVault().then(() => { startWatching(); listen(); }).catch((err) => {
   console.error(`Could not prepare the notes folder at ${VAULT}: ${err.message}`);
   process.exit(1);
 });
