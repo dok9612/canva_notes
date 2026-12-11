@@ -50,7 +50,7 @@ export function letGo(draft) {
   if (!draft.key) return;
   try { localStorage.removeItem(draft.key); } catch { /* it stays */ }
   draft.key = null;
-  draft.kept = false;
+  draft.kept = undefined; // neither kept nor without room: there is nothing to keep
 }
 
 // ---------- copies of windows that are gone ----------

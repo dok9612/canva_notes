@@ -22,8 +22,8 @@ const later = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 let ready = false;     // the first page has been opened
 let lookTimer = 0;
 let waitingSince = 0;
-let looking = false;
-let again = false;
+let turn = null;       // the look going on
+let again = false;     // something changed since it began
 
 /** Something changed in the notes folder: look what it is, once for a burst of changes. */
 export function onExternalChange() {
@@ -32,46 +32,55 @@ export function onExternalChange() {
   lookTimer = setTimeout(look, Math.min(QUIET, Math.max(0, waitingSince + LATEST - Date.now())));
 }
 
-async function look() {
+// One look at a time. Only a new line to the server does not wait for the one before, as that
+// may hang on a dead connection.
+async function look(isNewLine = false) {
   clearTimeout(lookTimer);
   waitingSince = 0;
   // What nobody sees need not be up to date. It is looked at when the window is seen again.
   if (!ready || document.hidden) return;
   again = true;
-  if (looking) return;
-  looking = true;
+  if (turn && !isNewLine) return;
+  const mine = {};
+  turn = mine;
+  const isOver = () => turn !== mine;
   try {
-    while (again) {
+    while (again && !isOver()) {
       again = false;
-      await lookOnce();
+      await lookOnce(isOver);
     }
   } catch (err) {
+    if (isOver()) return;
     if (err.offline) lost();
     if (err.status === 401) signedOut(err.data?.login);
     lookTimer = setTimeout(look, 5000);
-  } finally { looking = false; }
+  } finally { if (!isOver()) turn = null; }
 }
 
-async function lookOnce() {
+async function lookOnce(isOver) {
   await refreshPages();
+  if (isOver()) return;
   const draft = openDraft();
   // There were no pages, and now there are some.
   if (!draft && !$('empty').hidden && state.pages.length) await route();
   if (!draft) return;
   await draft.moving;
   while (draft.sending) await draft.sending;
+  const isOpen = () => !isOver() && openDraft() === draft;
+  if (!isOpen()) return;
   const { trips, content } = draft;
-  // Another page was opened, or this one was saved: what comes now may be older than that.
-  const isOld = () => openDraft() !== draft || draft.trips !== trips || draft.moving;
 
-  let here = await read(draft.id);
+  // If the list does not have it, the page is found by its boxes, unless it has none.
+  let here = state.pages.includes(draft.id) || !draft.file.length ? await read(draft.id) : null;
   // Some programs empty a file before they write it.
   if (here && !here.content.trim() && content.trim()) {
     await later(400);
     here = await read(draft.id);
   }
   const found = await locate(draft, here);
-  if (isOld()) { again = true; return; }
+  if (!isOpen()) return;
+  // It was saved, renamed or deleted from here meanwhile: the answer may be older than that.
+  if (draft.trips !== trips || draft.moving) { again = true; return; }
   const page = found || (!isDirty() && here);
   if (page) {
     hear(draft, page);
@@ -183,8 +192,11 @@ async function listen() {
   const mine = { control: new AbortController(), isOpen: false, heardAt: Date.now() };
   line = mine;
   let isLost = true;
+  // The server answers at once. If nothing comes, this may be a connection that is dead.
+  const deadline = setTimeout(() => mine.control.abort(), Math.min(5000 * (tries + 1), 20000));
   try {
     const res = await fetch('/api/events', { signal: mine.control.signal, cache: 'no-store' });
+    clearTimeout(deadline);
     if (res.status === 401) {
       isLost = false;
       signedOut((await res.json().catch(() => ({}))).login);
@@ -195,9 +207,10 @@ async function listen() {
     reached();
     // Whatever happened while nobody listened.
     wake();
-    look();
+    look(true);
     await hearEvents(res.body.getReader(), mine);
   } catch { /* try again below */ }
+  clearTimeout(deadline);
   if (line !== mine) return; // a newer one has taken over
   mine.isOpen = false;
   // A phone cuts the line of a window that it puts aside. That is nothing to show on return.
