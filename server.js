@@ -256,7 +256,7 @@ function send(res, status, body, headers = {}) {
   res.end(buf);
 }
 const sendJson = (res, status, value) =>
-  send(res, status, JSON.stringify(value), { 'Content-Type': TYPES['.json'], 'Content-Security-Policy': "default-src 'none'" });
+  send(res, status, JSON.stringify(value), { 'Content-Type': TYPES['.json'], 'Content-Security-Policy': "default-src 'none'", 'Cache-Control': 'no-store' });
 
 async function sendFile(req, res, file, headers) {
   let stat;
@@ -508,12 +508,12 @@ async function ensureVault() {
 
 // ---------- start ----------
 const server = http.createServer((req, res) => {
-  handle(req, res).catch((err) => {
+  access.track(handle(req, res).catch((err) => {
     const status = err instanceof HttpError ? err.status : 500;
     if (status === 500) console.error(err);
     if (res.headersSent) return res.destroy();
     sendJson(res, status, { error: err instanceof HttpError ? err.message : 'Something went wrong on the server.' });
-  });
+  }));
 });
 
 access.stopGracefully(server);
@@ -524,14 +524,16 @@ function listen() {
     console.error(err.code === 'EADDRINUSE' ? `Port ${port} is already in use.` : err.message);
     process.exit(1);
   });
-  server.listen(port, access.host, () => {
-    console.log(access.banner());
-    if (OPEN) {
-      const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
-      try { spawn(cmd, [access.url()], { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* open it by hand */ }
-    }
-  });
+  server.listen(port, access.host);
 }
+// Once, however many ports were tried.
+server.once('listening', () => {
+  console.log(access.banner());
+  if (OPEN) {
+    const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
+    try { spawn(cmd, [access.url()], { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* open it by hand */ }
+  }
+});
 
 // `--set-password` and `--clear-password` do their job and leave; otherwise serve.
 if (!access.runCommand()) ensureVault().then(() => { startWatching(); listen(); }).catch((err) => {
