@@ -51,6 +51,9 @@
   .sidebar-head .btn { padding-inline: 12px; }
   .topbar { gap: 4px; padding-inline: calc(6px + env(safe-area-inset-left, 0px)) calc(6px + env(safe-area-inset-right, 0px)); }
   .page-title { font-size: 18px; }
+  /* On a phone held sideways the camera takes a strip of the screen, and the canvas could not
+     be scrolled out from under it. */
+  .scroller { margin-left: env(safe-area-inset-left, 0px); }
   /* A message is about what was just done in the list, too. */
   .toast { z-index: 35; }
   /* Until js/touch/topbar.js has folded them. */
@@ -118,9 +121,14 @@
   /* Clear of the round button, and of the row of keys. */
   .toast { bottom: calc(86px + env(safe-area-inset-bottom, 0px) + 100dvh - var(--app-height, 100dvh)); }
 }
-/* The way out of a long dialog stays in view: of the settings, and of all on a phone held
-   sideways. */
+/* A dialog keeps clear of the clock, of the line at the bottom of an iPhone and of the keyboard.
+   The way out of a long one stays in view: of the settings, and of all on a phone held sideways. */
 @media (pointer: coarse) {
+  dialog:modal {
+    top: calc(var(--app-top, 0px) + env(safe-area-inset-top, 0px));
+    bottom: calc(100dvh - var(--app-top, 0px) - var(--app-height, 100dvh) + env(safe-area-inset-bottom, 0px));
+    max-height: calc(var(--app-height, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 24px);
+  }
   #settings .dialog-actions { position: sticky; border-top: 1px solid var(--line); }
   dialog .dialog-actions {
     bottom: calc(-1 * var(--pad-y, 20px)); margin: 0 calc(-1 * var(--pad-x, 22px)) calc(-1 * var(--pad-y, 20px));
@@ -196,7 +204,9 @@
 /* Small things inside a note are easier to hit than they look. Their size stays as it is:
    a box is as tall as its text, on every device. */
 .touch .md .copy-btn { position: relative; }
-.touch .md .copy-btn::after { content: ""; position: absolute; inset: -10px -8px; }
+/* (The frame of a code block cuts off what sticks out at the top, so these reach further down.) */
+.touch .md .copy-btn::after { content: ""; position: absolute; inset: -4px -8px -16px; }
+.touch .code-lang::before { content: ""; position: absolute; inset: -3px -4px -15px; }
 
 /* While you write on a small screen the box is no wider than what is in view. */
 .touch .box-text.editing { max-width: calc((var(--view-width, 100vw) - 16px) / var(--zoom, 1)); }
@@ -270,6 +280,19 @@
   flex-shrink: 0; min-width: 72px; padding: 0 16px; border: 0; border-inline-start: 1px solid var(--line);
   background: transparent; color: var(--accent); font-weight: 650; font-size: 16px; cursor: pointer;
 }
+/* What the editor offers while you write. The list of languages is at the top of what can be
+   seen, clear of the clock and of the keyboard, wherever the editor would put it. */
+@media (pointer: coarse) {
+  .cm-tooltip.cm-tooltip-autocomplete.suggestions > ul > li, .lang-picker li { padding-block: 12px; }
+}
+@media (pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 540px) {
+  .lang-picker {
+    position: fixed; position-area: none !important; width: auto !important; max-width: 420px; margin: 0 auto !important;
+    inset: calc(var(--app-top, 0px) + env(safe-area-inset-top, 0px) + 8px) 8px auto !important;
+  }
+  .lang-picker ul { max-height: min(34vh, calc(var(--app-height, 100dvh) - env(safe-area-inset-top, 0px) - 90px)); }
+}
+
 /* A phone held sideways has room for a few lines above its keyboard: they are for the text. */
 :root.low .main:has(.box.editing) > .topbar { display: none; }
 

@@ -74,6 +74,15 @@ async function fingers(page) {
   };
   return h;
 }
+/** In the page: how wide and how high the area is in which a tap goes to an element. It can be
+ *  larger than what one sees, or smaller where something covers it or cuts it off. */
+function reach(sel) {
+  const el = document.querySelector(sel);
+  const r = el.getBoundingClientRect();
+  const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+  const far = (dx, dy) => { let n = 0; while (n < 400 && el.contains(document.elementFromPoint(x + dx * (n + 1), y + dy * (n + 1)))) n += 1; return n; };
+  return [far(-1, 0) + far(1, 0) + 1, far(0, -1) + far(0, 1) + 1];
+}
 /** Two fingers around a point, this far from it. */
 const around = ({ x, y }, d) => [{ id: 0, x: x - d, y: y - d }, { id: 1, x: x + d, y: y + d }];
 
@@ -395,6 +404,8 @@ run('mobile', { pages, files }, async (t) => {
       await t.sleep(450);
     }
     await p.inPage(async () => { (await import('/js/zoom.js')).setCanvasZoom(1); (await import('/js/touch/boxes.js')).letGo(); scroller.scrollTo(0, 0); });
+    const copyReach = await p.inPage(reach, '.box[data-id="a"] .copy-btn');
+    check('“Copy” looks small, but a thumb hits it', Math.min(...copyReach) >= 44, String(copyReach));
     await p.page.evaluate(() => { window.copied = ''; navigator.clipboard.writeText = async (text) => { window.copied = text; }; });
     await p.tapOn('.box[data-id="a"] .copy-btn');
     check('a copy button works at once', await until(() => p.inPage(() => window.copied.includes('let x = 1'))) && (await p.picked()) === '');
@@ -580,7 +591,12 @@ run('mobile', { pages, files }, async (t) => {
       if (el.closest('.renaming') && !el.matches('input')) continue;
       // A checkbox is as large as the label around it.
       const r = (el.closest('label') || el).getBoundingClientRect();
-      if (r.width && (r.width < 43.5 || r.height < 43.5)) out.push(`${el.tagName}.${el.className}#${el.id} ${Math.round(r.width)}x${Math.round(r.height)}`);
+      if (!r.width || (r.width >= 43.5 && r.height >= 43.5)) continue;
+      // The area that takes the tap may be larger than what one sees.
+      const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+      const far = (dx, dy) => { let n = 0; while (n < 50 && el.contains(document.elementFromPoint(x + dx * (n + 1), y + dy * (n + 1)))) n += 1; return n; };
+      const [w, h] = [far(-1, 0) + far(1, 0) + 1, far(0, -1) + far(0, 1) + 1];
+      if (w < 44 || h < 44) out.push(`${el.tagName}.${el.className}#${el.id} ${Math.round(r.width)}x${Math.round(r.height)}, a finger hits ${w}x${h}`);
     }
     return out.slice(0, 5).join('; ');
   };
@@ -657,6 +673,59 @@ run('mobile', { pages, files }, async (t) => {
     const done = await p.page.locator('#settings .dialog-actions button').boundingBox();
     check('…the button that closes the settings is in view', done.y + done.height <= p.page.viewportSize().height, JSON.stringify(done));
     await p.shot('landscape-settings');
+    await p.close();
+  }
+  // From the home screen of an iPhone the page runs on under the clock, the camera and the line
+  // at the bottom. What one reads or taps does not.
+  for (const [way, width, height, inset] of [
+    ['upright', 393, 852, { top: 59, right: 0, bottom: 34, left: 0 }],
+    ['sideways', 852, 393, { top: 0, right: 59, bottom: 21, left: 59 }],
+  ]) {
+    const p = await on(device('iPhone 15', { viewport: { width, height }, screen: { width, height } }), 'One', {
+      before: (page) => page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true })),
+    });
+    const insets = Object.fromEntries(Object.entries(inset).flatMap(([side, px]) => [[side, px], [`${side}Max`, px]]));
+    await (await p.page.context().newCDPSession(p.page)).send('Emulation.setSafeAreaInsetsOverride', { insets });
+    const clear = async (what) => {
+      await t.sleep(250); // let it slide in
+      const under = await p.inPage((inset) => {
+        const modal = document.querySelector('dialog:modal');
+        return [...document.querySelectorAll('button, input, select, h1, h2, dialog, .lang-picker')].filter((el) => {
+          if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || el.closest('.surface, [inert], .visually-hidden, .keys-strip')) return false;
+          if (modal && !modal.contains(el)) return false;
+          const r = el.getBoundingClientRect();
+          // What a list has scrolled out of view does not count.
+          const list = el.parentElement.closest('nav, dialog, .lang-picker')?.getBoundingClientRect();
+          if (list && (r.top < list.top || r.bottom > list.bottom)) return false;
+          return r.top < inset.top || r.left < inset.left || r.right > innerWidth - inset.right || r.bottom > innerHeight - inset.bottom + 14;
+        }).map((el) => `${el.tagName}.${el.className}#${el.id} ${Math.round(el.getBoundingClientRect().left)},${Math.round(el.getBoundingClientRect().top)}`).slice(0, 4).join('; ');
+      }, inset);
+      check(`an iPhone’s clock and camera cover nothing (${way}): ${what}`, !under, under);
+    };
+    await clear('a page');
+    check('…and the canvas starts beside the camera', await p.inPage(() => scroller.getBoundingClientRect().left) === inset.left);
+    await p.tapOn('.tools-toggle');
+    await clear('the tools');
+    await p.page.keyboard.press('Escape');
+    await p.tapOn('.drawer-toggle');
+    await clear('the page list');
+    await p.tapOn('#open-settings');
+    await clear('the settings');
+    await p.page.keyboard.press('Escape');
+    await p.tapOn('.drawer-close');
+    await p.tap(await p.centre('.box[data-id="a"] .md h1'));
+    await until(async () => (await p.picked()) === 'a');
+    await p.tapOn('.box[data-id="a"] .touch-edit');
+    await until(async () => (await p.editing()) === 'a');
+    await clear('writing');
+    // The button for the language of a code block comes with the new editor.
+    if (await p.page.locator('.code-lang').count()) {
+      const size = await p.inPage(reach, '.code-lang');
+      check('…a thumb hits the language of a code block', Math.min(...size) >= 44, String(size));
+      await p.tapOn('.code-lang');
+      await clear('the languages');
+    }
+    await p.shot(`notch-${way}`);
     await p.close();
   }
   for (const [name, title] of [['iPad (gen 7)', 'upright'], ['iPad (gen 7) landscape', 'sideways']]) {
