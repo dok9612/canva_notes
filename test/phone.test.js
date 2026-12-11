@@ -49,7 +49,7 @@ function fakeTailscale() {
       Self: { ID: 'n1', HostName: 'My "Mac"', DNSName: on ? `${state.name}.` : '', OS: 'macOS', Online: on },
       Health: [], MagicDNSSuffix: 'tail1234.ts.net',
       CurrentTailnet: on ? { Name: 'my tailnet', MagicDNSSuffix: 'tail1234.ts.net', MagicDNSEnabled: state.magicDns } : null,
-      CertDomains: on && state.https ? [state.name] : null, Peer: null,
+      CertDomains: on && state.https ? [state.name] : state.noNames, Peer: null,
     });
   }
   const web = (https) => `${state.name}:${https}`;
@@ -86,7 +86,7 @@ function fakeTailscale() {
 let count = 0;
 function phone(args, given = {}, { script = SCRIPT, uname, at = 'bin/tailscale', bare = false } = {}) {
   const dir = path.join(root, String(count += 1));
-  const state = { backend: 'Running', name: NAME, magicDns: true, https: true, agrees: false, denied: false, shared: {}, public: [], ...given };
+  const state = { backend: 'Running', name: NAME, magicDns: true, https: true, noNames: null, agrees: false, denied: false, shared: {}, public: [], ...given };
   const program = (file, text) => {
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     fs.writeFileSync(path.join(dir, file), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
@@ -215,9 +215,11 @@ describe('scripts/phone.sh', { skip, concurrency: 4 }, () => {
   });
 
   test('explains what to do while HTTPS is off', async () => {
-    const off = await phone(['--yes'], { https: false });
-    assert.equal(off.code, 1);
-    assert.match(off.out, /Tailscale will show a link[\s\S]*login\.tailscale\.com[\s\S]*It is not on[\s\S]*Enable HTTPS/);
+    for (const noNames of [null, []]) {
+      const off = await phone(['--yes'], { https: false, noNames });
+      assert.equal(off.code, 1);
+      assert.match(off.out, /Tailscale will show a link[\s\S]*login\.tailscale\.com[\s\S]*It is not on[\s\S]*Enable HTTPS/);
+    }
     const agreed = await phone(['--yes'], { https: false, agrees: true });
     assert.equal(agreed.code, 0, agreed.out);
     assert.match(agreed.out, /It works/);

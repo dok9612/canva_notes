@@ -46,6 +46,9 @@ field() {
   printf '%s\n' "$STATUS" | sed -n "s/^ *\"$1\": *\"\{0,1\}\([^\",]*\)\"\{0,1\},\{0,1\}\$/\1/p" | head -n 1
 }
 
+# Without HTTPS in the tailnet there are no names to get certificates for.
+https_off() { case $(field CertDomains) in null|'[]') return 0 ;; *) return 1 ;; esac; }
+
 read_status() {
   STATUS=$("$TS" status --json --peers=false 2>/dev/null || true)
   STATE=$(field BackendState)
@@ -163,7 +166,7 @@ turn_on() {
   set -- serve --bg "$PORT"
   if [ "$HTTPS" != 443 ]; then set -- serve --bg "--https=$HTTPS" "$PORT"; fi
   say "    $TS $*" '' "It stays on, also after a restart, until you turn it off: $0 off" ''
-  if [ "$(field CertDomains)" = null ]; then
+  if https_off; then
     say 'HTTPS is not switched on in your tailnet yet. Tailscale will show a link for that:' \
       'open it, agree, and come back here. The name of this computer (not your notes) then' \
       'appears in the public list of all certificates.' ''
@@ -188,7 +191,7 @@ turn_on() {
   fi
   if [ "$(target_on "$HTTPS")" != "$ours" ]; then
     read_status
-    if [ "$(field CertDomains)" = null ]; then
+    if https_off; then
       give_up 'It is not on: HTTPS is not switched on in your tailnet.' '' \
         "Open $DNS_PAGE, find HTTPS Certificates, press Enable HTTPS," 'then run this again.'
     fi
