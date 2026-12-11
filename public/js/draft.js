@@ -62,7 +62,7 @@ export function learn(draft, { rev, content }) {
   // Nothing new. A save that is still on its way may arrive yet, so `own` stays as it is.
   if (rev && rev === draft.rev) return [];
   const file = asInFile(parsePage(content));
-  const { boxes, conflicts } = mergePages(startOf(draft, file), draft.next, file);
+  const { boxes, conflicts } = mergePages(startOf(draft, file), draft.next, file, draft.file);
   Object.assign(draft, { rev, file, next: asInFile(boxes), own: [] });
   return conflicts;
 }

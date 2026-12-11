@@ -107,6 +107,18 @@ describe('a save whose answer got lost', () => {
     assert.deepEqual(draft.next.map((b) => b.id), ['a', 'b']);
   });
 
+  it('a copy that was edited here is not taken for an old one, though it may have arrived', () => {
+    // Beside my text is their first version, and I have taken a line out of it. No answer yet.
+    const draft = open(change(PAGE, 'a', { text: 'theirs\nand more' }));
+    const copy = note('c', 'theirs', { extra: ['conflict=a'] });
+    d.take(draft, [...change(PAGE, 'a', { text: 'mine' }), copy]);
+    d.unanswered(draft, draft.next);
+    // Somebody else has put the same version aside, in the same box, for a third one.
+    d.learn(draft, theyHave([...change(PAGE, 'a', { text: 'a third one' }), { ...copy, text: 'theirs\nand more' }]));
+    const texts = draft.next.filter((b) => b.id === 'a' || b.extra).map((b) => b.text);
+    assert.deepEqual([texts.length, texts.includes('mine'), texts.includes('a third one'), texts.some((text) => text.startsWith('theirs'))], [3, true, true, true], texts.join(' | '));
+  });
+
   it('only a few versions are remembered', () => {
     const draft = open(PAGE);
     for (let i = 0; i < 50; i += 1) { d.take(draft, change(PAGE, 'a', { text: `One ${i}` })); d.unanswered(draft, draft.next); d.unanswered(draft, draft.next); }

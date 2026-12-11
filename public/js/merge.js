@@ -30,14 +30,16 @@ const isBlank = (box) => box.type === 'text' && !box.text.trim();
  * @param {object[]} base    the last version both sides had
  * @param {object[]} mine    what it became here
  * @param {object[]} theirs  what it became elsewhere
+ * @param {object[]} sure    the last version that both sides had for certain, where `base` is
+ *                           partly a guess (see startOf in draft.js)
  * @returns {{ boxes: object[], conflicts: { id: string, kind: 'both'|'kept'|'back', copy?: string }[] }}
  *   `conflicts` is what a person should hear about: 'both' = the text was changed on both
  *   sides and `copy` is the box with their version; 'kept' = changed here, deleted there;
  *   'back' = deleted here, changed there.
  */
-export function mergePages(base, mine, theirs) {
+export function mergePages(base, mine, theirs, sure = base) {
   // An empty text box is not written to the file, so it counts as deleted.
-  const [b, m, t] = [base, mine, theirs].map((boxes) => byId(boxes.filter((box) => !isBlank(box))));
+  const [b, m, t, known] = [base, mine, theirs, sure].map((boxes) => byId(boxes.filter((box) => !isBlank(box))));
   const merged = new Map();
   const conflicts = [];
   const others = new Map(); // box -> their version of it, where both texts have to stay
@@ -72,7 +74,7 @@ export function mergePages(base, mine, theirs) {
 
   const order = mergeOrder([...b.keys()], [...m.keys()], [...t.keys()], merged);
   for (const [id, other] of others) {
-    const copy = keepOther(other, merged, [b, m, t]);
+    const copy = keepOther(other, contentOf(b.get(id)), merged, [known, m, t]);
     if (!order.includes(copy)) order.splice(order.indexOf(id) + 1, 0, copy);
     conflicts.push({ id, kind: 'both', copy });
   }
@@ -254,21 +256,21 @@ function putIn(box, spot, original, merged, shifts) {
 // ---------- the other version ----------
 const note = (id) => `conflict=${id}`;
 
-/** Make sure their version of a box is on the page, beside mine. Returns the id of its box. */
-function keepOther(theirs, merged, [b, m, t]) {
+/** Make sure their version of a box is on the page, beside mine, which was made from `was`.
+ *  Returns the id of its box. */
+function keepOther(theirs, was, merged, [known, m, t]) {
   const mine = merged.get(theirs.id);
   const copy = { ...theirs, extra: [...(theirs.extra || []).filter((raw) => !raw.startsWith('conflict=')), note(mine.id)] };
   if (theirs.type === 'group') Object.assign(copy, { type: 'text', text: theirs.title, title: undefined, collapsed: undefined, w: 320, h: undefined });
 
   const content = contentOf(copy);
-  const was = contentOf(b.get(theirs.id));
   const copies = [...merged.values()].filter((box) => box.extra?.includes(note(mine.id)));
   // With two people typing in one box this comes again and again. Then an older version can
   // make room for this one, if everything in it is somewhere else, too: they have only gone on
   // from it, or they have put aside the text that mine was made from.
   const isTheStart = (box) => content.startsWith(contentOf(box));
   const isBehindMine = (box) => {
-    const [before, here, there] = [b, m, t].map((side) => contentOf(side.get(box.id)));
+    const [before, here, there] = [known, m, t].map((side) => contentOf(side.get(box.id)));
     return was && there === was && before !== was && here === before;
   };
   const old = copies.find((box) => contentOf(box) === content)
