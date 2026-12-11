@@ -785,6 +785,74 @@ describe('revisions and conflicts', () => {
     assert.equal((await s.save('Essay', 'x')).status, 404);
   });
 
+  test('text for a page that is gone never replaces another that has its name by now', async () => {
+    const make = (name, content) => s.post('/api/page', { name, content });
+    const rename = async (from, to) => assert.equal((await s.post('/api/page/rename', { from, to })).json.name, to);
+    const gone = async (id, other, text) => {
+      assert.equal((await s.save(id, `typed in ${id}`)).status, 404, id);
+      assert.equal((await s.page(id)).status, 404, id);
+      assert.equal((await s.page(other)).json.content, text);
+    };
+    await make('Plan', 'old');
+    await rename('Plan', 'Plan B');
+    await s.del('/api/page?name=Plan B');
+    await make('Plan B', 'new');
+    await gone('Plan', 'Plan B', 'new');
+
+    // The name went to another page, while the first one moved on: its text goes after it.
+    await make('One', 'first');
+    await make('Two', 'second');
+    await rename('One', 'Three');
+    await rename('Three', 'Four');
+    await rename('Two', 'Three');
+    await s.post('/api/folder', { name: 'One' }); // a folder is not a page of that name
+    assert.equal((await s.save('One', 'typed in One')).json.name, 'Four');
+    assert.equal(s.read('Four.md'), 'typed in One');
+    assert.equal(s.read('Three.md'), 'second');
+
+    // The same for pages in a folder that got another name, or went to the trash.
+    await s.post('/api/folder', { name: 'Box' });
+    for (const name of ['Box/a', 'Box/b', 'Loose']) await make(name, 'old');
+    await rename('Loose', 'Box/c');
+    await s.post('/api/folder/rename', { from: 'Box', to: 'Crate' });
+    assert.equal((await s.save('Loose', 'still followed')).json.name, 'Crate/c');
+    await s.del('/api/page?name=Crate/a');
+    await make('Crate/a', 'new');
+    await gone('Box/a', 'Crate/a', 'new');
+    await s.del('/api/folder?name=Crate');
+    await s.post('/api/folder', { name: 'Crate' });
+    for (const name of ['Crate/b', 'Crate/c']) await make(name, 'new');
+    await gone('Box/b', 'Crate/b', 'new');
+    await gone('Loose', 'Crate/c', 'new');
+    for (const name of ['Crate', 'One']) await s.del(`/api/folder?name=${name}`);
+
+    // Also when it was deleted outside the app, and the name was taken again in it.
+    for (const take of [() => make('Spare', 'new'), async () => { await make('Other', 'new'); await rename('Other', 'Spare'); }]) {
+      await make('Mine', 'old');
+      await rename('Mine', 'Spare');
+      fs.rmSync(s.file('Spare.md'));
+      await take();
+      await gone('Mine', 'Spare', 'new');
+      await s.del('/api/page?name=Spare');
+    }
+  });
+
+  test('a save keeps who may read the file and, on a Mac, when it was made', { skip: process.platform === 'win32' }, async () => {
+    await s.post('/api/page', { name: 'Private', content: 'x' });
+    const made = new Date('2020-02-02T02:02:02Z');
+    for (const mode of [0o600, 0o664]) {
+      fs.chmodSync(s.file('Private.md'), mode);
+      fs.utimesSync(s.file('Private.md'), made, made);
+      for (const text of [`text ${mode}`, '']) {
+        assert.equal((await s.save('Private', text)).status, 200);
+        const stat = fs.statSync(s.file('Private.md'));
+        assert.equal(stat.mode & 0o777, mode);
+        assert.ok(Date.now() - stat.mtimeMs < 60000, 'the date of the last change is now');
+        if (process.platform === 'darwin') assert.equal(stat.birthtimeMs, made.getTime());
+      }
+    }
+  });
+
   test('saving and renaming at the same moment loses nothing', async () => {
     let name = 'Race';
     await s.post('/api/page', { name });
@@ -991,7 +1059,7 @@ describe('when things go wrong', () => {
     assert.ok(!fs.existsSync(s.vault));
     // Where a disk is not connected, the place it belongs may still be there, empty.
     fs.mkdirSync(s.vault);
-    for (const [method, url, body] of tries.slice(0, 6)) assert.equal((await s.call(method, url, body)).status, 503, `${method} ${url}`);
+    for (const [method, url, body] of tries) assert.equal((await s.call(method, url, body)).status, 503, `${method} ${url}`);
     assert.deepEqual(fs.readdirSync(s.vault), []);
     fs.rmdirSync(s.vault);
     fs.renameSync(away, s.vault);
@@ -1243,7 +1311,7 @@ describe('trash', () => {
     // The index is only a file: whatever it says, nothing lands outside or out of sight.
     const homeBefore = fs.readdirSync(s.home).sort();
     const { items } = JSON.parse(s.read('.trash', '.index.json'));
-    const evil = ['../../up', '/etc/x', '.hidden/x', '.x', 'a\\..\\..\\b', '. .x', 'assets/x', '..', 'x/../../../y', 'Work/\u0000'];
+    const evil = ['../../up', '/etc/x', '.hidden/x', '.x', 'a\\..\\..\\b', '. .x', 'assets/x', '..', 'x/../../../y', 'Work/\u0000', 'Work/', '/'];
     evil.forEach((from, i) => {
       fs.writeFileSync(s.file('.trash', `Evil ${i}.md`), `evil ${i}`);
       items[`Evil ${i}.md`] = { kind: 'page', from, deletedAt: new Date().toISOString(), after: 5, order: 'x' };

@@ -121,15 +121,24 @@ async function exists(p) {
   try { await fsp.access(p); return true; } catch { return false; }
 }
 
+// A file that takes the place of another keeps its permissions and, on a Mac, the date it
+// was made: that date goes back along with the date of the last change, but never forward.
+async function keepMarks(fh, was) {
+  await fh.chmod(was.mode).catch(() => { /* not every disk has permissions */ });
+  for (const date of [was.birthtime, new Date()]) await fh.utimes(date, date).catch(() => {});
+}
+
 // Replace a file in one step: readers see the old bytes or the new, never half of each.
 // The data is flushed to disk before the swap, so a power cut cannot leave an empty file.
 async function writeAtomic(file, data) {
   const dir = path.dirname(file);
   // The hidden temp name is kept short, so a long page name still fits beside its suffix.
   const tmp = path.join(dir, `.${path.basename(file).slice(0, 60)}.${crypto.randomBytes(4).toString('hex')}.tmp`);
+  const was = await fsp.stat(file).catch(() => null);
   try {
     const fh = await fsp.open(tmp, 'w');
     try {
+      if (was) await keepMarks(fh, was);
       await fh.writeFile(data);
       await fh.sync();
     } finally { await fh.close(); }
