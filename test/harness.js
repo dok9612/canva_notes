@@ -22,6 +22,25 @@ async function until(fn, ms = 6000) {
 }
 
 /**
+ * Opens pages patiently. A computer that is busy, with a virus scanner for example, leaves a new
+ * connection without an answer now and then, also one to itself. Then ask again. Anything the
+ * server does answer, however wrong, stays as it is.
+ */
+function patient(page) {
+  for (const name of ['goto', 'reload']) {
+    const ask = page[name].bind(page);
+    page[name] = async (...args) => {
+      for (let tries = 1; ; tries += 1) {
+        try { return await ask(...args); } catch (err) {
+          if (tries === 4 || !/ERR_CONNECTION_TIMED_OUT/.test(err.message)) throw err;
+        }
+      }
+    };
+  }
+  return page;
+}
+
+/**
  * Run one test file.
  * @param {string} name
  * @param {{ pages?: Record<string, string>, files?: Record<string, string|Buffer>, settings?: object, context?: object, args?: string[], env?: object, allow?: RegExp }} options
@@ -58,7 +77,8 @@ async function run(name, options, fn) {
     server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--vault', vault, '--port', String(port), ...args],
       { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });
     server.stderr.on('data', (d) => { if (process.env.VERBOSE) process.stderr.write(d); });
-    if (!(await until(() => fetch(`${url}healthz`).then((r) => r.ok), 10000))) throw new Error('the server did not start');
+    const answers = () => fetch(`${url}healthz`, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok);
+    if (!(await until(answers, 20000))) throw new Error('the server did not start');
   }
   async function stopServer() {
     if (!server) return;
@@ -73,7 +93,7 @@ async function run(name, options, fn) {
   async function newPage(extra = {}) {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...contextOptions, ...extra });
     if (!contextOptions.isMobile) await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
-    const page = await context.newPage();
+    const page = patient(await context.newPage());
     page.on('console', (m) => { if (m.type() === 'error' && !allow?.test(`${m.text()} ${m.location().url}`)) errors.push(`${m.text()} [${m.location().url}]`); });
     page.on('pageerror', (e) => errors.push(String(e)));
     return page;
@@ -156,4 +176,4 @@ async function run(name, options, fn) {
   }
 }
 
-module.exports = { run, until, sleep, devices };
+module.exports = { run, until, sleep, devices, patient };

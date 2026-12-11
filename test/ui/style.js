@@ -2,7 +2,7 @@
 // ends up in the page file, and that none of it moves the text. Also what menu.js can do
 // beyond plain items, since these rows of choices are the first to use it.
 'use strict';
-const { run, devices } = require('../harness');
+const { run, devices, patient } = require('../harness');
 
 const PAGE = [
   '<!-- box id=a x=60 y=80 w=300 -->\n## First\nSome text with `code` in it.\n',
@@ -417,7 +417,7 @@ run('style', {
   // ---- a browser without the newest APIs ----
   const context = await t.browser.newContext({ viewport: { width: 1400, height: 900 } });
   await context.addInitScript(makeOld);
-  const old = t.on(await context.newPage());
+  const old = t.on(patient(await context.newPage()));
   const o = tools(old);
   old.page.on('pageerror', (e) => t.errors.push(String(e)));
   await old.open('Styles');
