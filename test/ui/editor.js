@@ -1066,9 +1066,10 @@ run('editor', { pages: { Work: '' } }, async (t) => {
       await fresh(py('nums = []\n|'));
       await play('nums.');
       await offered();
-      const open = await popups.count();
+      const lists = page.locator('.cm-tooltip');
+      const open = await lists.count();
       await leave();
-      check(`nor with a list still open: ${how}`, open === 1 && await popups.count() === 0 && (await texts())[0] === py('nums = []\nnums.'), JSON.stringify(await texts()));
+      check(`nor with a list still open: ${how}`, open === 1 && await lists.count() === 0 && (await texts())[0] === py('nums = []\nnums.'), JSON.stringify(await texts()));
     }
 
     await fresh('some text|');
