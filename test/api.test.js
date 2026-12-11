@@ -1589,6 +1589,68 @@ describe('links follow a rename', () => {
 });
 
 // ---------------------------------------------------------------------------
+describe('links and what only looks like one', () => {
+  // "@" stands for the page that is renamed, wherever the app shows a link to it.
+  const PAGE = [
+    '<!-- box id=a x=80 y=120 w=480 -->',
+    '# Heading [[@]]', '',
+    'Text [[@]], [[@|shown]], [[ @ ]], **[[@]]** and ==[[@]]==; not [[Tree 2]], [[tree]], [[a/Tree]] or [[Tree',
+    'it`s [[@]], it costs $5 [[@]] or $6, \\\\[[@]]', '',
+    '- item [[@]]', '    - deep [[@]]', '        - deeper [[@]]', '- [ ] to do [[@]]', '',
+    '> quote [[@]]', '',
+    '| a | b |', '| - | - |', '| [[@\\|shown]] | `[[Tree]]` |', '',
+    '```one line [[Tree]]``` and then [[@]]', '',
+    'An embed ![[Tree]] or ![[Tree|200]], `[[Tree]]`, ``a ` [[Tree]]``, `over two', 'lines [[Tree]]`, \\[[Tree]], $[[Tree]]$ and \\([[Tree]]\\)', '',
+    '$$', '[[Tree]]', '$$', '',
+    '```js', '[[Tree]]', '', '[[Tree]]', '```', '',
+    '~~~', '```', '[[Tree]]', '~~~', '[[@]]', '',
+    '- code in a list', '  ```', '  [[Tree]]', '  ```', '  [[@]]', '',
+    '1. and deeper', '', '    ```py', '    [[Tree]]', '    ```', '',
+    '> ```', '> [[Tree]] in a quote, never closed', '', 'so this is text: [[@]]', '',
+    '    [[Tree]] indented code', '',
+    '```', '[[Tree]] never closed, so it ends with its box',
+    '<!-- box id=b x=80 y=900 w=480 type=group title="[[Tree]]" -->',
+    'the next box [[@]]', '',
+  ];
+
+  test('a rename changes every link to the page, and not one character more', async () => {
+    const s = await start({
+      prepare: (vault) => {
+        fs.writeFileSync(path.join(vault, 'Tree.md'), 'a tree');
+        for (const [name, eol] of [['Unix', '\n'], ['Windows', '\r\n'], ['Old Mac', '\r']]) {
+          fs.writeFileSync(path.join(vault, `${name}.md`), PAGE.join(eol).replaceAll('@', 'Tree'));
+        }
+        fs.writeFileSync(path.join(vault, 'Mixed.md'), '\ufeffone [[Tree]]\r\ntwo [[Tree]]\nthree [[Tree]]');
+        fs.writeFileSync(path.join(vault, 'Only code.md'), '```\n[[Tree]]\n```\n');
+      },
+    });
+    const before = fs.statSync(s.file('Only code.md')).ino;
+    const phone = (await s.page('Unix')).json;
+
+    assert.equal((await s.post('/api/page/rename', { from: 'Tree', to: 'Bush' })).json.name, 'Bush');
+    for (const [name, eol] of [['Unix', '\n'], ['Windows', '\r\n'], ['Old Mac', '\r']]) {
+      assert.deepEqual(s.read(`${name}.md`).split(eol), PAGE.map((line) => line.replaceAll('@', 'Bush')), name);
+    }
+    const mixed = (to) => `\ufeffone [[${to}]]\r\ntwo [[${to}]]\nthree [[${to}]]`;
+    assert.equal(s.read('Mixed.md'), mixed('Bush'));
+    assert.equal(fs.statSync(s.file('Only code.md')).ino, before, 'a page with nothing to change is not written');
+
+    // Another device that has the page open notices, and cannot write the old links back.
+    const now = (await s.page('Unix')).json;
+    assert.notEqual(now.rev, phone.rev);
+    const late = await s.save('Unix', `${phone.content}typed`, phone.rev);
+    assert.equal(late.status, 409);
+    assert.equal(late.json.rev, now.rev);
+    assert.ok(late.json.content.includes('[[Bush]]'));
+
+    // A new name goes in as it is, also one that means something to a search and replace.
+    assert.equal((await s.post('/api/page/rename', { from: 'Bush', to: "$& $1 $' tree" })).json.name, "$& $1 $' tree");
+    assert.equal(s.read('Mixed.md'), mixed("$& $1 $' tree"));
+    await s.stop();
+  });
+});
+
+// ---------------------------------------------------------------------------
 describe('change events', () => {
   test('changes inside folders are announced; hidden and temp files are not', async () => {
     const s = await start({
