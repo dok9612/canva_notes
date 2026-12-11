@@ -35,9 +35,11 @@ window.addEventListener('pointerdown', (e) => {
   press = { target: e.target, x: e.clientX, y: e.clientY, id: e.pointerId, empty, done: false };
   press.timer = setTimeout(held, HOLD);
 }, true);
-window.addEventListener('pointermove', (e) => {
-  if (press && !press.done && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) drop();
+// Touch events, because while a box is dragged its pointer events go to nobody else.
+window.addEventListener('touchmove', ({ touches: [finger] }) => {
+  if (press && !press.done && Math.hypot(finger.clientX - press.x, finger.clientY - press.y) > SLOP) drop();
 }, { capture: true, passive: true });
+window.addEventListener('touchcancel', drop, true);
 window.addEventListener('pointercancel', drop, true);
 window.addEventListener('scroll', drop, { capture: true, passive: true });
 
@@ -79,7 +81,10 @@ window.addEventListener('pointerup', () => {
   if (!lifted.empty) setTimeout(() => { if (!openMenu()) ask(lifted); });
   setTimeout(() => { if (press === lifted) press = null; }, 400);
 }, true);
-window.addEventListener('touchend', (e) => { if (press?.done && e.cancelable) e.preventDefault(); }, { capture: true, passive: false });
+window.addEventListener('touchend', (e) => {
+  if (!press?.done) drop();
+  else if (e.cancelable) e.preventDefault();
+}, { capture: true, passive: false });
 window.addEventListener('click', (e) => {
   if (!press?.done || !e.isTrusted) return;
   press = null;

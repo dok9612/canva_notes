@@ -206,6 +206,9 @@
 /* With several boxes selected a finger moves them instead of scrolling. */
 .touch .many-selected > .box:is(.selected, .with-group) { touch-action: none; }
 .touch .selection-bar { flex-wrap: wrap; justify-content: center; }
+.touch .selection-bar > button:not(.icon-btn) { padding-inline: 10px; }
+/* One row on every phone: what is selected can be seen. */
+@media (max-width: 430px) { .touch .selection-count { display: none; } }
 /* A finger has been held on the empty canvas: from here a drag selects. */
 .hold-ring {
   position: fixed; z-index: 8; width: 76px; height: 76px; margin: -38px; border-radius: 50%; pointer-events: none;
