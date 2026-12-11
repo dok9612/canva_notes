@@ -62,7 +62,7 @@
 
 /* The marks are quiet under the pointer and clear on a selected box. Where there is no room
    for one between two corners, its size comes out as 0. */
-.box:is(:hover, .show-sides, .touch-active) > .box-side::after, .box-bar > .box-side::after {
+.box:is(:hover, .pointed, .show-sides, .touch-active) > .box-side::after, .box-bar > .box-side::after {
   --centre: calc(var(--out) + var(--line-at) - var(--mark) / 2);
   content: ""; position: absolute; aspect-ratio: 1; width: var(--mark); border-radius: 50%; pointer-events: none;
   background: var(--bg); box-shadow: inset 0 0 0 calc(1.25 * var(--px)) var(--muted);
@@ -95,11 +95,7 @@
 /* The bar has the marks of the top while it shows, and is as invisible as it when it does not. */
 .box:not(:hover, .show-sides, .touch-active) > .box-bar > .box-side::after { opacity: 0; }
 :root:not(.touch) .box:is(:hover, :focus-within, :has(:popover-open)):not(.box-group) > .box-side[data-side^="n"]::after { opacity: 0; }
-/* They take the place of what app.css draws on a side or a corner, and make way for a drag. */
-:root:not(.touch) {
-  .box-text > .box-resize:not(:focus-visible)::after { opacity: 0; }
-  .box:is(:hover, .show-sides) > .box-resize:not(:focus-visible) { background: none; }
-}
+/* They make way for a drag. */
 .surface.busy .box-side::after { opacity: 0 !important; }
 
 @media (forced-colors: active) { .box-side::after { forced-color-adjust: none; } }

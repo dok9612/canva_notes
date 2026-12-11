@@ -201,8 +201,9 @@ button, input, textarea { font: inherit; color: inherit; }
 .surface.busy iframe, .surface.file-drag iframe { pointer-events: none; }
 .surface.busy { -webkit-user-select: none; user-select: none; }
 
-.box { position: absolute; cursor: auto; border: 1px solid transparent; border-radius: 6px; }
-.box:hover, .box:focus-within, .box.editing, .box:has(:popover-open) { border-color: var(--line); z-index: 2; }
+/* As round as a code block, but not where its bar is while that shows. */
+.box { position: absolute; cursor: auto; border: 1px solid transparent; border-radius: 10px; }
+.box:is(:hover, :focus-within, .editing, :has(:popover-open)) { border-color: var(--line); border-radius: 0 0 10px 10px; z-index: 2; }
 .box.editing { border-color: var(--accent); background: var(--bg); z-index: 3; }
 .box-html { border-color: var(--line); background: var(--bg); }
 
@@ -210,14 +211,13 @@ button, input, textarea { font: inherit; color: inherit; }
 .box-bar {
   position: absolute; inset-inline: -1px; bottom: 100%; height: 26px;
   display: flex; align-items: center; gap: 2px; padding-inline: 2px;
-  background: var(--panel); border: 1px solid var(--line); border-bottom: 0; border-radius: 6px 6px 0 0;
+  background: var(--panel); border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0;
   opacity: 0; pointer-events: none;
 }
+.box.editing > .box-bar { border-color: var(--accent); }
 .box:hover > .box-bar, .box:focus-within > .box-bar, .box:has(:popover-open) > .box-bar, .box-bar:has(.dragging) {
   opacity: 1; pointer-events: auto;
 }
-/* No hover on touch screens: keep the controls visible there. */
-@media (hover: none) { .box-bar { opacity: 1; pointer-events: auto; } .box { border-color: var(--line); } }
 .box-bar .icon-btn { width: 26px; height: 24px; }
 
 .box-handle {
@@ -227,24 +227,21 @@ button, input, textarea { font: inherit; color: inherit; }
 }
 .box-handle.dragging { cursor: grabbing; }
 
+/* The grip for the keyboard: to be seen only while that is on it. The pointer has the marks on
+   every side (css/snap.css), and these are the same. */
 .box-resize {
-  position: absolute; border: 0; padding: 0; background: transparent;
+  position: absolute; border: 0; padding: 0; border-radius: 4px; background: none;
   touch-action: none; -webkit-user-select: none; user-select: none;
 }
 .box-text > .box-resize { top: 0; bottom: 0; right: -6px; width: 12px; cursor: ew-resize; }
-.box-html > .box-resize {
-  right: -5px; bottom: -5px; width: 20px; height: 20px; cursor: nwse-resize; border-radius: 4px;
-  background: linear-gradient(135deg, transparent 50%, var(--muted) 50%, var(--muted) 60%, transparent 60%, transparent 72%, var(--muted) 72%, var(--muted) 82%, transparent 82%);
+.box-html > .box-resize { right: -5px; bottom: -5px; width: 20px; height: 20px; cursor: nwse-resize; }
+.box-resize:focus-visible::after {
+  content: ""; position: absolute; inset: 0; margin: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
 }
-.box-text > .box-resize::after {
-  content: ""; position: absolute; top: 20%; bottom: 20%; left: 5px; width: 3px; border-radius: 2px;
-  background: var(--accent); opacity: 0;
-}
-.box-text:hover > .box-resize::after, .box-resize:focus-visible::after, .box-resize.dragging::after { opacity: .7; }
 
 .box-body { min-height: 1.6em; }
 .box-text > .box-body { padding: 4px 12px; }
-.box-html > .box-body { height: 100%; overflow: hidden; border-radius: 5px; }
+.box-html > .box-body { height: 100%; overflow: hidden; border-radius: inherit; }
 /* The frame takes the app's color scheme. A page that does not support it gets an
    opaque canvas in its own scheme (white for most pages), so it still reads right.
    Zoom scales the frame the way Chrome zooms a page: crisp, and the page reflows. */
@@ -273,7 +270,9 @@ button, input, textarea { font: inherit; color: inherit; }
 }
 
 /* ---------- rendered Markdown ---------- */
-.md { overflow-wrap: break-word; padding: 2px 0; border-radius: 4px; cursor: text; }
+.md { overflow-wrap: break-word; padding: 2px 0; cursor: text; }
+/* The ring keeps clear of the text and of the box's edge, and the text stays where it is. */
+.md:focus-visible { outline-offset: 0; margin-inline: -8px; padding-inline: 8px; border-radius: 6px; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md blockquote, .md .table-wrap, .md .codeblock, .md details, .md dl { margin: 0 0 .8em; }

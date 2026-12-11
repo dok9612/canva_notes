@@ -79,12 +79,11 @@
 .box-group { --tools: 0px; --grip: 0px; --ink: 0; }
 .box-group:is(.pointed, :hover, :focus-within, :has(:popover-open), :has(.dragging)) { --tools: var(--icon); --grip: 28px; --ink: 1; }
 .group-bar > :is(.group-add, .menu-trigger) { width: var(--tools); }
-.group-bar > :is(.group-add, .menu-trigger, .box-handle) > svg, .box-group > .box-resize { opacity: var(--ink); transition: opacity .12s; }
+.group-bar > :is(.group-add, .menu-trigger, .box-handle) > svg { opacity: var(--ink); transition: opacity .12s; }
 
 .box-group > .box-resize {
   --size: calc(16px * var(--far));
-  right: 2px; bottom: 2px; width: var(--size); height: var(--size); cursor: nwse-resize; pointer-events: auto; border-radius: 4px;
-  background: linear-gradient(135deg, transparent 50%, var(--tone) 50% 59%, transparent 59% 72%, var(--tone) 72% 81%, transparent 81%);
+  right: 2px; bottom: 2px; width: var(--size); height: var(--size); cursor: nwse-resize; pointer-events: auto;
 }
 .box-group > .box-resize::before { content: ""; position: absolute; inset: -6px; }
 .box-group.collapsed > .box-resize { display: none; }
@@ -97,8 +96,7 @@
 /* ---------- the boxes in a group ---------- */
 /* On a tinted panel each note is a card of its own, and so is one on its way there. */
 .surface.busy.has-groups > .box-text:has(> .box-bar > .dragging) { background: var(--bg); }
-.box-text.in-group { border-radius: 10px; background: var(--bg); }
-.box-text.in-group:is(:hover, :focus-within, .editing, :has(:popover-open)) { border-radius: 0 0 10px 10px; } /* its bar is on top */
+.box-text.in-group { background: var(--bg); }
 /* The strips to resize a box by (snap.css) reach no further than halfway to the next box, so
    that far away they leave the header of the group alone. */
 @media (pointer: fine) { .box.in-group .box-side { --out: min(8px / var(--zoom, 1), 12px); } }
