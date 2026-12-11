@@ -27,8 +27,12 @@ const GROUPED = pageOf(
 const DENSE = pageOf(...Array.from({ length: 48 }, (_, i) => [`id=p${i} x=${20 + (i % 8) * 170} y=${40 + Math.floor(i / 8) * 150} w=160`, `Note ${i}\n\nSome text\n\nMore`]));
 
 // groups.js is another module. While it is empty, a minimal group stands in for it here.
-const GROUPS_JS = path.join(__dirname, '..', '..', 'public', 'js', 'groups.js');
-const hasGroups = fs.readFileSync(GROUPS_JS, 'utf8').includes('kinds');
+const JS = path.join(__dirname, '..', '..', 'public', 'js');
+const has = (name, word) => fs.existsSync(path.join(JS, name)) && fs.readFileSync(path.join(JS, name), 'utf8').includes(word);
+const hasGroups = has('groups.js', 'kinds');
+// So are these two. While one of them is empty, the checks on what it changes wait.
+const hasEdges = has('box-style.js', 'selectionParts');
+const hasAlign = has('snap.js', 'selectionParts');
 const GROUP_STAND_IN = `
 import { state } from './core.js';
 import { kinds } from './boxes.js';
@@ -699,7 +703,33 @@ async function groups(t) {
   check('deleting a group deletes what is in it', (await g.boxIds()).join() === 'out' && /2 boxes/.test(await page.locator('#toast').innerText()), await page.locator('#toast').innerText());
   await h.key('Meta+z');
   check('…and undo brings back both', await h.text() === GROUPED && await h.file('Grouped', GROUPED), await h.text());
+
+  if (hasGroups) {
+    for (const item of ['Collapse', 'Fit to its notes', 'Ungroup']) {
+      await page.locator(header).hover();
+      await page.locator(`${g.boxSel('g')} .menu-trigger`).first().click();
+      await g.choose(item);
+      const result = await thereAndBack(h, GROUPED);
+      check(`${item}: one undo takes it back, one redo does it again`, result === 'fine', result);
+    }
+    await page.keyboard.press('Escape');
+    await h.click(await h.spot('m1'), 'Shift');
+    await h.click(await h.spot('out'), 'Shift');
+    await page.locator(`${g.boxSel('g')} .group-fold`).focus();
+    await page.keyboard.press('Enter');
+    check('a box that its group hides is no longer selected', await h.selected() === 'out', await h.selected());
+    await h.key('Meta+z');
+  }
   await page.context().close();
+}
+
+/** Undo the last change, do it again and undo it: 'fine' if the page is as it should be each time. */
+async function thereAndBack(h, start) {
+  const after = await h.text();
+  const seen = [];
+  for (const key of ['Meta+z', 'Shift+Meta+z', 'Control+z']) { await h.key(key); seen.push(await h.text()); }
+  if (after === start) return 'nothing had changed';
+  return seen[0] === start && seen[1] === after && seen[2] === start ? 'fine' : JSON.stringify({ after, seen }, null, 1);
 }
 
 // ---------- undo and redo ----------
@@ -750,17 +780,23 @@ async function steps(t) {
       await t.until(async () => (await t.boxIds()).length === 6);
     },
   };
+  if (hasEdges) kinds.Edge = async () => { await h.select('b', 'c'); await h.key('Meta+Shift+e'); };
+  if (hasGroups) kinds.Group = async () => { await h.select('b', 'c'); await h.key('Meta+g'); await page.keyboard.press('Escape'); };
+  if (hasAlign) {
+    kinds.Align = async () => {
+      await h.select('b', 'e');
+      await page.locator('.selection-bar .menu-trigger').click();
+      await t.choose('Left');
+    };
+  }
   for (const [name, act] of Object.entries(kinds)) {
     await act();
-    const after = await h.text();
-    await h.key('Meta+z');
-    const undone = await h.text();
-    await h.key('Shift+Meta+z');
-    const redone = await h.text();
-    await h.key('Control+z');
-    check(`${name}: one undo takes it back, one redo does it again`, after !== BOARD && undone === BOARD && redone === after && await h.text() === BOARD,
-      JSON.stringify({ changed: after !== BOARD, undone: undone === BOARD, redone: redone === after, now: await h.text() }));
+    const result = await thereAndBack(h, BOARD);
+    check(`${name}: one undo takes it back, one redo does it again`, result === 'fine', result);
   }
+  await page.locator('#file-input').setInputFiles({ name: 'list.txt', mimeType: 'text/plain', buffer: Buffer.from('From a file') });
+  await t.until(async () => (await t.boxIds()).length === 6);
+  await h.key('Meta+z');
   await h.key('Control+y');
   check('Ctrl+Y is redo too', (await h.text()).includes('From a file'));
   await h.key('Meta+z');
@@ -972,10 +1008,13 @@ async function atRandom(t) {
   const reachable = () => page.evaluate(() => [...document.querySelectorAll('.box')].filter((b) => {
     const { left, top, right, bottom } = b.getBoundingClientRect();
     return left > 255 && top > 95 && right < 1390 && bottom < 890;
-  }).map((b) => ({ id: b.dataset.id, type: b.className.includes('box-html') ? 'html' : 'text', tasks: b.querySelectorAll('input').length })));
-  const grab = async (id, part) => {
+  }).map((b) => ({ id: b.dataset.id, type: /box-(html|group)/.exec(b.className)?.[1] || 'text', tasks: b.querySelectorAll('.md input').length })));
+  const pull = async (id, part, dx, dy) => {
     await page.locator(t.boxSel(id)).hover({ force: true });
-    return h.middle(`${t.boxSel(id)} ${part}`);
+    const el = page.locator(`${t.boxSel(id)} ${part}`).first();
+    if (!await el.isVisible()) return;
+    const p = await h.middle(`${t.boxSel(id)} ${part}`);
+    await t.drag(p, { x: p.x + dx, y: p.y + dy }, { steps: 3 });
   };
   const states = [BOARD]; // the page after each change
   const note = async () => {
@@ -988,9 +1027,9 @@ async function atRandom(t) {
   const press = async (key, times) => { for (let i = 0; i < times; i++) { await h.key(key); await note(); } };
   const over = () => page.mouse.move(300 + r.int(700), 150 + r.int(500));
   const acts = {
-    move: async ({ id }) => { const p = await grab(id, '.box-handle'); await t.drag(p, { x: p.x + r.int(300) - 150, y: p.y + r.int(300) - 150 }, { steps: 3 }); },
+    move: ({ id }) => pull(id, '.box-handle', r.int(300) - 150, r.int(300) - 150),
     nudge: async ({ id }) => { await page.locator(`${t.boxSel(id)} .box-handle`).focus(); await press(r.pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Shift+ArrowUp']), 1 + r.int(4)); },
-    resize: async ({ id }) => { const p = await grab(id, '.box-resize'); await t.drag(p, { x: p.x + r.int(160) - 80, y: p.y + r.int(80) - 40 }, { steps: 3 }); },
+    resize: ({ id }) => pull(id, '.box-resize', r.int(160) - 80, r.int(80) - 40),
     write: async () => {
       await page.keyboard.press('Escape');
       await page.locator('#add-text').click();
@@ -1021,7 +1060,28 @@ async function atRandom(t) {
     zoom: async ({ id, type }) => { if (type === 'html') { await page.locator(`${t.boxSel(id)} .box-handle`).focus(); await h.key('Meta+Equal'); } },
     slide: async () => { await press(r.pick(['ArrowRight', 'ArrowDown']), 1 + r.int(3)); },
   };
-  const needSelection = new Set(['remove', 'duplicate', 'cutAndPaste', 'copyAndPaste', 'slide']);
+  const needSelection = new Set(['remove', 'duplicate', 'cutAndPaste', 'copyAndPaste', 'slide', 'edge', 'group']);
+  if (hasEdges) acts.edge = () => h.key('Meta+Shift+e');
+  if (hasGroups) {
+    acts.group = async () => {
+      await h.key('Meta+g');
+      await note();
+      if (!await page.locator('input.group-name').count()) return;
+      await page.keyboard.type(r.pick(['Ideas', 'To "do" -->']));
+      await page.keyboard.press('Enter');
+    };
+    acts.fold = async ({ id, type }) => {
+      if (type !== 'group') return;
+      await page.locator(`${t.boxSel(id)} .group-fold`).focus();
+      await page.keyboard.press('Enter');
+    };
+    acts.ungroup = async ({ id, type }) => {
+      if (type !== 'group' || r.int(2)) return;
+      await page.locator(`${t.boxSel(id)} .menu-trigger`).first().focus();
+      await page.keyboard.press('Enter');
+      await t.choose('Ungroup');
+    };
+  }
   const names = Object.keys(acts);
   const log = [];
   for (let i = 0; i < 60; i++) {

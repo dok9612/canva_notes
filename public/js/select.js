@@ -24,10 +24,11 @@ function withMembers(ids) {
   return [...state.boxes.keys()].filter((id) => set.has(id) || inGroupOf(id, set));
 }
 
-/** These boxes without the ones that come with a group among them anyway. */
+/** These boxes without the ones that come with a group among them anyway, and without the ones
+ *  that a collapsed group hides: nobody should delete what they cannot see. */
 function topmost(ids) {
   const set = new Set(ids);
-  return [...set].filter((id) => state.boxes.has(id) && !inGroupOf(id, set));
+  return [...set].filter((id) => state.boxes.get(id)?.el.hidden === false && !inGroupOf(id, set));
 }
 
 const isSelected = (id) => state.selected.has(id) || inGroupOf(id, state.selected);
