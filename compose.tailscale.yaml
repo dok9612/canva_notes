@@ -1,0 +1,83 @@
+# Canvas Notes with Tailscale next to it, both in Docker: your notes on your phone, over
+# HTTPS, for your own devices only. Nothing is opened on this computer or on your network.
+# The guide is docs/tailscale.md. In short, put these two lines in .env and start it:
+#
+#   COMPOSE_FILE=compose.tailscale.yaml
+#   TS_AUTHKEY=tskey-auth-...
+#
+#   docker compose up -d
+
+name: canvas-notes
+
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    environment:
+      # Signs this container in to your tailnet. Used for the first start only: after
+      # that the sign-in is kept in the volume below.
+      TS_AUTHKEY: ${TS_AUTHKEY:?put your Tailscale key in the .env file, see docs/tailscale.md}
+      TS_AUTH_ONCE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+      # The first part of the address: https://canvas-notes.<your tailnet>.ts.net
+      TS_HOSTNAME: ${TS_HOSTNAME:-canvas-notes}
+      TS_EXTRA_ARGS: ${TS_EXTRA_ARGS:-}
+      # HTTPS on port 443, passed on to the app. Tailscale fills in ${TS_CERT_DOMAIN} in
+      # that file and gets the certificate.
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_ENABLE_HEALTH_CHECK: "true"
+      TS_LOCAL_ADDR_PORT: 127.0.0.1:9002
+    volumes:
+      - tailscale:/var/lib/tailscale
+      - type: bind
+        source: ./docker/tailscale
+        target: /config
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      # Healthy once it is signed in and has an address.
+      test: ["CMD", "wget", "-q", "-Y", "off", "-T", "4", "-O", "/dev/null", "http://127.0.0.1:9002/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+
+  app:
+    # Downloads the ready-made image, or builds it from this folder if there is none.
+    image: ghcr.io/dok9612/canva_notes:latest
+    build: .
+
+    # The app shares the Tailscale container's network and listens on 127.0.0.1 in there,
+    # so Tailscale is the only way in.
+    network_mode: service:tailscale
+    depends_on:
+      tailscale:
+        condition: service_healthy
+        restart: true
+
+    volumes:
+      - type: bind
+        source: ${NOTES_DIR:-./notes}
+        target: /notes
+        bind:
+          create_host_path: true
+
+    environment:
+      HOST: 127.0.0.1
+      NOTES_PASSWORD: ${NOTES_PASSWORD:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+
+    # From here on the same as in compose.yaml.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  tailscale:

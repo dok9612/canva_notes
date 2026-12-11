@@ -1,0 +1,11 @@
+# Only the files named here go into the image. Everything else stays out, above all your
+# notes, the .env file with your password, and the git history.
+*
+!package.json
+!server.js
+!lib
+!public
+!docker/check-folder.js
+!LICENSE
+!THIRD_PARTY.md
+**/.DS_Store
