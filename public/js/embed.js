@@ -11,7 +11,7 @@ import { changed } from './boxes.js';
 const EMBED_SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads';
 
 // Embedded pages that have their own dark and light styles are shown in the app's
-// theme. "Match my Mac" needs nothing: such pages follow the Mac by themselves.
+// theme. "Match this device" needs nothing: such pages follow it by themselves.
 export function frameSrc(box) {
   const scheme = settings.embedTheme && settings.theme !== 'system' ? settings.theme : '';
   return embedUrl(box.src) + (scheme ? `?scheme=${scheme}` : '');

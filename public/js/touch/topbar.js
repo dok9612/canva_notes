@@ -9,6 +9,7 @@ const TITLE = 240; // room the title needs next to the tools
 
 const bar = document.querySelector('.topbar');
 const tools = document.querySelector('.tools');
+const steps = document.getElementById('undo-redo');
 tools.id ||= 'tools';
 tools.setAttribute('role', 'group');
 tools.setAttribute('aria-label', 'Tools');
@@ -30,9 +31,9 @@ function setCompact(next) {
   compact = next;
   bar.classList.toggle('compact', compact);
   toggle.hidden = !compact;
-  // Whether everything is saved stays in view.
-  if (compact) { tools.popover = 'auto'; toggle.before(statusEl); }
-  else { tools.popover = null; tools.prepend(statusEl); }
+  // Whether everything is saved stays in view, and so do Undo and Redo: a phone has no keys for them.
+  if (compact) { tools.popover = 'auto'; toggle.before(statusEl, steps); }
+  else { tools.popover = null; tools.prepend(statusEl, steps); }
 }
 
 function measure() {

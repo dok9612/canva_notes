@@ -69,8 +69,6 @@ new ResizeObserver(placeBar).observe(scroller);
 for (const event of ['zoom', 'paint', 'change', 'external']) on(event, placeBar);
 on('unmount', (record) => { if (record === picked || record === live) letGo(); });
 on('page', letGo);
-// Lines and grips that keep their size on screen are sized by this.
-on('zoom', (z) => surface.style.setProperty('--zoom', z));
 
 // The bar of a text box has a button for what its second tap does.
 on('mount', (record) => {

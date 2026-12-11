@@ -22,6 +22,8 @@ export const cssZoom = () => (scales ? 1 : state.zoom);
 function drawZoom(z) {
   state.zoom = z;
   surface.style[scales ? 'scale' : 'zoom'] = z === 1 ? '' : String(z);
+  // For the CSS of things that keep their size on screen: calc(1px / var(--zoom)).
+  surface.style.setProperty('--zoom', z);
 }
 
 const zoomKey = (name) => `canvas-notes:zoom:${name}`;
