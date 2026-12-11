@@ -1,0 +1,199 @@
+/* ---------- phones and tablets ----------
+   Loaded after app.css. With a mouse and a wide window nothing here changes the app:
+   each rule sits behind a narrow width, a coarse pointer, or a class that only
+   touch input sets (see js/touch.js). */
+
+/* The app fills what is really visible. --app-height is set while an on-screen
+   keyboard covers part of the page (iOS); --app-top follows the page if iOS pans it. */
+.app { height: var(--app-height, 100dvh); margin-top: var(--app-top, 0px); }
+
+/* Room for the notch, the status bar and the home indicator. All zero on a Mac. */
+.sidebar { padding-inline-start: env(safe-area-inset-left, 0px); }
+.sidebar-head { padding-top: calc(12px + env(safe-area-inset-top, 0px)); }
+.sidebar-foot { padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px)); }
+.topbar {
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  padding-inline-end: calc(14px + env(safe-area-inset-right, 0px));
+  /* Lets the tools fold away when the bar itself is narrow (see "compact top bar"). */
+  container: topbar / inline-size;
+}
+.toast { bottom: calc(22px + env(safe-area-inset-bottom, 0px) + 100dvh - var(--app-height, 100dvh)); }
+
+/* Controls that only exist for touch or narrow screens. */
+.drawer-toggle, .tools-toggle, .drawer-backdrop, .fab, .edit-done, .touch-tip, .embed-exit { display: none; }
+
+/* A box picked with a tap shows its bar, as hovering does with a mouse. */
+.box.touch-active { border-color: var(--accent); z-index: 3; }
+.box.touch-active > .box-bar { opacity: 1; pointer-events: auto; }
+.box.bar-below > .box-bar {
+  bottom: auto; top: 100%; border-radius: 0 0 6px 6px;
+  border-top: 0; border-bottom: 1px solid var(--line);
+}
+
+/* ---------- the page list as a drawer ----------
+   The same condition is in js/touch.js (DRAWER): narrow screens, and phones on
+   their side. Tablets and wider keep the sidebar in place. */
+@media (max-width: 767.98px), (max-height: 540px) and (pointer: coarse) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .sidebar {
+    position: fixed; inset-block: 0; inset-inline-start: 0; z-index: 30;
+    width: min(320px, 86vw); border-inline-end: 1px solid var(--line);
+    box-shadow: 0 0 40px rgb(0 0 0 / .35);
+    translate: -105% 0; visibility: hidden;
+    transition: translate .2s ease, visibility 0s .2s;
+  }
+  .app.drawer-open .sidebar { translate: none; visibility: visible; transition: translate .2s ease; }
+  .drawer-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 29; background: rgb(0 0 0 / .45);
+    opacity: 0; pointer-events: none; transition: opacity .2s ease;
+  }
+  .app.drawer-open .drawer-backdrop { opacity: 1; pointer-events: auto; }
+  .drawer-toggle { display: inline-grid; }
+  .topbar { gap: 6px; padding-inline-start: calc(8px + env(safe-area-inset-left, 0px)); }
+  .page-title { font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .app.drawer-open .sidebar, .drawer-backdrop { transition: none; }
+}
+
+/* ---------- compact top bar ----------
+   When the bar is too narrow for the title and every tool, the tools fold behind a
+   "more" button and open as a second row. The saving status stays in view. */
+.topbar.tools-open { flex-wrap: wrap; row-gap: 8px; padding-bottom: 8px; }
+.topbar.tools-open::after { content: ""; order: 3; flex-basis: 100%; height: 0; margin-top: -8px; }
+@container topbar (max-width: 660px) {
+  .tools { display: contents; }
+  .tools > * { order: 4; }
+  .topbar:not(.tools-open) .tools > :not(.save-status) { display: none; }
+  .tools > .save-status { order: 1; min-width: 0; font-size: 12px; white-space: nowrap; }
+  .tools-toggle { display: inline-grid; order: 2; }
+}
+
+/* ---------- small screens: dialogs ---------- */
+@media (max-width: 520px) {
+  dialog { max-width: calc(100vw - 24px); padding: 18px 16px; }
+  dialog form { flex-wrap: wrap; }
+}
+
+/* ---------- fingers instead of a mouse ---------- */
+@media (pointer: coarse) {
+  /* The canvas has its own zoom; a pinch or double-tap never zooms the whole page.
+     One-finger scrolling stays the browser's own. */
+  html { touch-action: pan-x pan-y; -webkit-tap-highlight-color: transparent; }
+  html, body { overscroll-behavior: none; }
+  .sidebar nav, .scroller, dialog { overscroll-behavior: contain; }
+
+  /* Tap targets of at least 44px, and 16px text in fields so iOS does not zoom in. */
+  input, textarea, select { font-size: max(16px, 1em); }
+  .sidebar, .menu-pop, dialog { font-size: 16px; }
+  .btn { min-height: 44px; padding-inline: 14px; }
+  .btn:active, .icon-btn:active, .page-list li:active { background: var(--soft); }
+  .icon-btn { width: 44px; height: 44px; border-radius: 10px; }
+  .filter { min-height: 44px; }
+  .page-title { min-height: 44px; }
+  .page-link { padding: 10px 10px; min-height: 44px; }
+  .page-list { -webkit-user-select: none; user-select: none; }
+  .page-link, .box-bar { -webkit-touch-callout: none; }
+  .zoom-control { height: 44px; }
+  .zoom-step { width: 44px; }
+  .zoom-level { min-width: 4em; font-size: 14px !important; }
+  .menu-pop { min-width: 220px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; }
+  .menu-pop button { min-height: 44px; padding: 10px 14px; }
+  .setting label, .setting-check { min-height: 44px; align-items: center; }
+  .setting input, .setting-check input { width: 22px; height: 22px; margin: 0; flex-shrink: 0; }
+  .toast { bottom: calc(86px + env(safe-area-inset-bottom, 0px) + 100dvh - var(--app-height, 100dvh)); }
+  .md .copy-btn { min-width: 44px; min-height: 44px; }
+  .md li.task-item input { width: 20px; height: 20px; vertical-align: -4px; }
+  .editor { font-size: 16px; }
+
+  /* Box controls keep their size on screen at any canvas zoom (--ui-zoom is one
+     over the canvas zoom, kept up to date by touch.js). */
+  .box-bar { height: 44px; zoom: var(--ui-zoom, 1); -webkit-user-select: none; user-select: none; }
+  .box-bar .icon-btn { width: 44px; height: 44px; }
+  .box-handle { height: 44px; }
+  .zoom-badge, .embed-exit { height: 44px; padding: 0 12px; font-size: 13px; line-height: 44px; }
+
+  /* The resize grip is there only for the box you picked, so it never gets in the
+     way of scrolling, and it is big enough to grab. */
+  .box-resize { pointer-events: none; }
+  .box.touch-active > .box-resize, .box-resize.dragging { pointer-events: auto; }
+  .box-text > .box-resize {
+    right: calc(-34px * var(--ui-zoom, 1)); width: calc(44px * var(--ui-zoom, 1));
+  }
+  .box-text > .box-resize::after {
+    top: calc(50% - 22px * var(--ui-zoom, 1)); bottom: auto; height: calc(44px * var(--ui-zoom, 1));
+    left: calc(7px * var(--ui-zoom, 1)); width: calc(6px * var(--ui-zoom, 1)); border-radius: calc(3px * var(--ui-zoom, 1));
+  }
+  .box-text.touch-active > .box-resize::after { opacity: 1; }
+  .box-html > .box-resize {
+    right: calc(-22px * var(--ui-zoom, 1)); bottom: calc(-22px * var(--ui-zoom, 1));
+    width: calc(44px * var(--ui-zoom, 1)); height: calc(44px * var(--ui-zoom, 1)); border-radius: 50%; opacity: 0;
+    background: radial-gradient(circle, var(--accent) 0, var(--accent) calc(7px * var(--ui-zoom, 1)), var(--bg) calc(7.5px * var(--ui-zoom, 1)), var(--bg) calc(9.5px * var(--ui-zoom, 1)), transparent calc(10px * var(--ui-zoom, 1)));
+  }
+  .box-html.touch-active > .box-resize { opacity: 1; }
+
+  /* An embedded file does not take touches until you tap it twice (pick, then use),
+     so a finger over it still scrolls the canvas. */
+  .box-html > .box-body { position: relative; }
+  .box-html:not(.embed-live) > .box-body::before { content: ""; position: absolute; inset: 0; z-index: 1; }
+  .box-html.touch-active:not(.embed-live) > .box-body::after {
+    content: "Tap again to use"; position: absolute; z-index: 2; left: 50%; top: 50%; translate: -50% -50%;
+    zoom: var(--ui-zoom, 1); padding: 8px 14px; border-radius: 999px; white-space: nowrap; pointer-events: none;
+    font: 600 14px/1.4 system-ui, -apple-system, sans-serif;
+    background: var(--text); color: var(--bg); box-shadow: 0 4px 14px rgb(0 0 0 / .3);
+  }
+  .box-html.embed-live { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .embed-exit {
+    display: block; flex-shrink: 0; border: 0; border-radius: 6px; cursor: pointer; font-weight: 600;
+    background: var(--accent); color: var(--on-accent);
+  }
+
+  /* A round "+" in the corner adds a text box in view; while you type it becomes "Done". */
+  .fab, .edit-done {
+    position: absolute; z-index: 7; cursor: pointer; border: 0; place-items: center;
+    right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    background: var(--accent); color: var(--on-accent); fill: currentColor;
+    box-shadow: 0 6px 18px rgb(0 0 0 / .35);
+  }
+  .fab { display: grid; width: 56px; height: 56px; border-radius: 50%; }
+  .edit-done { height: 48px; padding: 0 20px; border-radius: 24px; font-weight: 650; font-size: 16px; }
+  .main:has(.box.editing) .edit-done { display: grid; }
+  .main:has(.box.editing) .fab, .main:has(.scroller[hidden]) .fab { display: none; }
+  .fab:active, .edit-done:active { filter: brightness(.9); }
+
+  .touch-tip {
+    display: block; position: absolute; z-index: 6; left: 50%; translate: -50% 0;
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 170px);
+    padding: 8px 14px; border-radius: 999px; font-size: 14px; text-align: center; pointer-events: none;
+    background: var(--text); color: var(--bg); box-shadow: 0 6px 18px rgb(0 0 0 / .3);
+    opacity: 0; transition: opacity .2s ease;
+  }
+  .touch-tip.show { opacity: 1; }
+
+  /* A page with nothing on it says how to begin. */
+  .surface:not(:has(.box))::before {
+    content: "Double-tap anywhere to write, or tap + to add a text box.";
+    position: absolute; left: 24px; top: 72px; width: min(300px, 70vw); zoom: var(--ui-zoom, 1);
+    color: var(--muted); font-size: 16px; pointer-events: none;
+  }
+}
+
+/* No hover on touch screens: a box shows its bar when it is picked, not all the time. */
+@media (hover: none) {
+  .box { border-color: transparent; }
+  .box-html { border-color: var(--line); }
+  .box.editing, .box.touch-active { border-color: var(--accent); }
+  .box-bar, .box:hover > .box-bar { opacity: 0; pointer-events: none; }
+  .box.touch-active > .box-bar, .box.editing > .box-bar, .box:has(:popover-open) > .box-bar, .box-bar:has(.dragging) {
+    opacity: 1; pointer-events: auto;
+  }
+  .box-text:hover > .box-resize::after { opacity: 0; }
+  .box-text.touch-active > .box-resize::after, .box-resize.dragging::after { opacity: 1; }
+}
+
+/* Installed on an iPhone the page runs under the status bar, whose text is white:
+   keep a dark strip behind it in the light theme too. */
+:root.ios-standalone body::before {
+  content: ""; position: fixed; inset: 0 0 auto 0; z-index: 40;
+  height: env(safe-area-inset-top, 0px); background: #1f1f1e;
+}
