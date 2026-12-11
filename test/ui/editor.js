@@ -331,6 +331,14 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     const pair = (await page.locator('.cm-matchingBracket').allInnerTexts()).join('');
     check('matching brackets are marked', pair === '()', pair);
     check('the line of the cursor is marked', await page.locator('.code-line.active').count() === 1);
+
+    const guides = async () => (await page.locator('.code-line').evaluateAll((lines) => lines.map((l) => l.style.getPropertyValue('--guides') || '0'))).join('');
+    await fresh(py('class A:\n\n    def f(x):\n        a = [\n\n        ]\n\n        return a\n\n\nprint(1)|'));
+    const ran = await guides();
+    check('indentation guides run through a body and end with it', ran === '01123222000', ran);
+    await fresh(py('def f():\n    a = 1|'));
+    await play('<Enter>');
+    check('and are there on the line about to be written', await guides() === '011', await guides());
   });
 
   /** The names in the list of suggestions, once it is decided whether there is one. */

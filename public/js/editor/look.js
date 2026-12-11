@@ -155,20 +155,25 @@ function lineDecoration(note, n, { fresh, active }) {
   return Decoration.line({ attributes });
 }
 
-// How many indentation guides every line of a block has. Empty lines go along with their
-// neighbours, so the guides run through.
+// How many indentation guides every line of a block has. Empty lines go along with what
+// follows, so the guides run through a body and end with it.
+const CLOSES = /^\s*([)\]}]|(end|fi|done|esac)\b)/;
 const guideCache = new WeakMap();
 function guidesOf(note, block) {
   if (!guideCache.has(block)) {
     const code = codeLines(note, block);
     const unit = widthOf(unitOf(block.lang, code));
-    const depth = code.map((text) => (text.trim() ? Math.ceil(widthOf(blanks(text)) / unit) : null));
+    const depth = code.map((text) => Math.ceil(widthOf(blanks(text)) / unit));
     const after = [];
-    for (let n = depth.length - 1, next = 0; n >= 0; n--) { if (depth[n] !== null) next = depth[n]; after[n] = next; }
+    for (let n = code.length - 1, next = 0; n >= 0; n--) {
+      if (code[n].trim()) next = depth[n] + (CLOSES.test(code[n]) ? 1 : 0);
+      after[n] = next;
+    }
     let before = 0;
-    guideCache.set(block, depth.map((d, n) => {
-      if (d !== null) { before = d; return d; }
-      return Math.min(Math.max(before, after[n]), before ? before + 1 : after[n]);
+    guideCache.set(block, depth.map((own, n) => {
+      if (!code[n].trim()) return Math.max(own, Math.min(after[n], before + 1));
+      before = own;
+      return own;
     }));
   }
   return guideCache.get(block);
