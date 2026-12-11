@@ -1,1 +1,115 @@
 /* Groups: titled frames on the canvas that hold boxes. */
+
+/* Paint order: frames, then boxes, then the box in use (app.css gives that one 2 or 3). */
+:where(.box) { z-index: 1; }
+
+/* Tab follows the numbers js/groups.js gives the boxes: a group, then what is in it. */
+.surface.has-groups { reading-flow: source-order; }
+
+/* The frame only catches the pointer on its header and its corner. Everywhere else a click, a
+   pan or a selection goes through to the canvas, as if the frame were not there. */
+.surface > .box.box-group {
+  --tone: var(--tint, var(--muted));
+  /* From 75% down the header grows against the canvas, so it can be read from far away. */
+  --far: max(1, .75 / var(--zoom, 1));
+  --head: min(60px, 42px * var(--far));
+  --icon: min(54px, 26px * var(--far));
+  --hair: calc(1px / var(--zoom, 1));
+  z-index: 0; min-width: 220px; border: 0; pointer-events: none; scroll-margin: 24px;
+}
+.surface > .box.box-group.collapsed { height: var(--head) !important; }
+
+/* ---------- the panel ---------- */
+.box-group > .box-body {
+  position: absolute; inset: 0; min-height: 0; border-radius: 14px; overflow: hidden;
+  background: color-mix(in srgb, var(--tone) 9%, var(--bg));
+  border: var(--hair) solid color-mix(in srgb, var(--tone) 36%, var(--bg));
+  transition: background-color .15s, border-color .15s, box-shadow .15s;
+}
+.group-hint {
+  display: none; position: absolute; inset: var(--head) 24px 0; margin: 0; place-content: center; text-align: center;
+  color: var(--muted); font-size: calc(14px * var(--far));
+}
+.box-group.empty:not(.collapsed) .group-hint { display: grid; }
+
+/* This group takes the box that is being dragged. */
+.surface.busy > .box-group.takes > .box-body {
+  --tone: var(--tint, var(--accent));
+  background: color-mix(in srgb, var(--tone) 13%, var(--bg)); border-color: var(--tone);
+  box-shadow: 0 0 0 calc(2px / var(--zoom, 1)) var(--tone);
+}
+
+/* ---------- the header ---------- */
+/* At 100% the title starts where the text of a note at the left edge starts. */
+.group-bar {
+  position: absolute; inset: 0 0 auto; z-index: 1; height: var(--head); padding-inline: 4px 8px;
+  display: flex; align-items: center; gap: 2px; pointer-events: auto;
+  -webkit-user-select: none; user-select: none;
+}
+.group-title {
+  flex: 0 1 auto; min-width: 0; height: 100%; padding: 0 5px; border: 0; background: none; cursor: text;
+  font-size: calc(16px * var(--far)); font-weight: 650; line-height: 1.25; text-align: start;
+  color: color-mix(in srgb, var(--tone) 62%, var(--text));
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.group-title:focus-visible { outline-offset: -4px; border-radius: 8px; }
+.group-title.dragging { cursor: grabbing; }
+.group-name {
+  height: calc(100% - 10px); border-radius: 6px; background: var(--bg); color: var(--text);
+  outline: calc(2px / var(--zoom, 1)) solid var(--tone); text-overflow: clip; user-select: text;
+}
+@supports (field-sizing: content) { .group-name { field-sizing: content; min-width: 3ch; } }
+.group-count {
+  flex-shrink: 0; margin-inline-start: 2px; color: var(--muted); white-space: nowrap;
+  font-size: calc(13px * var(--far)); font-variant-numeric: tabular-nums;
+}
+
+.group-bar > .icon-btn { width: var(--icon); height: var(--icon); color: color-mix(in srgb, var(--tone) 50%, var(--muted)); }
+.group-bar > .icon-btn:not(:hover, .menu-trigger) { background: none; }
+.group-bar > .icon-btn > svg { width: 62%; height: 62%; }
+.group-fold > svg { transition: rotate .15s; }
+.group-fold[aria-expanded="false"] > svg { rotate: -90deg; }
+.group-bar > .box-handle { flex: 1 0 0; min-width: 0; height: 100%; }
+.group-bar > .box-handle > svg { width: calc(20px * var(--far)); height: calc(10px * var(--far)); }
+
+/* What you do with a group shows while the pointer is in it, or the keyboard. Until then the
+   title has the room of the buttons. (They are narrow, not gone: Tab still finds them.) */
+.group-bar > :is(.group-add, .menu-trigger, .box-handle) > svg, .box-group > .box-resize { opacity: 0; transition: opacity .12s; }
+.group-bar > :is(.group-add, .menu-trigger) { width: 0; }
+.box-group:is(.pointed, :hover, :focus-within, :has(:popover-open), :has(.dragging)) {
+  .group-bar > :is(.group-add, .menu-trigger) { width: var(--icon); }
+  .group-bar > .box-handle { flex-basis: 28px; }
+  .group-bar > :is(.group-add, .menu-trigger, .box-handle) > svg, & > .box-resize { opacity: 1; }
+}
+
+.box-group > .box-resize {
+  --size: calc(16px * var(--far));
+  right: 2px; bottom: 2px; width: var(--size); height: var(--size); cursor: nwse-resize; pointer-events: auto; border-radius: 4px;
+  background: linear-gradient(135deg, transparent 50%, var(--tone) 50% 59%, transparent 59% 72%, var(--tone) 72% 81%, transparent 81%);
+}
+.box-group > .box-resize::before { content: ""; position: absolute; inset: -6px; }
+.box-group.collapsed > .box-resize { display: none; }
+
+/* A closed group looks like a small pile: there is more in it. */
+.box-group.collapsed:not(.empty) > .box-body {
+  box-shadow: 0 4px 0 -1px color-mix(in srgb, var(--tone) 16%, var(--bg)), 0 4px 0 calc(-1px + var(--hair)) color-mix(in srgb, var(--tone) 36%, var(--bg));
+}
+
+/* ---------- the boxes in a group ---------- */
+/* On a tinted panel each note is a card of its own, and so is one on its way there. */
+.surface.busy.has-groups > .box-text:has(> .box-bar > .dragging) { background: var(--bg); }
+.box-text.in-group { border-radius: 10px; background: var(--bg); }
+.box-text.in-group:is(:hover, :focus-within, .editing, :has(:popover-open)) { border-radius: 0 0 10px 10px; } /* its bar is on top */
+
+/* Folded away. Hidden rather than display: none, so an embedded file keeps its size and does
+   not notice. */
+.surface > .box[hidden] { display: block !important; visibility: hidden !important; pointer-events: none !important; }
+
+/* ---------- fingers ---------- */
+@media (hover: none) {
+  .group-bar > :is(.group-add, .menu-trigger) { width: var(--icon); }
+  .group-bar > :is(.group-add, .menu-trigger, .box-handle) > svg { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .surface > .box.box-group { --head: min(60px, 48px * var(--far)); --icon: min(60px, 44px * var(--far)); }
+}

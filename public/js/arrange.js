@@ -1,7 +1,7 @@
 // Moving and resizing boxes, with a mouse, a finger or the arrow keys. Other modules plug
 // in here, so that one drag can carry a selection or a whole group along, snap to the boxes
 // around it, and settle which group a box is in when it ends.
-import { MIN_H, MIN_W, TOP_GAP, scroller, state, surface } from './core.js';
+import { GROUP_MAX, GROUP_MIN_W, MIN_H, MIN_W, TOP_GAP, scroller, state, surface } from './core.js';
 import { place } from './canvas.js';
 import { changed } from './boxes.js';
 
@@ -14,6 +14,8 @@ export const arrange = {
   /** fn({ id, rect, edges, event }) => rect: adjust a resize (snapping). `edges` says which
    *  sides follow the pointer: { left, right, top, bottom }. */
   snapResize: null,
+  /** fn(ids: Set<string>): the boxes being dragged are at a new place (the drag goes on). */
+  moving: [],
   /** fn({ kind, ids }): a change of place is over. `kind` is 'move', 'resize', 'nudge' (arrow
    *  keys) or 'add' (a box was just put on the canvas). Runs before the change is saved. */
   settled: [],
@@ -143,6 +145,7 @@ export function beginMove(id, handle, event, onDone) {
     if (!move) { ids = movingWith(id); move = mover(ids); }
     const snapped = arrange.snapMove ? arrange.snapMove({ ids, rect: move.rect, dx, dy, event: last }) : { dx, dy };
     move.to(snapped.dx, snapped.dy);
+    for (const fn of arrange.moving) fn(ids);
   }, () => {
     settle('move', ids);
     changed('Move');
@@ -166,8 +169,9 @@ const MAX_SIZE = 6000;
 
 function setRect(record, rect, edges) {
   const { box } = record;
-  const w = Math.min(MAX_SIZE, Math.max(MIN_W, Math.round(rect.w)));
-  const h = Math.min(MAX_SIZE, Math.max(MIN_H, Math.round(rect.h)));
+  const [minW, max] = box.type === 'group' ? [GROUP_MIN_W, GROUP_MAX] : [MIN_W, MAX_SIZE];
+  const w = Math.min(max, Math.max(minW, Math.round(rect.w)));
+  const h = Math.min(max, Math.max(MIN_H, Math.round(rect.h)));
   // The side that was not grabbed stays where it is.
   if (edges.left) box.x = Math.max(0, Math.round(rect.x + rect.w) - w);
   if (edges.left || edges.right) box.w = w;
