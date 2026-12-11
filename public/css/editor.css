@@ -125,12 +125,12 @@
   padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text);
   box-shadow: 0 8px 28px rgb(0 0 0 / .28); overflow: hidden;
 }
-.cm-tooltip.suggestions > ul {
+.cm-tooltip.cm-tooltip-autocomplete.suggestions > ul {
   min-width: 240px; max-width: min(480px, 94vw); max-height: min(268px, 45vh); scrollbar-width: thin;
   font: 13px/20px ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
-.cm-tooltip.suggestions > ul > li { display: flex; align-items: center; gap: 8px; padding: 3px 8px 3px 4px; border-radius: 6px; line-height: 20px; }
-.cm-tooltip.suggestions > ul > li[aria-selected] { background: var(--soft); color: var(--text); }
+.cm-tooltip.cm-tooltip-autocomplete.suggestions > ul > li { display: flex; align-items: center; gap: 8px; padding: 3px 8px 3px 4px; border-radius: 6px; line-height: 20px; }
+.cm-tooltip.cm-tooltip-autocomplete.suggestions > ul > li[aria-selected] { background: var(--soft); color: var(--text); }
 .suggestions .cm-completionMatchedText { text-decoration: none; color: var(--accent); font-weight: 600; }
 .suggestions .cm-completionDetail {
   flex: 0 1 auto; min-width: 0; margin: 0 0 0 auto; padding-inline-start: 18px; overflow: hidden; text-overflow: ellipsis;
@@ -169,7 +169,7 @@
 .lang-picker.js-pos { position: fixed; inset: auto; margin: 0; }
 /* Room for a finger; and where the keyboard takes half of the screen, the list is at the top. */
 @media (pointer: coarse) {
-  .cm-tooltip.suggestions > ul > li { padding-block: 9px; }
+  .cm-tooltip.cm-tooltip-autocomplete.suggestions > ul > li { padding-block: 9px; }
   .lang-picker li { padding-block: 11px; }
   .lang-picker input { font-size: 16px; padding-block: 9px; }
   .cm-editor .code-lang { padding-inline: 12px 26px; }

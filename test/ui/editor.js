@@ -424,6 +424,8 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     check('which stays closed for this word', !(await offered()).length);
     await play(' lon');
     check('but not for the next one', (await offered())[0] === 'longer');
+    await play('<Escape><Backspace><Backspace><Backspace>lon');
+    check('nor for one typed anew', (await offered())[0] === 'longer');
     await play('<Escape><Escape>');
     check('Escape without a list ends editing', await page.locator('.editor').count() === 0);
 
@@ -536,5 +538,142 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await is('also into an empty block', '```js\n|\n```');
     await play('a<Meta+a><ArrowRight><Enter>```');
     await is('a name typed by hand counts for the next block', '```js\na\n```\n```js\n|\n```');
+  });
+
+  /** Put a rendered note on the page, 400 wide. */
+  async function rendered(text, width = 400) {
+    await clear();
+    await page.evaluate(async ({ value, w }) => (await import('/js/boxes.js')).addTextBox(60, 60, value, w), { value: text, w: width });
+    await page.waitForSelector('.md [data-line]');
+  }
+  /** Where on the screen "|" is in a piece of the rendered text. */
+  const spot = (shown) => page.evaluate((piece) => {
+    const at = piece.indexOf('|');
+    const walk = document.createTreeWalker(document.querySelector('.md'), NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    let text = '';
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) { nodes.push([node, text.length]); text += node.data; }
+    const index = text.indexOf(piece.replace('|', '')) + at;
+    const [node, start] = nodes.findLast(([, from]) => (at ? from < index : from <= index));
+    const range = document.createRange();
+    const offset = index - start;
+    if (at) { range.setStart(node, offset - 1); range.setEnd(node, offset); } else { range.setStart(node, offset); range.setEnd(node, offset + 1); }
+    const r = [...range.getClientRects()].at(-1);
+    return { x: at ? r.right - 0.5 : r.left + 0.5, y: r.top + r.height / 2 };
+  }, shown);
+  /** Where the cursor is: { x, top, bottom } on the screen, and its place in the text. */
+  const caret = () => page.evaluate(async () => {
+    const { EditorView } = await import('/vendor/codemirror.mjs');
+    const view = EditorView.findFromDOM(document.querySelector('.editor'));
+    const { head } = view.state.selection.main;
+    const r = view.coordsAtPos(head, 1) || view.coordsAtPos(head, -1);
+    return { head, x: r.left, top: r.top, bottom: r.bottom };
+  });
+  /** Click at "|" in the rendered text; the cursor must be at "¦" in the Markdown, and where the pointer is. */
+  async function clicks(label, text, shown, expected, { width, near = 12 } = {}) {
+    await rendered(text, width);
+    const at = typeof shown === 'string' ? await spot(shown) : await shown();
+    await page.mouse.click(at.x, at.y);
+    await page.waitForSelector('.editor');
+    const { head, x, top, bottom } = await caret();
+    const want = text.indexOf(expected.replace('¦', '')) + expected.indexOf('¦');
+    check(label, head === want, `${JSON.stringify(`${text.slice(0, head)}¦${text.slice(head)}`)}`);
+    if (near) check('…right under the pointer', at.y >= top - 3 && at.y <= bottom + 3 && Math.abs(at.x - x) <= near, `pointer ${at.x.toFixed(1)}, ${at.y.toFixed(1)}; cursor ${x.toFixed(1)}, ${top.toFixed(1)} to ${bottom.toFixed(1)}`);
+  }
+  const zoom = (z) => page.evaluate(async (value) => (await import('/js/zoom.js')).setCanvasZoom(value), z);
+
+  const LONG = 'Two pointers start at both ends of the sorted list and move toward each other; each step rules out one number, so it takes n steps at most.';
+  await part('clicks', async () => {
+    await clicks('a click puts the cursor where it was made', 'some plain text here', 'plain te|xt', 'plain te¦xt');
+    await clicks('at the start', 'some plain text', '|some', '¦some');
+    await clicks('at the end', 'some plain text', 'text|', 'text¦');
+    await clicks('in the second line of a paragraph', 'first line\nsecond line', 'second l|ine', 'second l¦ine');
+    await clicks('on the second row of a long line', LONG, 'ru|les out', 'ru¦les out');
+    await clicks('behind bold words', 'some **bold** and *thin* words', 'thin wo|rds', 'thin* wo¦rds', { near: 60 });
+    await clicks('in bold words', 'some **bold** words', 'bo|ld', 'bo¦ld', { near: 30 });
+    await clicks('in inline code', 'call `nums[lo]` now', 'nums|[lo]', 'nums¦[lo]', { near: 20 });
+    await clicks('behind a link', '[this](https://example.com/a) and that', 'and th|at', 'and th¦at', { near: 0 });
+    await clicks('in a heading', '## Two sum, sorted\n\ntext', 'sum, s|orted', 'sum, s¦orted', { near: 45 });
+    await clicks('in a list', '- one\n- two\n  - three four\n- five', 'three f|our', 'three f¦our');
+    await clicks('in a numbered one', '1. one\n2. two\n10. ten eleven', 'ten el|even', 'ten el¦even');
+    await clicks('in a task', '- [ ] do it\n- [x] done that', 'done th|at', 'done th¦at');
+    await clicks('in a quote', 'a\n\n> first\n> second one', 'second o|ne', 'second o¦ne');
+    await clicks('in a table', '| case | time |\n|---|---|\n| best | short |\n| worst | long one |', 'long o|ne', 'long o¦ne', { near: 0 });
+    await clicks('in an empty cell', '| a | b |\n|---|---|\n| x |  |', () => page.locator('.md td').nth(1).boundingBox().then((r) => ({ x: r.x + 8, y: r.y + r.height / 2 })), '| x | ¦', { near: 0 });
+    await clicks('behind a formula', 'so $O(n)$ is the time', 'the ti|me', 'the ti¦me', { near: 40 });
+    await clicks('in a block of HTML', 'a\n\n<div>\n  <b>some</b> HTML\n</div>\n\nb', 'HT|ML', 'HT¦ML', { near: 0 });
+    await clicks('below a block of HTML', 'a\n\n<div>x</div>\n\nlast words', 'last w|ords', 'last w¦ords', { near: 0 });
+    const code = `intro\n\n${py('def f(x):\n    return x + 1\n\nprint(f(2))')}\n\nend`;
+    await clicks('in code', code, 'return| x + 1', '    return¦ x + 1');
+    await clicks('on the last line of code', code, 'print(f|(2))', 'print(f¦(2))');
+    await clicks('to the right of a line of code', code, async () => { const p = await spot('x + 1|'); return { x: p.x + 120, y: p.y }; }, 'x + 1¦', { near: 130 });
+    await clicks('on the number of a line', code, async () => { const p = await spot('|return x'); return { x: p.x - 60, y: p.y }; }, '¦    return x', { near: 40 });
+    await clicks('on an empty line', code, async () => { const p = await spot('|print'); return { x: p.x + 30, y: p.y - 20 }; }, 'x + 1\n¦', { near: 40 });
+    await clicks('in code in a list', `- item\n\n  \`\`\`python\n  if x:\n      y = 1\n  \`\`\`\n- more`, 'y |= 1', '      y ¦= 1');
+    await clicks('in code in a quote', '> ```js\n> const a = 1;\n> ```', 'a = |1;', 'a = ¦1;');
+    await clicks('in indented code', 'a\n\n    x = 1\n    y = 2\n\nb', 'y = |2', '    y = ¦2', { near: 0 });
+    await rendered('some text\n\nand more');
+    await page.locator('.md').focus();
+    await play('<Enter>');
+    await is('the keyboard opens it at the end', 'some text\n\nand more|');
+    await rendered('tap [that](https://example.com)');
+    await page.evaluate(() => { document.querySelector('.md a').addEventListener('click', (e) => e.preventDefault()); });
+    await page.locator('.md a').click();
+    check('a click on a link does not edit', await page.locator('.editor').count() === 0);
+
+    // What was typed right after the click must all arrive, where the click was.
+    await rendered('some plain text here');
+    const at = await spot('plain| text');
+    await page.mouse.click(at.x, at.y);
+    await keyboard.type(' and quick');
+    await is('typing goes on at once', 'some plain and quick| text here');
+  });
+
+  await part('zoom', async () => {
+    const note = `# Title\n\n${LONG}\n\n${py('def add(first, second):\n    total = first + second\n    return total\n# one more line to have a longer one than the box is wide, so that it scrolls')}\n\nlast line`;
+    for (const z of [0.5, 0.75, 1.5, 2, 3]) {
+      await zoom(z);
+      const near = 12 * z;
+      await page.evaluate(() => { document.getElementById('scroller').scrollTo(0, 0); });
+      await clicks(`at ${z * 100}%: a click in text`, note, 'each step ru|les', 'each step ru¦les', { near });
+      await clicks(`at ${z * 100}%: a click in code`, note, 'first + sec|ond', 'first + sec¦ond', { near });
+      // Select with the mouse, in the editor.
+      const a = await page.evaluate(async () => {
+        const { EditorView } = await import('/vendor/codemirror.mjs');
+        const view = EditorView.findFromDOM(document.querySelector('.editor'));
+        const from = view.state.doc.toString().indexOf('total = ');
+        const [p, q] = [from, from + 5].map((pos) => view.coordsAtPos(pos, 1));
+        return { x1: p.left + 0.5, x2: q.left + 0.5, y: (p.top + p.bottom) / 2 };
+      });
+      await page.mouse.move(a.x1, a.y);
+      await page.mouse.down();
+      await page.mouse.move((a.x1 + a.x2) / 2, a.y);
+      await page.mouse.move(a.x2, a.y);
+      await page.mouse.up();
+      check(`at ${z * 100}%: selecting with the mouse`, (await now()).includes('    |total| = first'), JSON.stringify(await now()));
+      await play('<ArrowRight><End><Enter>tot');
+      const names = await offered();
+      const where = await page.evaluate(() => {
+        const rect = (el) => { const { left, top, right, bottom } = el.getBoundingClientRect(); return { left, top, right, bottom }; };
+        const line = document.querySelector('.code-line.active');
+        return { list: rect(document.querySelector('.cm-tooltip.suggestions')), line: rect(line), number: getComputedStyle(line, '::before').content, w: innerWidth, h: innerHeight };
+      });
+      const { x } = await caret();
+      check(`at ${z * 100}%: suggestions next to the cursor, within the window`, names[0] === 'total'
+        && where.list.left >= 0 && where.list.top >= 0 && where.list.right <= where.w && where.list.bottom <= where.h
+        && Math.abs(where.list.left - x) < 40 * Math.max(1, z) && (Math.abs(where.list.top - where.line.bottom) < 8 * Math.max(1, z) || Math.abs(where.list.bottom - where.line.top) < 8 * Math.max(1, z)),
+      JSON.stringify({ names: names.slice(0, 3), x, ...where }));
+      await play('<Escape>');
+      await page.locator('.code-lang').click();
+      const pick = await page.evaluate(() => {
+        const rect = (el) => { const { left, top, right, bottom } = el.getBoundingClientRect(); return { left, top, right, bottom }; };
+        return { list: rect(document.querySelector('.lang-picker')), button: rect(document.querySelector('.code-lang')), w: innerWidth, h: innerHeight };
+      });
+      check(`at ${z * 100}%: the list of languages at its button, within the window`, pick.list.left >= 0 && pick.list.right <= pick.w && pick.list.bottom <= pick.h && pick.list.top >= 0
+        && Math.abs(pick.list.right - pick.button.right) < 12 && (Math.abs(pick.list.top - pick.button.bottom) < 12 || Math.abs(pick.list.bottom - pick.button.top) < 12), JSON.stringify(pick));
+      await play('<Escape>');
+      await t.shot(`editor-zoom-${z * 100}`);
+    }
+    await zoom(1);
   });
 });

@@ -110,13 +110,14 @@ function build() {
 /** What fits the text in the field: [{ word, label, hint }], the likeliest first. */
 export function languagesLike(text) {
   const typed = text.trim().toLowerCase();
-  const rank = ({ label, names }) => {
+  const rank = ({ id, label, names }) => {
     if (names.includes(typed)) return 0;
-    if (names.some((name) => name.startsWith(typed)) || label.toLowerCase().startsWith(typed)) return 1;
-    return label.toLowerCase().includes(typed) ? 2 : 3;
+    if (id.startsWith(typed) || label.toLowerCase().startsWith(typed)) return 1;
+    if (names.some((name) => name.startsWith(typed))) return 2;
+    return label.toLowerCase().includes(typed) ? 3 : 4;
   };
   const found = LANGUAGES.map((lang) => ({ rank: typed ? rank(lang) : 1, word: lang.id, label: lang.label }))
-    .filter((entry) => entry.rank < 3).sort((a, b) => a.rank - b.rank);
+    .filter((entry) => entry.rank < 4).sort((a, b) => a.rank - b.rank);
   // Any other word will do as well; the block is then shown without colours.
   if (typed && !findLanguage(typed) && /^[\w+#.-]+$/.test(typed)) found.push({ word: text.trim(), label: `Use “${text.trim()}”` });
   return found;

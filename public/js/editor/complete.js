@@ -329,7 +329,9 @@ const listState = StateField.define({
     if (dismissed !== null) {
       dismissed = tr.changes.mapPos(dismissed, -1);
       const { head } = tr.newSelection.main;
-      if (head < dismissed || /[^\p{L}\p{N}_$-]/u.test(tr.newDoc.sliceString(dismissed, head))) dismissed = null;
+      // Another word, or this one was deleted.
+      const over = head < dismissed || (tr.docChanged && head === dismissed);
+      if (over || /[^\p{L}\p{N}_$-]/u.test(tr.newDoc.sliceString(dismissed, head))) dismissed = null;
     }
     if (chosen && !completionStatus(tr.startState)) chosen = false;
     for (const effect of tr.effects) {
