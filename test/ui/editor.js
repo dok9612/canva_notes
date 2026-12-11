@@ -318,11 +318,34 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     check('every cursor is drawn', await page.locator('.extra-cursor').count() === 1);
     await play('<Escape>');
 
+    await fresh(py('abcd = 1\nabcd = 2\nabcd = 3|'));
+    const [from, to] = await page.evaluate(async () => {
+      const { EditorView } = await import('/vendor/codemirror.mjs');
+      const view = EditorView.findFromDOM(document.querySelector('.editor'));
+      return [[2, 1], [4, 3]].map(([line, ch]) => {
+        const r = view.coordsAtPos(view.state.doc.line(line).from + ch, 1);
+        return { x: r.left, y: (r.top + r.bottom) / 2 };
+      });
+    });
+    await keyboard.down('Shift');
+    await keyboard.down('Alt');
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2);
+    await page.mouse.move(to.x, to.y);
+    await page.mouse.up();
+    await keyboard.up('Alt');
+    await keyboard.up('Shift');
+    await play('X');
+    await all('Shift+Alt+drag selects a column', py('aX|d = 1\naX|d = 2\naX|d = 3'));
+    await play('<Escape>');
+
     await inPython('Home goes to the first character, then to the start', '    a = 1|', '<Home>', '    |a = 1');
     await play('<Home>');
     await is('Home again', py('|    a = 1'));
     await play('<Home>');
     await is('and once more', py('    |a = 1'));
+    await inPython('Cmd+Left does the same', '    a = 1|', '<Meta+ArrowLeft>', '    |a = 1');
     await run1('in a list after the marker', '- [ ] some text|', '<Home>', '- [ ] |some text');
     await play('<Home>');
     await is('then before it', '|- [ ] some text');
