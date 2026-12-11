@@ -1,1 +1,38 @@
-/* Import and export. */
+/* ---------- import and export ---------- */
+
+/* ---------- print ----------
+   Only the canvas is left. js/print.js works out the --print-… measures just before. */
+@media print {
+  /* Always the light colours. */
+  :root, :root[data-theme] {
+    color-scheme: light;
+    --bg: var(--bg-l); --panel: var(--panel-l); --text: var(--text-l); --muted: var(--muted-l);
+    --line: var(--line-l); --accent: var(--accent-l); --code: var(--code-l);
+    --tok-keyword: var(--tok-keyword-l); --tok-string: var(--tok-string-l); --tok-number: var(--tok-number-l);
+    --tok-comment: var(--tok-comment-l); --tok-title: var(--tok-title-l); --tok-attr: var(--tok-attr-l);
+  }
+  body > :not(.app), .app > :not(.main), .main > :not(.scroller) { display: none !important; }
+  html, body, .app, .main, .scroller {
+    display: block; position: static; height: auto; margin: 0; padding: 0; overflow: visible; background: none;
+  }
+  .main :focus-visible { outline: none !important; }
+  .surface {
+    width: var(--print-w) !important; height: var(--print-h) !important; min-width: 0; min-height: 0;
+    zoom: var(--print-zoom) !important; background: none;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .box { left: var(--print-x) !important; top: var(--print-y) !important; }
+  .box:not(.box-text) { height: var(--print-h) !important; }
+  .box-bar, .box-resize, .md .copy-btn { display: none !important; }
+  .print-fit { overflow: hidden !important; }
+  .print-fit > * { zoom: var(--print-fit); }
+  .md pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .print-fit :is(th, td) { overflow-wrap: anywhere; }
+  /* A frame takes no part in zoom when it is printed: it is laid out at its full size and
+     then scaled the way a picture is. */
+  .box-html > .box-body { contain: strict; }
+  .box-html iframe {
+    zoom: calc(1 / var(--print-zoom)) !important; transform: scale(var(--print-embed)); transform-origin: 0 0;
+    width: calc(100% / var(--print-embed)); height: calc(100% / var(--print-embed));
+  }
+}

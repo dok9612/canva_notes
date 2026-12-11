@@ -1,0 +1,96 @@
+// Printing the open page, or saving it as a PDF: the boxes alone, in light colours, each in
+// its place, scaled to fit the width of the paper. A tall page runs over several sheets and
+// is cut between boxes where it can be. The browser's own Print command gives the same.
+// The looks are in the print part of css/transfer.css; this works out the measures, which
+// only count on paper, so they can stay on the elements afterwards.
+import { state, surface } from './core.js';
+import { commitEditing } from './editor.js';
+import { rectOf } from './arrange.js';
+
+const MM = 96 / 25.4;
+const MARGIN = 10;
+// Where people print on Letter; everywhere else it is A4. A printer with other paper in it
+// scales the sheet to fit.
+const LETTER = new Set(['US', 'CA', 'MX', 'PH', 'CO', 'VE', 'CL', 'CR', 'GT', 'PA', 'DO', 'PR']);
+
+function paper() {
+  let region = '';
+  try { region = new Intl.Locale(navigator.language).region; } catch { /* an odd language tag */ }
+  const [name, w, h] = LETTER.has(region) ? ['letter', 215.9, 279.4] : ['A4', 210, 297];
+  return { name, w: (w - 2 * MARGIN) * MM, h: (h - 2 * MARGIN) * MM };
+}
+
+/**
+ * Where each sheet starts, in canvas units. A cut moves up until it goes through none of
+ * these rectangles, unless that leaves half of the sheet empty.
+ */
+export function sheetStarts(rects, top, bottom, height) {
+  const starts = [top];
+  while (bottom - starts.at(-1) > height) {
+    const start = starts.at(-1);
+    let cut = start + height;
+    let hit;
+    while ((hit = rects.find((r) => r.y < cut && r.y + r.h > cut))) cut = hit.y;
+    starts.push(cut > start + height / 2 ? cut : start + height);
+  }
+  return starts;
+}
+
+const pageRule = document.createElement('style');
+
+function measure() {
+  commitEditing();
+  const items = [...state.boxes.values()].map((record) => ({ ...rectOf(record), box: record.box, el: record.el })).filter((r) => r.w);
+  if (!items.length) return;
+  const left = Math.min(...items.map((r) => r.x));
+  const top = Math.min(...items.map((r) => r.y));
+  const width = Math.max(...items.map((r) => r.x + r.w)) - left;
+  const bottom = Math.max(...items.map((r) => r.y + r.h));
+
+  const sheet = paper();
+  const across = width > sheet.w && width > bottom - top;
+  // Scaled down to fit, never up.
+  const zoom = Math.min(1, (across ? sheet.h : sheet.w) / width);
+  const height = (across ? sheet.w : sheet.h) / zoom;
+  // A group's frame may be cut, and a box taller than a sheet has to be: the browser then
+  // breaks its text between two lines.
+  const whole = items.filter((r) => r.box.type !== 'group' && r.h <= height);
+  const starts = sheetStarts(whole, top, bottom, height);
+  const onPaper = (y) => {
+    const i = starts.findLastIndex((start) => start <= y);
+    return i * height + y - starts[i];
+  };
+
+  const set = (el, name, value) => el.style.setProperty(`--print-${name}`, value);
+  set(surface, 'zoom', zoom);
+  set(surface, 'w', `${width}px`);
+  set(surface, 'h', `${onPaper(bottom - 1) + 1}px`);
+  for (const { el, box, x, y, h } of items) {
+    set(el, 'x', `${x - left}px`);
+    set(el, 'y', `${onPaper(y)}px`);
+    set(el, 'h', `${onPaper(y + h - 1) + 1 - onPaper(y)}px`);
+    if (box.type === 'html') set(el, 'embed', zoom * (box.zoom || 1));
+  }
+  // Paper does not scroll: code, tables and formulas wider than their box are made smaller.
+  for (const el of surface.querySelectorAll('.md pre, .md .table-wrap, .md .math-block')) {
+    const fits = el.scrollWidth <= el.clientWidth;
+    el.classList.toggle('print-fit', !fits);
+    if (!fits) set(el, 'fit', Math.max(0.4, 0.95 * el.clientWidth / el.scrollWidth));
+  }
+  pageRule.textContent = `@page { size: ${sheet.name} ${across ? 'landscape' : 'portrait'}; margin: ${MARGIN}mm; }`;
+  document.head.append(pageRule);
+}
+window.addEventListener('beforeprint', measure);
+
+export const canPrint = typeof window.print === 'function';
+
+/** Print the open page, once its pictures are there. */
+export async function printPage() {
+  commitEditing();
+  const pictures = [...surface.querySelectorAll('img')].map((img) => {
+    img.loading = 'eager';
+    return img.decode().catch(() => { /* a missing picture does not hold up the rest */ });
+  });
+  await Promise.race([Promise.all(pictures), new Promise((done) => { setTimeout(done, 5000); })]);
+  window.print();
+}
