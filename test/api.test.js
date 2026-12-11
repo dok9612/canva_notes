@@ -13,7 +13,6 @@ const FIRST_PORT = Number(process.env.TEST_PORT) || 4801;
 const SERVER = path.join(__dirname, '..', 'server.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const servers = [];
-let nextPort = FIRST_PORT;
 
 // Start the real server on a fresh notes folder. prepare(vault) can fill it first.
 async function start({ prepare, env } = {}) {
@@ -21,10 +20,13 @@ async function start({ prepare, env } = {}) {
   const vault = path.join(home, 'vault');
   fs.mkdirSync(vault);
   if (prepare) prepare(vault, home);
-  const child = spawn(process.execPath, [SERVER, '--vault', vault, '--port', String(nextPort)], {
+  // The first port that no running server of ours has. If some other program has it, the
+  // server tries the next one, and says which it got.
+  let wanted = FIRST_PORT;
+  while (servers.some((s) => s.running() && s.port === wanted)) wanted += 1;
+  const child = spawn(process.execPath, [SERVER, '--vault', vault, '--port', String(wanted)], {
     stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env },
   });
-  nextPort += 1;
   let out = '';
   let err = '';
   child.stdout.on('data', (d) => { out += d; });
@@ -58,6 +60,7 @@ async function start({ prepare, env } = {}) {
   const server = {
     home, vault, base, port, call,
     pid: child.pid,
+    running: () => child.exitCode === null,
     stderr: () => err,
     get: (url) => call('GET', url),
     post: (url, body) => call('POST', url, body),
