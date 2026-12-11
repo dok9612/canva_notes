@@ -369,8 +369,12 @@ async function api(req, res, url) {
     const body = await readJson(req);
     if (typeof body.content !== 'string') throw new HttpError(400, 'Missing content');
     const save = () => store.savePage(q.get('name'), body.content, body.baseRev);
-    // If another program changed it at that very moment, look again: then it is a conflict.
-    const saved = await save().catch((err) => { if (err.code !== 'CHANGED') throw err; return save(); });
+    // Another program wrote to it at that very moment. Once that is done, it is a conflict.
+    const saved = await save().catch(async (err) => {
+      if (err.code !== 'CHANGED') throw err;
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      return save();
+    });
     // Someone else changed the page first: hand back the file as it is now.
     if (saved.conflict) return sendJson(res, 409, { error: 'This page was changed somewhere else.', ...saved });
     return sendJson(res, 200, saved);

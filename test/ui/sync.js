@@ -174,7 +174,22 @@ async function ownMoves(t) {
   await laptop.app(async ({ api }) => { await api.remove('Older/Final'); });
   await t.sleep(1500);
   t.check('a page that is deleted here does not come back', !t.exists('Older/Final') && !t.exists('Final') && !t.exists('Draft'), t.list());
+  await laptop.app(async ({ api }) => { await api.restore((await api.trash()).items[0].id); });
+  t.check('it went to the trash with its last words', await t.until(() => t.exists('Older/Final')) && t.read('Older/Final').includes('again last words'), t.read('Older/Final'));
   await laptop.close();
+
+  const [next] = await devices(t, 'Older/Final', 1);
+  await next.edit('a');
+  await next.page.keyboard.type(' and more');
+  const copy = await next.app(async ({ api }) => (await api.duplicate('Older/Final')).name);
+  t.check('a copy of a page has what was just written on it', t.read(copy).includes('last words and more'), t.read(copy));
+  await next.page.route('**/api/page?*', (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()));
+  await next.page.keyboard.type(' and this');
+  const answer = await next.app(({ api }) => api.remove('Older/Final').catch((err) => err.message));
+  t.check('a page is not deleted while its last words cannot be saved', /not saved yet/.test(answer) && t.exists('Older/Final'), JSON.stringify(answer));
+  await next.page.unroute('**/api/page?*');
+  t.check('they are saved later', await t.until(() => t.read('Older/Final').includes('and more and this')), t.read('Older/Final'));
+  await next.close();
 }
 
 // ---------- two devices ----------

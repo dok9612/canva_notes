@@ -196,11 +196,25 @@ function goOn(draft, { rev, content }) {
 // pages.js has found out by itself that the open page was renamed somewhere else.
 on('renamed', ({ from, to }) => { if (open?.id === from) moveTo(open, to); });
 
+/** The drafts of a page, or of the pages in a folder. */
+const draftsOf = (kind, id) => [...drafts].filter((draft) => (kind === 'page' ? draft.id === id : draft.id.startsWith(`${id}/`)));
+
+// A page goes to the trash with everything that was written on it. On a slow connection the
+// deletion could overtake the last save, and who takes the page back out would miss that.
+// A copy of a page is made from its file too.
+for (const [method, kind] of [['remove', 'page'], ['removeFolder', 'folder'], ['duplicate', 'page']]) {
+  const send = api[method];
+  api[method] = async (id) => {
+    await save();
+    if (!draftsOf(kind, id).every(isSaved)) throw new Error('Your last changes are not saved yet. Try again in a moment.');
+    return send(id);
+  };
+}
+
 // This window gives a page another name, or deletes it (see api.js). Nothing is sent to the
 // page until that is done, and then it goes to the right one.
 moves.push(({ kind, id }, answer) => {
-  for (const draft of drafts) {
-    if (kind === 'page' ? draft.id !== id : !draft.id.startsWith(`${id}/`)) continue;
+  for (const draft of draftsOf(kind, id)) {
     const done = answer.then((to) => {
       if (kind === 'page' && to.name) setId(draft, to.name);
       else if (kind === 'folder' && to.id) setId(draft, to.id + draft.id.slice(id.length));
