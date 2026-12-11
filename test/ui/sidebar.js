@@ -393,10 +393,26 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   check('or where its path says, with the folders it needs', await follow('Garden/Index', 'Plans/2027') === '#/page/Plans/2027/Travel' && there('Plans/2027/Travel'), address());
   check('what a file name cannot hold is left out', await follow('Garden/Index', 'What is') === '#/page/Garden/What is “this”' && there('Garden/What is “this”'), address());
   check('and the link finds that page again', await follow('DSA/Graphs/Index', 'What is') === '#/page/Garden/What is “this”' && fs.readdirSync(on('DSA/Graphs')).length === 3, address());
-  await t.open('Garden/Index');
-  const [tab] = await Promise.all([page.context().waitForEvent('page'), page.locator('a.wikilink', { hasText: /^Trees$/ }).click({ modifiers: [MOD] })]);
-  check('a link opened in a new tab means the same page', await isOpen('Garden/Trees', tab), address(tab));
-  await tab.close();
+  // In a new tab, where nothing says which page the link was on. (Cmd+click selects the box, see js/select.js.)
+  const treesLink = page.locator('a.wikilink', { hasText: /^Trees$/ });
+  const inNewTab = async (openIt) => {
+    await t.open('Welcome');
+    await t.open('Garden/Index');
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), openIt()]);
+    await until(async () => await isOpen(address(tab).slice('#/page/'.length), tab));
+    const opened = address(tab);
+    await tab.close();
+    return opened;
+  };
+  const withKeys = await inNewTab(async () => { await treesLink.focus(); await page.keyboard.press(`${MOD}+Enter`); });
+  check('a link opened in a new tab with the keyboard means the same page', withKeys === '#/page/Garden/Trees', withKeys);
+  const withMouse = await inNewTab(() => treesLink.click({ button: 'middle' }));
+  check('with the mouse too', withMouse === '#/page/Garden/Trees', withMouse);
+  await menu(pageRow('Garden/Index'), 'Move to…');
+  await page.locator('#folder-picker button', { hasText: 'DSA' }).first().click();
+  await isOpen('DSA/Index');
+  await treesLink.click();
+  check('and it looks around the folder its page is in by now', await isOpen('DSA/Trees'), address());
 
   // ---------- search ----------
   const notes = {

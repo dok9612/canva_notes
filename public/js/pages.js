@@ -245,15 +245,20 @@ export async function route() {
 window.addEventListener('hashchange', route);
 
 // A [[link]] means the page nearest to the one it is on. Opened in a new tab it would not
-// know where that is, so its address is made exact as it is pressed.
-surface.addEventListener('pointerdown', (e) => {
+// know where that is, so its address is made exact before it is used: as it is pressed or
+// gets the keyboard. Each time from what is written, because this page may have been moved.
+function makeExact(e) {
   const link = e.target.closest?.('a.wikilink');
-  const wanted = link && parseHash(link.getAttribute('href'));
+  if (!link) return;
+  link.dataset.written ||= link.getAttribute('href');
+  const wanted = parseHash(link.dataset.written);
   if (!wanted) return;
   const here = folderOf(state.current || '');
   const id = findLinked(wanted.id, state.pages, here) || (wanted.id.includes('/') ? wanted.id : joinId(here, wanted.id));
   link.setAttribute('href', pageHash(id, wanted.box));
-}, true);
+}
+surface.addEventListener('pointerdown', makeExact, true);
+surface.addEventListener('focusin', makeExact);
 
 /** The page a [[link]] names: beside the page the link is on, or where its path says. */
 async function createLinked(target, here) {
