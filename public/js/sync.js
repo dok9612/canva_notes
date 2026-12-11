@@ -194,13 +194,21 @@ Object.assign(elsewhere, { locate, putBack, moved, conflicts: tellConflicts });
 // The browser's own EventSource can stay silent for ever after the computer slept, or when
 // something on the way cut the line: it does not show the server's regular signs of life.
 // Reading the stream ourselves does.
-let line = null; // { control, isOpen, heardAt }
+let line = null; // { control, isOpen, heardAt }, or null if there is none and none is being made
 let lineTimer = 0;
 let tries = 0;
 
-async function listen() {
+function hangUp() {
   clearTimeout(lineTimer);
   line?.control.abort();
+  line = null;
+}
+
+async function listen() {
+  hangUp();
+  // A browser has six connections to one server, for all its windows together. If those that
+  // nobody sees kept theirs, a handful of them would leave none to save with.
+  if (document.hidden) return;
   const mine = { control: new AbortController(), isOpen: false, heardAt: Date.now() };
   line = mine;
   let isLost = true;
@@ -226,10 +234,9 @@ async function listen() {
     await hearEvents(res.body.getReader(), mine);
   } catch { /* try again below */ }
   clearTimeout(deadline);
-  if (line !== mine) return; // a newer one has taken over
-  mine.isOpen = false;
-  // A phone cuts the line of a window that it puts aside. That is nothing to show on return.
-  if (isLost && !document.hidden) lost();
+  if (line !== mine) return; // hung up, or a newer one has taken over
+  line = null;
+  if (isLost) lost();
   lineTimer = setTimeout(listen, isHung ? 0 : Math.min(1000 * 2 ** tries, 30000));
   tries += 1;
 }
@@ -250,32 +257,29 @@ async function hearEvents(reader, mine) {
 /** Start listening. Returns a function to call once the first page is on screen. */
 export function listenForChanges() {
   listen();
-  setInterval(() => { if (Date.now() - line.heardAt > SILENCE) listen(); }, 5000);
+  setInterval(() => { if (line && Date.now() - line.heardAt > SILENCE) listen(); }, 5000);
   return () => {
     ready = true;
+    if (!line) listen(); // the window came to the front only now
     rescue();
     look();
   };
 }
 
 // ---------- coming back ----------
-let hiddenAt = 0;
 function comeBack(isSuspect) {
   if (!ready || document.hidden) return;
-  if (isSuspect || !line.isOpen) {
+  if (isSuspect || !line) {
     // After a sleep the line may be dead without showing it, so make a new one.
     tries = 0;
     listen();
-  } else {
+  } else if (line.isOpen) {
     onExternalChange();
     save();
   }
   rescue();
 }
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) hiddenAt = Date.now();
-  else comeBack(Date.now() - hiddenAt > 10000);
-});
+document.addEventListener('visibilitychange', () => { if (document.hidden) hangUp(); else comeBack(true); });
 window.addEventListener('pageshow', (e) => { if (e.persisted) comeBack(true); });
 window.addEventListener('online', () => comeBack(true));
 window.addEventListener('focus', () => comeBack(false));

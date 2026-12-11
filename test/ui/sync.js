@@ -785,6 +785,43 @@ async function deadLine(t) {
   } finally { proxy.close(); }
 }
 
+/** A browser opens six connections to one server at most, for all its windows together. */
+async function manyTabs(t) {
+  const context = await t.browser.newContext();
+  const tabs = [];
+  for (let n = 1; n <= 8; n += 1) {
+    const tab = await show(t, await context.newPage(), 'Tabs').catch(() => null);
+    if (!tab) break;
+    if (tabs.length) await hide(tabs.at(-1).page); // the new one lies on top of it
+    tabs.push(tab);
+  }
+  t.check('eight tabs of the app can be open in one browser', tabs.length === 8, `${tabs.length} were shown`);
+  const [first, last] = [tabs[0], tabs.at(-1)];
+  await last.write('a', ', saved from the last one');
+  t.check('and it can still save', await t.until(() => t.read('Tabs').includes('from the last one')), await last.status());
+
+  // A tab that was in the back is up to date when it is seen again, and stays so.
+  await hide(last.page);
+  const lines = [];
+  first.page.on('request', (request) => { if (request.url().endsWith('/api/events')) lines.push(request); });
+  await hide(first.page, false);
+  await first.page.evaluate(() => { window.dispatchEvent(new Event('focus')); }); // browsers say both
+  t.check('a tab that is seen again catches up', await t.until(async () => /last one$/.test(await first.text('a'))), await first.text('a'));
+  t.write('Tabs', box('a', 100, 100, 'Written on disk'));
+  t.check('and hears of changes again', await t.until(async () => await first.text('a') === 'Written on disk'), await first.text('a'));
+  t.check('on one new connection', lines.length === 1, `${lines.length}`);
+  t.check('the ones in the back wait until they are seen', await last.text('a') === 'Start, saved from the last one' && !(await last.toasts()).length, await last.text('a'));
+
+  // One that was opened in the back and has never been seen.
+  const page = await context.newPage();
+  await page.addInitScript(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); });
+  const behind = await show(t, page, 'Tabs');
+  await hide(page, false);
+  t.write('Tabs', box('a', 100, 100, 'Written again'));
+  t.check('a tab that was opened in the back hears of changes once it is seen', await t.until(async () => await behind.text('a') === 'Written again'), await behind.text('a'));
+  await context.close();
+}
+
 // ---------- what the person reads ----------
 async function status(t) {
   const [laptop] = await devices(t, 'Status', 1);
@@ -937,7 +974,7 @@ async function soak(t) {
 }
 
 // ---------- running them ----------
-const scenarios = { saves, switching, ownMoves, merging, conflicts, deletions, inHand, onDisk, movedElsewhere, deletedElsewhere, offline, serverAway, crash, closing, putAway, deadLine, status, soak };
+const scenarios = { saves, switching, ownMoves, merging, conflicts, deletions, inHand, onDisk, movedElsewhere, deletedElsewhere, offline, serverAway, crash, closing, putAway, deadLine, manyTabs, status, soak };
 const only = process.env.ONLY?.split(',');
 
 const three = (a, b, c) => [box('a', 100, 100, a), box('b', 100, 200, b), ...(c ? [box('c', 100, 400, c)] : [])].join('\n');
@@ -968,6 +1005,7 @@ run('sync', {
     Pocket: box('a', 100, 100, 'Text'),
     Long: [box('a', 100, 100, 'Text'), box('b', 600, 100, 'A long line of text that goes on and on. '.repeat(2000).trim())].join('\n'),
     Line: box('a', 100, 100, 'Start'),
+    Tabs: box('a', 100, 100, 'Start'),
     Status: box('a', 100, 100, 'Text'),
     Soak: three('w9001x', 'w9002x', 'w9003x'),
   },
