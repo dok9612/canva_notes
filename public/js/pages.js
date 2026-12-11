@@ -197,7 +197,8 @@ export async function openPage(id, { create = true, push = false, spot = null } 
   // A folder that was left closed stays closed when the app starts.
   sidebar.reveal(page.name, started);
   started = true;
-  if (spot?.box) focusBox(spot.box, spot);
+  await null; // the titles of groups are drawn right after this
+  if (spot?.box && ticket === opening) focusBox(spot.box, spot);
 }
 
 // Nothing was opened: the address goes back to what is on screen.

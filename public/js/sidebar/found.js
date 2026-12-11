@@ -66,7 +66,9 @@ export function focusBox(id, { text = '', nth = 0 } = {}) {
   const { el } = record;
 
   clearFound();
-  const places = text ? findText(el.querySelector('.box-body') || el, text) : [];
+  const body = el.querySelector('.box-body');
+  let places = text && body ? findText(body, text) : [];
+  if (text && !places.length) places = findText(el, text); // the title of a group is in its bar
   if (places.length && marks) marks.set('found', new Highlight(...places));
   bringIntoView(el, places[Math.min(nth, places.length - 1)]?.getBoundingClientRect());
 

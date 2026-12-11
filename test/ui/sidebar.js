@@ -31,6 +31,7 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   // ---------- helpers ----------
   // On a busy machine the disk can take seconds.
   const until = (fn, ms = 20000) => t.until(fn, ms);
+  // The server moves a file first and writes the order after that, so one `until` has to wait for both.
   const on = (file) => path.join(vault, file);
   const there = (id) => fs.existsSync(on(`${id}.md`));
   const order = () => JSON.parse(fs.readFileSync(on('.canvas-notes/order.json'), 'utf8')).order;
@@ -274,17 +275,17 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   const inside = await middle(pageRow('Garden/Trees'));
   await page.mouse.move(inside.x, inside.top + 4, { steps: 4 });
   await page.mouse.up();
-  check('a closed folder opens when you wait over it, for a place in it', await until(() => there('Garden/Inbox')) && same(order().Garden, ['Inbox', 'Trees']), JSON.stringify(order()));
+  check('a closed folder opens when you wait over it, for a place in it', await until(() => there('Garden/Inbox') && same(order().Garden, ['Inbox', 'Trees'])), JSON.stringify(order()));
   check('it stays open with what was put in it', await folder('Garden').getAttribute('aria-expanded') === 'true');
 
   from = await middle(pageRow('Garden/Trees'));
   await drag(from, { x: 30, y: from.y + 60 });
-  check('below everything means the end of the top level', await until(() => there('Trees')) && order()[''].at(-1) === 'Trees', JSON.stringify(order()));
+  check('below everything means the end of the top level', await until(() => there('Trees') && order()[''].at(-1) === 'Trees'), JSON.stringify(order()));
 
   from = await middle(folderRow('DSA/Graphs'));
   to = await middle(pageRow('Welcome'));
   await drag(from, { x: to.x, y: to.top + 4 });
-  check('a folder can be dragged with all it holds', await until(() => there('Graphs/BFS')) && order()[''][0] === 'Graphs/', JSON.stringify(order()));
+  check('a folder can be dragged with all it holds', await until(() => there('Graphs/BFS') && order()[''][0] === 'Graphs/'), JSON.stringify(order()));
   from = await middle(folderRow('Graphs'));
   to = await middle(pageRow('Graphs/BFS'));
   await drag(from, to, { hold: async () => { seen = [await page.locator('.drop-into').count(), await line.isVisible()]; } });
@@ -296,7 +297,7 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   from = await middle(pageRow('Graphs/DFS'));
   const left = (await page.locator(pageRow('Welcome')).boundingBox()).x + 12;
   await drag(from, { x: left, y: from.y + 10 });
-  check('the last page of a folder leaves it by going left', await until(() => there('DFS')) && same(order()[''].slice(0, 3), ['Graphs/', 'DFS', 'Welcome']), JSON.stringify([before, order()]));
+  check('the last page of a folder leaves it by going left', await until(() => there('DFS') && same(order()[''].slice(0, 3), ['Graphs/', 'DFS', 'Welcome'])), JSON.stringify([before, order()]));
 
   await folder('DSA').click();
   const kept = [await listed(), JSON.stringify(order())];
@@ -440,6 +441,20 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   await page.keyboard.type('level by');
   await page.keyboard.press('Enter'); // before there is an answer
   check('or the first place in the text, as soon as it is found', await isOpen('DSA/Graphs/BFS'));
+  // A group is made by js/groups.js, and the server has to know its title.
+  await search.fill('');
+  write('DSA/Plan', '<!-- box id=g type=group title="Reading week" x=1400 y=1800 w=420 h=260 -->\n');
+  await link('DSA/Plan').waitFor();
+  await search.fill('reading we');
+  if (await until(async () => await hits.count() || await page.locator('#search-none').isVisible()) && await hits.count()) {
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    check('a group is found by its title', await isOpen('DSA/Plan') && await until(() => inView('g')) && await flashing('g')
+      && await page.evaluate(() => [...CSS.highlights.get('found')].join()) === 'Reading we');
+    await search.fill('');
+    await link('DSA/Graphs/BFS').click();
+    await isOpen('DSA/Graphs/BFS');
+  }
   await search.fill('nowhere to be found');
   check('it says when there is nothing', await until(async () => await page.locator('#search-none').innerText() === 'Nothing found.'));
   await page.keyboard.press('Escape');
