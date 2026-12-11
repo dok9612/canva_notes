@@ -827,6 +827,16 @@ async function steps(t) {
   check('a box out of view is brought into it', c.y > 50 && c.y + c.height < 900, JSON.stringify(c));
   await page.evaluate(() => document.getElementById('scroller').scrollTo(0, 0));
 
+  // A group grows by itself, a moment after a note in it did. That is no step of its own.
+  await t.dragBox('c', 30, 0);
+  await page.evaluate(async () => {
+    const { emit, state } = await import('/js/core.js');
+    state.boxes.get('e').box.w = 300;
+    emit('adjust');
+  });
+  const result = await thereAndBack(h, BOARD);
+  check('what the page changes by itself is undone and redone with the step before it', result === 'fine' && !(await h.undoable()).undo, result);
+
   // In the editor the keys are for the text there; closed, all of the typing is one step.
   await page.locator('.box[data-id="c"] .md').click();
   await page.keyboard.type(' one');
