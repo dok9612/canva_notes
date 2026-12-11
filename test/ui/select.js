@@ -24,6 +24,11 @@ const GROUPED = pageOf(
   ['id=m2 x=380 y=160 w=220 group=g', 'Second'],
   ['id=out x=780 y=160 w=220', 'Outside'],
 );
+// The frame was made smaller than the note in it.
+const CRAMPED = pageOf(
+  ['id=g x=60 y=80 w=300 h=130 type=group title="Small"', ''],
+  ['id=m1 x=80 y=130 w=240 group=g', 'One\n\ntwo\n\nthree\n\nfour'],
+);
 const DENSE = pageOf(...Array.from({ length: 48 }, (_, i) => [`id=p${i} x=${20 + (i % 8) * 170} y=${40 + Math.floor(i / 8) * 150} w=160`, `Note ${i}\n\nSome text\n\nMore`]));
 
 // groups.js is another module. While it is empty, a minimal group stands in for it here.
@@ -90,6 +95,11 @@ function tools(t) {
     },
     /** The open page as it would be saved now. */
     text: () => page.evaluate(async () => (await import('/js/save.js')).pageText()),
+    /** The same once the page has come to rest: a group grows with its notes a moment after they did. */
+    async settled() {
+      await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+      return h.text();
+    },
     /** Wait until the file reads like this. */
     file: (name, text) => t.until(() => t.read(name) === text),
     where: async (...list) => Object.fromEntries(await Promise.all(list.map(async (id) => [id, await t.box(id)]))),
@@ -126,7 +136,7 @@ const watchMenus = (page) => page.evaluate(() => {
 
 const PAGES = {
   Board: BOARD, Clicks: BOARD, Move: BOARD, Keys: BOARD, Bar: BOARD, Copy: BOARD, Steps: BOARD, Toast: BOARD, Away: BOARD, Outside: BOARD,
-  Random: BOARD, Zoomed: BOARD, Tall: TALL, Dense: DENSE, Empty: '', Other: 'Another page.\n', Grouped: GROUPED,
+  Random: BOARD, Zoomed: BOARD, Tall: TALL, Dense: DENSE, Empty: '', Other: 'Another page.\n', Grouped: GROUPED, Cramped: CRAMPED,
 };
 
 run('select', { pages: PAGES, files: { 'assets/counter.html': COUNTER }, allow: /example\.com/ }, async (t) => {
@@ -727,15 +737,23 @@ async function groups(t) {
     await page.keyboard.press('Enter');
     check('a box that its group hides is no longer selected', await h.selected() === 'out', await h.selected());
     await h.key('Meta+z');
+
+    await g.open('Cramped');
+    await page.locator(`${g.boxSel('m1')} .md`).click();
+    await page.keyboard.press('Meta+a');
+    await page.keyboard.type('Short');
+    await page.keyboard.press('Escape');
+    const result = await thereAndBack(h, CRAMPED);
+    check('undo leaves a frame as it was, also when that makes a note in it taller', result === 'fine', result);
   }
   await page.context().close();
 }
 
 /** Undo the last change, do it again and undo it: 'fine' if the page is as it should be each time. */
 async function thereAndBack(h, start) {
-  const after = await h.text();
+  const after = await h.settled();
   const seen = [];
-  for (const key of ['Meta+z', 'Shift+Meta+z', 'Control+z']) { await h.key(key); seen.push(await h.text()); }
+  for (const key of ['Meta+z', 'Shift+Meta+z', 'Control+z']) { await h.key(key); seen.push(await h.settled()); }
   if (after === start) return 'nothing had changed';
   return seen[0] === start && seen[1] === after && seen[2] === start ? 'fine' : JSON.stringify({ after, seen }, null, 1);
 }
@@ -1036,9 +1054,7 @@ async function atRandom(t) {
   };
   const states = [BOARD]; // the page after each change
   const note = async () => {
-    // A group grows with its notes a moment after they did.
-    await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
-    const now = await h.text();
+    const now = await h.settled();
     if (now === states.at(-1)) return false;
     states.push(now);
     return true;
@@ -1137,7 +1153,7 @@ async function atRandom(t) {
     while (await page.locator(button).isEnabled() && pressed < 200) {
       await h.key(combo);
       pressed += 1;
-      const now = await h.text();
+      const now = await h.settled();
       const found = list.indexOf(now, i);
       if (found < 0) wrong ||= `after ${pressed} times ${combo} the page is none it has been:\n${now}`;
       else i = found;
