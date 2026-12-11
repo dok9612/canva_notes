@@ -90,6 +90,12 @@ async function show(t, page, id, url = t.url) {
   return d;
 }
 
+/** What a page hears when its window is put away, and when it is seen again. */
+const hide = (page, is = true) => page.evaluate((is) => {
+  Object.defineProperty(document, 'hidden', { value: is, configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, is);
+
 /** Windows on devices of their own, all with the same page open. */
 const devices = (t, id, count = 2) => Promise.all(Array.from({ length: count }, async () => show(t, await t.newPage(), id)));
 
@@ -639,6 +645,71 @@ async function closing(t) {
   await context.close();
 }
 
+/** A phone is locked, or its app is put away. It may stop the page right then, and with it every
+ *  request that was not sent as one that outlives the page. */
+async function putAway(t) {
+  const page = await t.newPage();
+  await page.addInitScript(() => {
+    Object.assign(window, { puts: [], answersTake: 0 });
+    const real = window.fetch;
+    window.fetch = async (url, init = {}) => {
+      if (init.method !== 'PUT') return real(url, init);
+      const { content } = JSON.parse(init.body);
+      window.puts.push({ text: content.split('\n')[1], lasts: Boolean(init.keepalive) });
+      const answer = await real(url, init);
+      await new Promise((done) => { setTimeout(done, window.answersTake); });
+      return answer;
+    };
+  });
+  const phone = await show(t, page, 'Pocket');
+  const puts = (after) => page.evaluate((after) => window.puts.filter(({ text }) => text.endsWith(after)), after);
+  const closes = () => page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pagehide')); });
+  const lasting = (list) => list.length === 1 && list[0].lasts;
+  const type = (text) => page.keyboard.type(text);
+
+  await phone.edit('a');
+  await type(' one');
+  await hide(page);
+  t.check('what was written right before the window is put away goes in a request that outlives it', await t.until(async () => lasting(await puts('one'))), JSON.stringify(await puts('')));
+  await closes();
+  await t.sleep(300);
+  t.check('and is not sent again when the window closes then', lasting(await puts('one')), JSON.stringify(await puts('one')));
+  await hide(page, false);
+  await type(' two');
+  await closes();
+  await hide(page);
+  await t.sleep(300);
+  t.check('nor when it is hidden as it closes', lasting(await puts('two')), JSON.stringify(await puts('two')));
+
+  // An ordinary save is on its way already.
+  await hide(page, false);
+  await phone.saved();
+  await page.evaluate(() => { window.answersTake = 1500; });
+  await type(' three');
+  await t.until(async () => (await puts('three')).length);
+  await hide(page);
+  const both = await puts('three');
+  t.check('a save that is on its way is sent once more, to outlive the window', both.map(({ lasts }) => lasts).join() === 'false,true', JSON.stringify(both));
+  await hide(page, false);
+  await phone.saved();
+  await type(' four');
+  await t.until(async () => (await puts('four')).length);
+  await type(' five');
+  await hide(page);
+  t.check('so is what was written since, without waiting for the answer', lasting(await puts('five')) && (await puts('four')).length === 1, JSON.stringify(await puts('')));
+  await hide(page, false);
+  t.check('all of it is saved, and nothing looks like a change from elsewhere', await phone.saved() && t.read('Pocket') === box('a', 100, 100, 'Text one two three four five') && !(await phone.toasts()).length, `${t.read('Pocket')} ${JSON.stringify(await phone.toasts())}`);
+  await phone.close();
+
+  // More than 64 KB cannot be sent like that, and trying would be an error.
+  const other = await show(t, await t.newPage(), 'Long');
+  await other.edit('a');
+  await other.page.keyboard.type(' in the pocket');
+  await hide(other.page);
+  t.check('a page that is too long for that goes as ever', await t.until(() => t.read('Long').includes(' in the pocket')) && !/Offline/.test(await other.status()), await other.status());
+  await other.close();
+}
+
 // ---------- the line to the server ----------
 /** Between a browser and the server: can fall silent without closing anything, as a network
  *  does when a laptop sleeps or a router forgets a connection. */
@@ -699,18 +770,14 @@ async function deadLine(t) {
     t.check('it is sent again', await t.until(async () => { await page.clock.runFor(500); return t.read('Line').includes('After a silence and a save'); }, 20000), t.read('Line'));
 
     // The window was hidden meanwhile, as when a laptop is closed.
-    const hide = (is) => page.evaluate((is) => {
-      Object.defineProperty(document, 'hidden', { value: is, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-    }, is);
     await t.sleep(300);
-    await hide(true);
+    await hide(page);
     proxy.silence();
     t.write('Line', box('a', 100, 100, 'After a sleep'));
     await page.clock.fastForward(20000);
     const clock = () => page.evaluate(() => Date.now());
     const start = await clock();
-    await hide(false);
+    await hide(page, false);
     const caughtUp = await t.until(async () => { await page.clock.runFor(200); return await laptop.text('a') === 'After a sleep'; }, 20000);
     const took = await clock() - start;
     t.check('when the window is seen again it does not wait until then', caughtUp && took < 25000, `${took} ms, ${await laptop.text('a')}`);
@@ -870,7 +937,7 @@ async function soak(t) {
 }
 
 // ---------- running them ----------
-const scenarios = { saves, switching, ownMoves, merging, conflicts, deletions, inHand, onDisk, movedElsewhere, deletedElsewhere, offline, serverAway, crash, closing, deadLine, status, soak };
+const scenarios = { saves, switching, ownMoves, merging, conflicts, deletions, inHand, onDisk, movedElsewhere, deletedElsewhere, offline, serverAway, crash, closing, putAway, deadLine, status, soak };
 const only = process.env.ONLY?.split(',');
 
 const three = (a, b, c) => [box('a', 100, 100, a), box('b', 100, 200, b), ...(c ? [box('c', 100, 400, c)] : [])].join('\n');
@@ -898,6 +965,7 @@ run('sync', {
     Restart: three('Note', 'Second'),
     Crash: three('Text', 'Second'),
     Closing: box('a', 100, 100, 'Text'),
+    Pocket: box('a', 100, 100, 'Text'),
     Long: [box('a', 100, 100, 'Text'), box('b', 600, 100, 'A long line of text that goes on and on. '.repeat(2000).trim())].join('\n'),
     Line: box('a', 100, 100, 'Start'),
     Status: box('a', 100, 100, 'Text'),

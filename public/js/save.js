@@ -7,7 +7,7 @@ import { emit, on, scroller, state, surface, toast } from './core.js';
 import { api, moves } from './api.js';
 import { movingWith } from './arrange.js';
 import { showBoxes } from './boxes.js';
-import { arrived, createDraft, isSaved, learn, opened, take, textOf, toShow, unanswered, wasShown } from './draft.js';
+import { arrived, createDraft, isSaved, learn, opened, take, toShow, unanswered, wasShown } from './draft.js';
 import { serializeBoxes } from './format.js';
 import { keep, leftBehind, letGo } from './kept.js';
 import { showStatus } from './status.js';
@@ -16,7 +16,7 @@ const PAUSE = 500;       // a change is saved once nothing else has happened for
 const LATEST = 2500;     // … and while somebody goes on working, at least this often
 const PATIENCE = 3000;   // opening another page waits this long for a save, and no longer
 const HUNG = 5000;       // a save from before the connection came back has this long to be answered
-const PARTING = 60000;   // bytes a closing window can still send: browsers stop at 64 KB
+const PARTING = 60000;   // bytes on their way that can outlive the window: browsers stop at 64 KB
 const MAX_ROUNDS = 20;   // merges in a row before a save takes a rest
 const GRACE = 1500;      // an interruption shorter than this is not worth a word (ms)
 
@@ -42,6 +42,7 @@ export const elsewhere = {
 //   sending     the round trip going on, as a promise; `turn` and `sentAt` belong to it
 //   trips       counts the round trips as they begin and end, and the times it got another id:
 //               an answer that was asked for before the last of them may be out of date
+//   lasting     the version on its way in a request that outlives the window
 //   moving      a rename or deletion that this window asked for, as a promise
 //   trouble     why the server does not take it, as the person was told
 const drafts = new Set(); // the open page's, and those of other pages until they are saved
@@ -308,7 +309,7 @@ async function send(draft) {
     if (!drafts.has(draft)) return false;
     const { id, next: version } = draft;
     secure(draft);
-    let page = draft.unsure || !draft.rev ? await read(id) : await offer(draft, textOf(draft));
+    let page = draft.unsure || !draft.rev ? await read(id) : await offer(draft, version);
     await draft.moving;
     if (isOver() || !drafts.has(draft)) return false;
     if (!page && draft.id !== id) return true; // this window has just renamed it
@@ -353,18 +354,37 @@ export async function read(id) {
 
 // Offer the server a version. The answer is the page as its file is now, with `taken` if that
 // is the version; null if there is no such page.
-async function offer(draft, content) {
-  const keepalive = document.hidden && sizeOf(draft, content) < PARTING;
+async function offer(draft, version) {
   try {
-    const { rev, name = draft.id } = await api.save(draft.id, content, { baseRev: draft.rev, keepalive });
-    return { taken: true, name, rev, content };
+    return await put(draft, version, document.hidden);
   } catch (err) {
     if (err.status === 404) return null;
     if (err.status === 409 && err.data?.conflict) return { name: draft.id, ...err.data };
     throw err;
   }
 }
-const sizeOf = (draft, content) => new Blob([JSON.stringify({ content, baseRev: draft.rev })]).size;
+
+let lasting = 0; // bytes on their way in requests that outlive the window
+
+// The request itself. With `lasts` it outlives the window, if there is room for it.
+async function put(draft, version, lasts) {
+  const content = serializeBoxes(version);
+  const size = new Blob([JSON.stringify({ content, baseRev: draft.rev })]).size;
+  const keepalive = lasts && size < PARTING - lasting;
+  if (keepalive) {
+    lasting += size;
+    draft.lasting = version;
+  }
+  try {
+    const { rev, name = draft.id } = await api.save(draft.id, content, { baseRev: draft.rev, keepalive });
+    return { taken: true, name, rev, content };
+  } finally {
+    if (keepalive) {
+      lasting -= size;
+      if (draft.lasting === version) draft.lasting = null;
+    }
+  }
+}
 
 /** The server has said what the file of a draft's page holds: { name, rev, content }. */
 export function hear(draft, { name, rev, content }) {
@@ -468,24 +488,23 @@ function giveUpHung() {
 }
 
 // ---------- leaving ----------
-document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
-
-// The window closes, or a phone puts it away. A page that is too long to be sent now may or
-// may not make it; if not, the next window of this browser finds the copy and saves it.
-window.addEventListener('pagehide', () => {
+// A phone may stop a window as soon as it is hidden, and its ordinary requests with it. So what
+// is not saved goes at once, in requests that outlive the window. A page that is too long for
+// that may or may not make it. If not, it goes when the window is seen again, or the next
+// window of this browser finds the copy and saves it.
+function leaving(closes) {
   absorb();
-  let room = PARTING;
   for (const draft of [...drafts].sort((a, b) => (b === open) - (a === open))) {
     if (isSaved(draft)) continue;
-    secure(draft, true);
-    if (draft.unsure || !draft.rev || draft.moving) continue;
-    const content = textOf(draft);
-    const size = sizeOf(draft, content);
-    const keepalive = size < room;
-    if (keepalive) room -= size;
-    api.save(draft.id, content, { baseRev: draft.rev, keepalive }).catch(() => { /* see above */ });
+    secure(draft, closes);
+    if (draft.lasting === draft.next) continue; // it is on its way like that
+    if (!closes && !draft.sending) flush(draft);
+    // An ordinary request is on its way, or nobody will be here for the answer.
+    else if (!draft.unsure && draft.rev && !draft.moving) put(draft, draft.next, true).catch(() => { /* see above */ });
   }
-});
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) leaving(false); });
+window.addEventListener('pagehide', () => leaving(true));
 
 // Only when this browser has no room for a copy does it ask before it closes the window.
 function askToStay(e) {
