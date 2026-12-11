@@ -91,6 +91,8 @@ function showCursor() {
   const down = r.bottom + room - view.bottom;
   const up = r.top - room - view.top;
   if (down > 0) scroller.scrollTop += Math.min(down, Math.max(0, up));
+  // If it was out of view, show it with a few of the lines before it.
+  else if (r.top < view.top) scroller.scrollTop += r.top - view.top - view.height / 3;
   else if (up < 0) scroller.scrollTop += up;
 }
 

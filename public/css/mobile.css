@@ -131,7 +131,7 @@
 /* Nothing hovers: a box shows its frame and its bar when it is picked, not all the time. */
 .touch .box { border-color: transparent; }
 .touch .box.box-html { border-color: var(--line); }
-.touch .box.touch-active { border-color: var(--accent); z-index: 3; }
+.touch .box.touch-active { border-color: var(--accent); z-index: 3; outline: calc(1px / var(--zoom, 1)) solid var(--accent); outline-offset: -1px; }
 .touch .box.editing { border-color: var(--accent); }
 
 /* The bar keeps its size on screen at any canvas zoom. js/touch/boxes.js says where it goes. */

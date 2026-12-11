@@ -294,6 +294,47 @@ run('mobile', { pages, files }, async (t) => {
     await p.close();
   }
 
+  // ---------- the on-screen keyboard ----------
+  // There is none in a test, so do to the page what one does: Android makes it less high, an
+  // iPhone covers its lower part and moves it up.
+  for (const [phone, options, before, open] of [
+    ['Android', PIXEL, null, (p) => p.page.setViewportSize({ width: 412, height: 500 })],
+    ['iPhone', IPHONE, (page) => page.addInitScript(() => {
+      const fake = Object.assign(new EventTarget(), { width: innerWidth, height: innerHeight, offsetTop: 0, offsetLeft: 0, scale: 1 });
+      Object.defineProperty(window, 'visualViewport', { value: fake, configurable: true });
+    }), (p) => p.inPage(() => { Object.assign(visualViewport, { height: 330, offsetTop: 120 }); visualViewport.dispatchEvent(new Event('resize')); })],
+  ]) {
+    const p = await on(options, 'One', { before });
+    await p.scrollTo(0, 1700);
+    const line = p.page.locator('.box[data-id="c"] .md p', { hasText: 'Line 30 ' });
+    const at = await line.boundingBox();
+    await p.doubleTap({ x: at.x + 60, y: at.y + at.height / 2 });
+    await until(async () => (await p.editing()) === 'c');
+    // The cursor far down in a long note.
+    await p.page.keyboard.press('End');
+    await p.page.keyboard.press('ControlOrMeta+End');
+    await open(p);
+    await t.sleep(200);
+    await p.page.keyboard.type(' typed');
+    await t.sleep(100);
+    const look = await p.inPage(() => {
+      const keys = document.querySelector('.keys').getBoundingClientRect();
+      const box = document.querySelector('.box.editing').getBoundingClientRect();
+      const top = document.querySelector('.topbar').getBoundingClientRect().top;
+      const v = visualViewport;
+      return { keys: [keys.top, keys.bottom], text: box.bottom, top, seen: [v.offsetTop, v.offsetTop + v.height] };
+    });
+    check(`the keys sit on the keyboard (${phone})`, Math.abs(look.keys[1] - look.seen[1]) < 1.5 && look.top >= look.seen[0] - 1, JSON.stringify(look));
+    check(`…and the line with the cursor is above them (${phone})`, look.text > look.seen[0] + 60 && look.text <= look.keys[0] + 40, JSON.stringify(look));
+    await p.shot(`keyboard-${phone}`);
+    await p.tapOn('.edit-done');
+    if (phone === 'iPhone') {
+      await p.inPage(() => { Object.assign(visualViewport, { height: innerHeight, offsetTop: 0 }); visualViewport.dispatchEvent(new Event('resize')); });
+      check('…and all is back in its place once the keyboard is away', await p.inPage(() => { const r = document.querySelector('.app').getBoundingClientRect(); return r.top === 0 && Math.abs(r.height - innerHeight) < 1; }));
+    }
+    await p.close();
+  }
+
   // ---------- things in a box that do their own job ----------
   {
     const p = await on(PIXEL);
