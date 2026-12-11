@@ -1,0 +1,205 @@
+// Writing with the on-screen keyboard: where a new text box goes on a small screen, keeping
+// the cursor in view above the keyboard, and a row of keys that phone keyboards hide.
+import { TOP_GAP, clamp, on, scroller, state, surface } from '../core.js';
+import { clientToSurface } from '../canvas.js';
+import { rectOf } from '../arrange.js';
+import { addTextBox } from '../boxes.js';
+import { activeEditor, commitEditing, finishEdit, startEdit } from '../editor.js';
+import { setCanvasZoom } from '../zoom.js';
+import { letGo } from './boxes.js';
+import { textButton, usingFinger } from './input.js';
+
+const root = document.documentElement;
+const main = document.querySelector('.main');
+
+// ---------- where a new text box goes ----------
+const WIDTH = 480;   // what it is with a mouse
+const MARGIN = 16;
+const NARROW = 180;  // a gap less wide than this is not worth writing in
+const BAR = 40;      // room for a box's bar between two boxes
+
+/** What is in view, in canvas units. */
+const viewRect = () => ({
+  x: scroller.scrollLeft / state.zoom, y: scroller.scrollTop / state.zoom,
+  w: scroller.clientWidth / state.zoom, h: scroller.clientHeight / state.zoom,
+});
+const notes = () => [...state.boxes.values()].filter(({ box, el }) => box.type !== 'group' && !el.hidden).map(rectOf);
+
+/** As wide as there is room for around a spot: between the boxes beside it, and in view. */
+function roomAround({ x, y }) {
+  const view = viewRect();
+  let left = view.x + MARGIN;
+  let right = view.x + view.w - MARGIN;
+  for (const r of notes()) {
+    if (r.y > y + BAR || r.y + r.h < y - BAR / 2) continue;
+    if (r.x + r.w <= x) left = Math.max(left, r.x + r.w + MARGIN);
+    else if (r.x >= x) right = Math.min(right, r.x - MARGIN);
+  }
+  if (right - left < NARROW) return { x, w: Math.min(WIDTH, view.w - 2 * MARGIN) };
+  const w = Math.min(WIDTH, right - left);
+  return { x: clamp(x, left, right - w), w };
+}
+
+/** Start a text box at a point on screen. */
+export function writeAt(clientX, clientY) {
+  commitEditing();
+  if (state.zoom < 1) setCanvasZoom(1, { x: clientX, y: clientY });
+  const at = clientToSurface(clientX, clientY);
+  const { x, w } = roomAround({ x: at.x - 12, y: at.y - 14 });
+  startEdit(addTextBox(x, at.y - 14, '', w));
+}
+
+/** Start a text box in the first free place from the top of the view down. */
+export function writeInView() {
+  commitEditing();
+  if (state.zoom < 1) setCanvasZoom(1);
+  const view = viewRect();
+  const x = view.x + MARGIN;
+  const w = Math.min(WIDTH, view.w - 2 * MARGIN);
+  const taken = notes().filter((r) => r.x < x + w && r.x + r.w > x).sort((a, b) => a.y - b.y);
+  let y = Math.max(TOP_GAP, view.y + MARGIN);
+  for (const r of taken) if (r.y < y + 2 * BAR && r.y + r.h > y - BAR / 2) y = r.y + r.h + BAR;
+  startEdit(addTextBox(x, y, '', w));
+}
+
+// ---------- the cursor stays in view ----------
+/** Where the cursor is on screen. */
+function cursorRect() {
+  const { dom } = activeEditor();
+  const at = document.getSelection();
+  if (dom.isContentEditable && at.focusNode && dom.contains(at.focusNode)) {
+    const range = document.createRange();
+    range.setStart(at.focusNode, at.focusOffset);
+    const rect = range.getClientRects()[0];
+    if (rect) return rect;
+    const el = at.focusNode.nodeType === Node.TEXT_NODE ? at.focusNode.parentElement : at.focusNode;
+    return (el.childNodes[at.focusOffset]?.getBoundingClientRect ? el.childNodes[at.focusOffset] : el).getBoundingClientRect();
+  }
+  // A plain text field does not tell. Its share of the text above the cursor is close enough.
+  const r = dom.getBoundingClientRect();
+  const lines = dom.value.split('\n').length;
+  const line = dom.value.slice(0, dom.selectionEnd).split('\n').length;
+  const height = r.height / lines;
+  return new DOMRect(r.left, r.top + (line - 1) * height, 1, Math.min(height, 40));
+}
+
+function showCursor() {
+  if (!activeEditor()) return;
+  const r = cursorRect();
+  const view = scroller.getBoundingClientRect();
+  const room = Math.min(24, view.height / 6);
+  const down = r.bottom + room - view.bottom;
+  const up = r.top - room - view.top;
+  if (down > 0) scroller.scrollTop += Math.min(down, Math.max(0, up));
+  else if (up < 0) scroller.scrollTop += up;
+}
+
+/** Make an open box readable on a small screen: at least full size, and all of its width in
+ *  view (css/mobile.css makes it no wider than that while it is being edited). */
+function prepare({ box, el }) {
+  if (state.zoom < 1) {
+    const r = el.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    setCanvasZoom(1, { x: clamp(r.left, view.left, view.right), y: clamp(r.top, view.top, view.bottom) });
+  }
+  const view = viewRect();
+  const w = Math.min(box.w, view.w - MARGIN);
+  if (box.x < view.x || box.x + w > view.x + view.w) scroller.scrollLeft = (box.x - MARGIN / 2) * state.zoom;
+  showCursor();
+}
+
+let open = null; // the id of the box that is being edited
+function follow() {
+  if (state.editing === open) return;
+  open = state.editing;
+  if (open && usingFinger()) prepare(state.boxes.get(open));
+}
+// Any part of the app can open or close the editor; the class it sets is the sign.
+new MutationObserver(follow).observe(surface, { subtree: true, attributes: true, attributeFilter: ['class'] });
+on('unmount', follow);
+
+function measure() {
+  root.style.setProperty('--view-width', `${scroller.clientWidth}px`);
+  if (usingFinger()) showCursor();
+}
+new ResizeObserver(measure).observe(scroller);
+
+// ---------- the keyboard ----------
+// On Android the page gets smaller when the keyboard opens (see the viewport line in
+// index.html). An iPhone lays the keyboard over the page and moves the page up behind it:
+// make the app as tall as what can still be seen, and put it back in place.
+const visible = window.visualViewport;
+function fitToKeyboard() {
+  const covered = window.innerHeight - visible.height;
+  const keyboard = covered > 80 && visible.scale < 1.05;
+  root.classList.toggle('keyboard', keyboard);
+  for (const [name, value] of [['--app-height', visible.height], ['--app-top', visible.offsetTop]]) {
+    if (keyboard) root.style.setProperty(name, `${value}px`);
+    else root.style.removeProperty(name);
+  }
+  // On its side a phone has three lines of height left: those are for the text.
+  root.classList.toggle('low', visible.height < 320);
+  if (window.scrollY) window.scrollTo(0, 0);
+}
+visible?.addEventListener('resize', fitToKeyboard);
+visible?.addEventListener('scroll', fitToKeyboard);
+
+// ---------- keys ----------
+/** Press a key in the editor as a keyboard would. Says whether the editor did something. */
+function pressKey(dom, key, keyCode) {
+  const options = { key, code: key, keyCode, which: keyCode, bubbles: true, cancelable: true };
+  const down = new KeyboardEvent('keydown', options);
+  down.synthetic = true; // the editor holds back some keys on phones, but not this kind
+  dom.dispatchEvent(down);
+  return down.defaultPrevented;
+}
+
+/** Start the line the cursor is on with something, or a new line if this one has text. */
+function startLine({ dom, insert }, text) {
+  const line = dom.value.slice(0, dom.selectionStart).split('\n').at(-1);
+  insert(line.trim() ? `\n${text}` : text);
+}
+
+function undo({ dom }) {
+  const ask = new InputEvent('beforeinput', { inputType: 'historyUndo', bubbles: true, cancelable: true });
+  if (dom.dispatchEvent(ask)) document.execCommand('undo');
+}
+
+function codeBlock(editor) {
+  startLine(editor, '```');
+  // Enter after the fence lets the editor finish the block.
+  if (!pressKey(editor.dom, 'Enter', 13)) editor.insert('\n');
+}
+
+// What a phone's keyboard hides or lacks.
+const KEYS = [
+  ['↶', 'Undo', undo],
+  ['•', 'List', (editor) => startLine(editor, '- ')],
+  ['☐', 'Task', (editor) => startLine(editor, '- [ ] ')],
+  ['⇥', 'Tab', ({ dom, insert }) => { if (!pressKey(dom, 'Tab', 9)) insert('  '); }],
+  ['```', 'Code block', codeBlock],
+  ...['`', '(', ')', '[', ']', '{', '}'].map((c) => [c, c, ({ insert }) => insert(c)]),
+];
+
+const keys = document.createElement('div');
+keys.className = 'keys';
+keys.setAttribute('role', 'toolbar');
+keys.setAttribute('aria-label', 'More keys');
+const strip = document.createElement('div');
+strip.className = 'keys-strip';
+for (const [sign, label, run] of KEYS) {
+  const key = textButton('key', sign);
+  if (label !== sign) { key.setAttribute('aria-label', label); key.title = label; }
+  key.addEventListener('click', () => { const editor = activeEditor(); if (editor) run(editor); });
+  strip.append(key);
+}
+const done = textButton('edit-done', 'Done');
+done.addEventListener('click', () => {
+  const record = state.boxes.get(state.editing);
+  if (record) finishEdit(record.box, true);
+  letGo();
+});
+keys.append(strip, done);
+main.append(keys);
+// The cursor stays in the text, or the keyboard would close.
+for (const type of ['pointerdown', 'mousedown']) keys.addEventListener(type, (e) => e.preventDefault());
