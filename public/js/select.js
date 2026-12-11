@@ -240,7 +240,8 @@ window.addEventListener('pointercancel', () => { if (press) press.down = false; 
 
 scroller.addEventListener('click', (e) => {
   if (!isOurs(e.target)) return;
-  if (!e.detail) {
+  if (!e.detail || e.pointerType === '') {
+    // No pointer made this click, but a key or a screen reader. There was no press before it.
     // Space or Enter on a handle does what a click with Shift does.
     const id = boxAt(e.target);
     if (partOf(e.target, id) === 'handle') { toggleSelected(id); saySelection(); }

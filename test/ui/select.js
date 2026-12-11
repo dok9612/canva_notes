@@ -276,6 +276,14 @@ async function clicks(t) {
   check('…and the count is announced', await h.click(await h.spot('e'), 'Shift').then(() => h.live(/2 boxes selected/)) !== false);
   check('…and the handles say which ones are', await page.evaluate(() => ['a', 'b', 'e'].map((id) => document.querySelector(`.box[data-id="${id}"] .box-handle`).getAttribute('aria-pressed')).join()) === 'false,true,true');
 
+  // A screen reader clicks without a press before it. The last press had Ctrl down.
+  const pressByItself = (sel) => page.evaluate((sel) => document.querySelector(sel).dispatchEvent(new PointerEvent('click', { detail: 1, bubbles: true, cancelable: true })), sel);
+  await h.click(await h.spot('c'), 'Control');
+  await h.click(await h.spot('c'), 'Control');
+  await pressByItself('.box[data-id="b"] input');
+  check('a click that no pointer made does its job: it ticks a task', (await h.text()).includes('- [x] one') && await h.selected() === 'b e', await h.selected());
+  await h.key('Meta+z');
+
   // Embedded files take clicks themselves, but not while one of the keys is down.
   const frame = await h.middle('.box[data-id="d"]');
   await h.click(frame, 'Shift');
