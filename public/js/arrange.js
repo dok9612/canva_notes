@@ -102,12 +102,11 @@ function swallowNextClick() {
   setTimeout(() => window.removeEventListener('click', swallow, true));
 }
 
-// The drag that is going on: { handle, pointer, move, drop }. Its pointer is for it alone:
-// these come first at the window, so that nobody else makes a selection rectangle, say, of
-// the same movement.
+// The drag that is going on: { handle, pointer, move, drop }. It hears of its pointer first,
+// before anyone else can make something of the same movement.
 let dragged = null;
 window.addEventListener('pointermove', (e) => { if (e.pointerId === dragged?.pointer) dragged.move(e); }, true);
-window.addEventListener('pointerup', (e) => { if (e.pointerId === dragged?.pointer) dragged.drop(e); }, true);
+window.addEventListener('pointerup', (e) => { if (e.pointerId === dragged?.pointer) dragged.drop(); }, true);
 
 /**
  * Shared pointer-drag plumbing: pointer capture on the handle, a 4px threshold, and positions
@@ -138,6 +137,9 @@ export function trackDrag(handle, event, onDelta, onDone, onCancel = null) {
       const far = Math.hypot(last.clientX - start.x + scroller.scrollLeft - start.left, last.clientY - start.y + scroller.scrollTop - start.top);
       if (far < 4) return;
       moved = true;
+      // The pointer is the drag's from here on. Whoever was waiting to see what becomes of the
+      // press (a rectangle? a long press?) hears what the browser says when it scrolls with it.
+      window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: pointer }));
       handle.classList.add('dragging');
       setBusy(true);
       window.addEventListener('keydown', onKey, true);
@@ -147,19 +149,14 @@ export function trackDrag(handle, event, onDelta, onDone, onCancel = null) {
     onDelta(at.x - from.x, at.y - from.y, last, keys);
   };
   const move = (e) => {
-    if (!over) {
-      last = e;
-      keys.alt = e.altKey;
-      keys.shift = e.shiftKey;
-      if (moved) edges.update(e);
-      apply();
-    }
-    if (moved) e.stopImmediatePropagation();
+    if (over) return;
+    last = e;
+    keys.alt = e.altKey;
+    keys.shift = e.shiftKey;
+    if (moved) edges.update(e);
+    apply();
   };
-  const drop = (e) => {
-    dropped = true;
-    if (moved) e.stopImmediatePropagation();
-  };
+  const drop = () => { dropped = true; };
   // While something is in the air, only the keys that concern the drag do anything: no
   // deleting, undoing or nudging a box that is being dragged. Zooming the canvas is fine.
   const onKey = (e) => {
