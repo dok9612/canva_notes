@@ -1,24 +1,45 @@
-// Thin client for the local notes server.
+// Thin client for the notes server: one method per route.
+
+// Long enough for a big page on a slow link, short enough that a dead connection
+// (a laptop that slept, a phone that left the Wi-Fi) is noticed and retried.
+const TIMEOUT = 25000;
 
 async function call(method, url, body, init = {}) {
   const opts = { method, headers: {}, ...init };
+  let timer;
   if (body instanceof Blob) {
+    // An upload takes as long as it needs.
     opts.body = body;
     opts.headers['Content-Type'] = 'application/octet-stream';
-  } else if (body !== undefined) {
-    opts.body = JSON.stringify(body);
-    opts.headers['Content-Type'] = 'application/json';
+  } else {
+    if (body !== undefined) {
+      opts.body = JSON.stringify(body);
+      opts.headers['Content-Type'] = 'application/json';
+    }
+    if (!opts.keepalive) {
+      const abort = new AbortController();
+      opts.signal = abort.signal;
+      timer = setTimeout(() => abort.abort(), TIMEOUT);
+    }
   }
   let res;
+  let data;
   try {
     res = await fetch(url, opts);
+    data = await res.json().catch((err) => { if (err.name === 'AbortError') throw err; return {}; });
   } catch {
-    throw new Error('Cannot reach the notes server. Is it still running?');
+    const err = new Error('Cannot reach the notes server. Is it still running?');
+    err.offline = true;
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(data.error || `Request failed (${res.status})`);
     err.status = res.status;
+    err.data = data;
+    // A proxy in front of a server that is down answers 502, 503 or 504.
+    err.offline = res.status >= 502 && res.status <= 504;
     throw err;
   }
   return data;
@@ -27,13 +48,35 @@ async function call(method, url, body, init = {}) {
 const q = (name) => `name=${encodeURIComponent(name)}`;
 
 export const api = {
+  // Pages. A page id is its path in the notes folder without ".md": "DSA/Binary Search".
+  tree: () => call('GET', '/api/pages'),
   pages: () => call('GET', '/api/pages'),
-  page: (name) => call('GET', `/api/page?${q(name)}`),
-  save: (name, content, keepalive = false) => call('PUT', `/api/page?${q(name)}`, { content }, { keepalive }),
-  create: (name, after, content) => call('POST', '/api/page', { name, after, content }),
+  page: (id) => call('GET', `/api/page?${q(id)}`),
+  /** `baseRev` is the version the edits were made on: the server answers 409 if the file changed since. */
+  save: (id, content, { baseRev, keepalive = false } = {}) =>
+    call('PUT', `/api/page?${q(id)}`, { content, baseRev: baseRev || undefined }, { keepalive }),
+  create: (name, after, content, folder) =>
+    call('POST', '/api/page', { name, folder: folder || undefined, after: after || undefined, content }),
   rename: (from, to) => call('POST', '/api/page/rename', { from, to }),
-  remove: (name) => call('DELETE', `/api/page?${q(name)}`),
-  order: (order) => call('PUT', '/api/order', { order }),
+  move: (id, folder, index) => call('POST', '/api/page/move', { name: id, folder, index }),
+  duplicate: (id) => call('POST', '/api/page/duplicate', { name: id }),
+  remove: (id) => call('DELETE', `/api/page?${q(id)}`),
+  /** `order` lists the children of `parent` ("" is the top level); a folder is written "Name/". */
+  order: (order, parent = '') => call('PUT', '/api/order', { parent, order }),
+
+  // Folders
+  createFolder: (name, parent = '') => call('POST', '/api/folder', { name, parent }),
+  renameFolder: (from, to) => call('POST', '/api/folder/rename', { from, to }),
+  removeFolder: (id) => call('DELETE', `/api/folder?${q(id)}`),
+
+  // Trash
+  trash: () => call('GET', '/api/trash'),
+  restore: (id) => call('POST', '/api/trash/restore', { id }),
+  purge: (id) => call('DELETE', `/api/trash?id=${encodeURIComponent(id)}`),
+  emptyTrash: () => call('DELETE', '/api/trash'),
+
+  search: (text, limit = 50) => call('GET', `/api/search?q=${encodeURIComponent(text)}&limit=${limit}`),
+
   upload: (file) => call('POST', `/api/asset?${q(file.name || 'pasted')}`, file),
   settings: () => call('GET', '/api/settings'),
   saveSettings: (patch) => call('PUT', '/api/settings', patch),
