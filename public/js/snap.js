@@ -85,8 +85,8 @@ on('mount', explain);
 on('settings', () => state.boxes.forEach(explain));
 
 // ---------- drawing the guides ----------
-// One picture over everything, undone of the canvas's zoom: inside it a unit is a pixel on
-// screen, so lines and arrows look the same at every zoom.
+// One picture over everything, scaled back against the canvas's zoom: inside it a unit is a
+// pixel on screen, so lines and arrows look the same at every zoom.
 const SVG = 'http://www.w3.org/2000/svg';
 const BEYOND = 14; // how far a line runs on past the boxes it joins
 const overlay = document.createElementNS(SVG, 'svg');
@@ -126,7 +126,7 @@ function draw(guides) {
   showEdges(guides);
   if (!guides.length) { overlay.remove(); return; }
   if (!overlay.isConnected) surface.append(overlay);
-  overlay.style.zoom = 1 / state.zoom;
+  overlay.style.scale = 1 / state.zoom;
   while (overlay.childElementCount > guides.length) overlay.lastElementChild.remove();
   guides.forEach((guide, i) => {
     const path = overlay.children[i] || overlay.appendChild(document.createElementNS(SVG, 'path'));
@@ -171,19 +171,20 @@ export function spaceEvenly(ids, axis) {
   if (things.length > 2) moveTo(things, spaced(things.map((t) => t.rect), axis));
 }
 
-const ALIGN = [
-  ['Align left edges', 'left'], ['Align centres', 'centre'], ['Align right edges', 'right'],
-  ['Align tops', 'top'], ['Align middles', 'middle'], ['Align bottoms', 'bottom'],
-];
 selectionParts.push((ids) => {
   const count = thingsIn(ids).length;
   if (count < 2) return [];
-  const items = ALIGN.map(([label, how]) => ({ label, action: () => { alignBoxes(ids, how); announce('Lined up'); } }));
+  const row = (name, choices, arrangeThem, said) => ({
+    row: name, choices: choices.map(([label, how]) => ({ label, action: () => { arrangeThem(ids, how); announce(said); } })),
+  });
+  const items = [
+    { separator: true },
+    { heading: 'Align' },
+    row('Align', [['Left', 'left'], ['Centre', 'centre'], ['Right', 'right']], alignBoxes, 'Lined up'),
+    row('Align', [['Top', 'top'], ['Middle', 'middle'], ['Bottom', 'bottom']], alignBoxes, 'Lined up'),
+  ];
   if (count > 2) {
-    items.push(
-      { label: 'Space evenly across', action: () => { spaceEvenly(ids, 'x'); announce('Spaced evenly'); } },
-      { label: 'Space evenly down', action: () => { spaceEvenly(ids, 'y'); announce('Spaced evenly'); } },
-    );
+    items.push({ heading: 'Space evenly' }, row('Space evenly', [['Across', 'x'], ['Down', 'y']], spaceEvenly, 'Spaced evenly'));
   }
-  return items;
+  return [...items, { separator: true }];
 });

@@ -69,8 +69,9 @@ function setBusy(on) {
   surface.classList.toggle('busy', on);
 }
 
-// Scroll the canvas when a drag nears its edge, so boxes can travel any distance.
-export function edgeScroller() {
+// Scroll the canvas when a drag nears its edge, so boxes can travel any distance. On a phone
+// a drag often starts near an edge: given its `start`, only going on towards the edge counts.
+export function edgeScroller(start = null) {
   let frame = 0;
   let vx = 0;
   let vy = 0;
@@ -84,8 +85,9 @@ export function edgeScroller() {
     update(event) {
       const r = scroller.getBoundingClientRect();
       const edge = 36;
-      vx = event.clientX > r.right - edge ? 14 : event.clientX < r.left + edge ? -14 : 0;
-      vy = event.clientY > r.bottom - edge ? 14 : event.clientY < r.top + edge ? -14 : 0;
+      const speed = (at, from, low, high) => (at > high - edge && !(at <= from) ? 14 : at < low + edge && !(at >= from) ? -14 : 0);
+      vx = speed(event.clientX, start?.x, r.left, r.right);
+      vy = speed(event.clientY, start?.y, r.top, r.bottom);
       if ((vx || vy) && !frame) frame = requestAnimationFrame(tick);
     },
     stop() { vx = vy = 0; cancelAnimationFrame(frame); frame = 0; },
@@ -100,7 +102,12 @@ function swallowNextClick() {
   setTimeout(() => window.removeEventListener('click', swallow, true));
 }
 
-let dragged = null; // the handle that is being dragged, and by which pointer
+// The drag that is going on: { handle, pointer, move, drop }. Its pointer is for it alone:
+// these come first at the window, so that nobody else makes a selection rectangle, say, of
+// the same movement.
+let dragged = null;
+window.addEventListener('pointermove', (e) => { if (e.pointerId === dragged?.pointer) dragged.move(e); }, true);
+window.addEventListener('pointerup', (e) => { if (e.pointerId === dragged?.pointer) dragged.drop(e); }, true);
 
 /**
  * Shared pointer-drag plumbing: pointer capture on the handle, a 4px threshold, and positions
@@ -118,13 +125,12 @@ export function trackDrag(handle, event, onDelta, onDone, onCancel = null) {
   const start = { x: event.clientX, y: event.clientY, left: scroller.scrollLeft, top: scroller.scrollTop, zoom: state.zoom };
   const from = clientToSurface(event.clientX, event.clientY);
   const keys = { alt: event.altKey, shift: event.shiftKey };
-  const edges = edgeScroller();
+  const edges = edgeScroller(start);
   let last = event;
   let moved = false;
   let dropped = false;
   let over = false;
   handle.setPointerCapture(pointer);
-  dragged = { handle, pointer };
 
   const apply = () => {
     if (!handle.isConnected) return; // the box is gone, and the drag is about to end
@@ -140,13 +146,19 @@ export function trackDrag(handle, event, onDelta, onDone, onCancel = null) {
     const at = clientToSurface(last.clientX, last.clientY);
     onDelta(at.x - from.x, at.y - from.y, last, keys);
   };
-  const onMove = (e) => {
-    if (over || e.pointerId !== pointer) return;
-    last = e;
-    keys.alt = e.altKey;
-    keys.shift = e.shiftKey;
-    if (moved) edges.update(e);
-    apply();
+  const move = (e) => {
+    if (!over) {
+      last = e;
+      keys.alt = e.altKey;
+      keys.shift = e.shiftKey;
+      if (moved) edges.update(e);
+      apply();
+    }
+    if (moved) e.stopImmediatePropagation();
+  };
+  const drop = (e) => {
+    dropped = true;
+    if (moved) e.stopImmediatePropagation();
   };
   // While something is in the air, only the keys that concern the drag do anything: no
   // deleting, undoing or nudging a box that is being dragged. Zooming the canvas is fine.
@@ -178,13 +190,10 @@ export function trackDrag(handle, event, onDelta, onDone, onCancel = null) {
     onCancel();
     if (state.zoom === start.zoom) scroller.scrollTo(start.left, start.top);
   };
-  const onUp = (e) => { if (e.pointerId === pointer) dropped = true; };
   // Capture ends right after the release, when the pointer is taken away, and when the handle
   // is gone from the page (then the event goes to the document).
   const onLost = (e) => {
     if (e.pointerId !== pointer) return;
-    handle.removeEventListener('pointermove', onMove);
-    handle.removeEventListener('pointerup', onUp);
     document.removeEventListener('lostpointercapture', onLost);
     dragged = null;
     if (moved) swallowNextClick();
@@ -193,8 +202,7 @@ export function trackDrag(handle, event, onDelta, onDone, onCancel = null) {
     stop();
     if (moved) onDone();
   };
-  handle.addEventListener('pointermove', onMove);
-  handle.addEventListener('pointerup', onUp);
+  dragged = { handle, pointer, move, drop };
   document.addEventListener('lostpointercapture', onLost);
   scroller.addEventListener('scroll', apply, { passive: true });
 }

@@ -421,41 +421,41 @@ run('snap', { pages, files: { 'assets/card.html': CARD }, settings: { snap: true
   // ---------- lining up without dragging ----------
   await t.open('Rows');
   await changes();
-  /** Select boxes and choose something from the menu for several boxes. */
-  const choose = (ids, label) => view.evaluate(async ([ids, label]) => {
+  /** Select boxes, look what the menu for several boxes has to offer, and choose some of it. */
+  const choose = (ids, ...choice) => view.evaluate(async ([ids, choice]) => {
     const { state, emit } = await import('/js/core.js');
     const { selectionParts } = await import('/js/boxes.js');
     state.selected.clear();
     for (const id of ids) state.selected.add(id);
     emit('select', state.selected);
-    const items = selectionParts.flatMap((part) => part([...state.selected])).filter((item) => /^(Align|Space) /.test(item.label));
-    items.find((item) => item.label === label)?.action();
-    return items.map((item) => item.label);
-  }, [ids, label]);
+    const rows = selectionParts.flatMap((part) => part([...state.selected])).filter((item) => /^(Align|Space evenly)$/.test(item.row));
+    rows.filter((r) => r.row === choice[0]).flatMap((r) => r.choices).find((item) => item.label === choice[1])?.action();
+    return rows.map((r) => `${r.row}: ${r.choices.map((item) => item.label).join(', ')}`);
+  }, [ids, choice]);
   const xs = async (...ids) => Promise.all(ids.map(async (id) => (await at(id))[0]));
   const ys = async (...ids) => Promise.all(ids.map(async (id) => (await at(id))[1]));
-  const six = ['Align left edges', 'Align centres', 'Align right edges', 'Align tops', 'Align middles', 'Align bottoms'];
-  eq('two boxes can be lined up', await choose(['a', 'b'], ''), six);
-  eq('three can be spaced evenly too', await choose(['a', 'b', 'c'], ''), [...six, 'Space evenly across', 'Space evenly down']);
-  eq('one box alone cannot', await choose(['a'], ''), []);
+  const six = ['Align: Left, Centre, Right', 'Align: Top, Middle, Bottom'];
+  eq('two boxes can be lined up', await choose(['a', 'b']), six);
+  eq('three can be spaced evenly too', await choose(['a', 'b', 'c']), [...six, 'Space evenly: Across, Down']);
+  eq('one box alone cannot', await choose(['a']), []);
   const start = async () => { await put('a', { x: 100, y: 100 }); await put('b', { x: 390, y: 160 }); await put('c', { x: 700, y: 220 }); };
-  for (const [label, read, want] of [
-    ['Align left edges', xs, [100, 100, 100]], ['Align centres', xs, [380, 410, 400]], ['Align right edges', xs, [660, 720, 700]],
-    ['Align tops', ys, [100, 100, 100]], ['Align middles', ys, [150, 140, 160]], ['Align bottoms', ys, [200, 180, 220]],
-    ['Space evenly across', xs, [100, 430, 700]],
+  for (const [row, label, read, want] of [
+    ['Align', 'Left', xs, [100, 100, 100]], ['Align', 'Centre', xs, [380, 410, 400]], ['Align', 'Right', xs, [660, 720, 700]],
+    ['Align', 'Top', ys, [100, 100, 100]], ['Align', 'Middle', ys, [150, 140, 160]], ['Align', 'Bottom', ys, [200, 180, 220]],
+    ['Space evenly', 'Across', xs, [100, 430, 700]],
   ]) {
     await start();
-    await choose(['a', 'b', 'c'], label);
-    eq(label, await read('a', 'b', 'c'), want);
+    await choose(['a', 'b', 'c'], row, label);
+    eq(`${row}: ${label}`, await read('a', 'b', 'c'), want);
   }
   eq('each is one change', await changes(), Array(7).fill('Align'));
   await start();
-  await choose(['a', 'b', 'c'], 'Align left edges');
-  await choose(['a', 'b', 'c'], 'Space evenly down');
+  await choose(['a', 'b', 'c'], 'Align', 'Left');
+  await choose(['a', 'b', 'c'], 'Space evenly', 'Down');
   eq('boxes on top of each other make room', await ys('a', 'b', 'c'), [100, 204, 328]);
   check('and it is saved', await saved('Rows', 'c', 'x=100 y=328 w=160 h=60'), attrs('Rows', 'c'));
   await put('a', { x: 40, y: 100 });
-  eq('a group with its boxes counts as one thing', await choose(['g', 'in', 'a'], 'Align left edges'), six);
+  eq('a group with its boxes counts as one thing', await choose(['g', 'in', 'a'], 'Align', 'Left'), six);
   eq('and they stay together', await xs('a', 'g', 'in'), [40, 40, 90]);
   await view.mouse.move(1200, 800);
   check('selected boxes show their handles', await until(() => view.evaluate((sel) => {
@@ -466,14 +466,22 @@ run('snap', { pages, files: { 'assets/card.html': CARD }, settings: { snap: true
   // ---------- hundreds of boxes ----------
   await t.open('Many');
   await zoomTo(0.25);
-  await view.evaluate(() => {
-    window.costs = [];
-    let from = 0;
-    window.addEventListener('pointermove', () => { from = performance.now(); }, true);
-    window.addEventListener('pointermove', () => window.costs.push(performance.now() - from));
-  });
-  await moveTo('n30', 2600, 1300, { steps: 150, hold: look });
-  const costs = (await view.evaluate(() => window.costs.slice(5))).sort((p, q) => p - q);
+  let costs;
+  await moveTo('n30', 2600, 1300, { hold: async () => {
+    // One move in each frame, timed from before the first listener to after the last.
+    costs = await view.evaluate(async (sel) => {
+      const handle = document.querySelector(sel);
+      const times = [];
+      for (let i = 0; i < 90; i++) {
+        await new Promise(requestAnimationFrame);
+        const move = new PointerEvent('pointermove', { pointerId: 1, bubbles: true, clientX: 320 + i * 7, clientY: 160 + i * 5 });
+        const from = performance.now();
+        handle.dispatchEvent(move);
+        times.push(performance.now() - from);
+      }
+      return times.sort((a, b) => a - b);
+    }, `${t.boxSel('n30')} .box-handle`);
+  } });
   const cost = (part) => costs[Math.floor(costs.length * part)];
-  check(`with 500 boxes in view a pointer event takes ${cost(0.5).toFixed(1)} ms, or ${cost(0.95).toFixed(1)} at most 19 times in 20`, costs.length > 60 && cost(0.5) < 4, `${costs.length} events`);
+  check(`with 500 boxes in view a pointer event takes ${cost(0.5).toFixed(1)} ms, and 19 in 20 no more than ${cost(0.95).toFixed(1)}`, cost(0.5) < 4, costs.join(' '));
 });

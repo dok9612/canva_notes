@@ -10,7 +10,7 @@
 /* Drawn in screen pixels from the corner of the canvas; the lines reach far outside it. */
 .snap-guides {
   position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible;
-  z-index: 6; pointer-events: none;
+  transform-origin: 0 0; z-index: 6; pointer-events: none;
 }
 .guide { fill: none; stroke: var(--guide); stroke-width: 1px; }
 .guide-edge { stroke-dasharray: 2 3; shape-rendering: crispEdges; }
@@ -22,10 +22,11 @@
 
 /* ---------- sides and corners ---------- */
 /* Strips around a box, 8 pixels wide on screen. They reach inside it only where there is
-   nothing to cover: the empty rim around a text. */
+   nothing to cover: the empty rim around a text. In the middle of each is a small mark. */
 .box-side {
   --px: calc(1px / var(--zoom, 1));
   --out: calc(8 * var(--px)); --in-x: 0px; --in-y: 0px; --end: calc(14 * var(--px));
+  --mark: calc(7 * var(--px)); --line-at: .5px; /* how far inside the strip ends and the box begins */
   --off: calc(-1px - var(--out));
   --thick-x: calc(1px + var(--out) + var(--in-x)); --thick-y: calc(1px + var(--out) + var(--in-y));
   position: absolute; pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none;
@@ -58,10 +59,10 @@
 .box-bar > .box-side[data-side="n"] { height: auto; bottom: 100%; }
 .box-bar > .box-side:is([data-side="nw"], [data-side="ne"]) { height: auto; bottom: 0; }
 
-/* Their marks, quiet under the pointer and clear on a selected box. Where there is no room
+/* The marks are quiet under the pointer and clear on a selected box. Where there is no room
    for one between two corners, its size comes out as 0. */
 .box:is(:hover, .show-sides, .touch-active) > .box-side::after, .box-bar > .box-side::after {
-  --mark: calc(7 * var(--px)); --centre: calc(var(--out) + .5px - var(--mark) / 2);
+  --centre: calc(var(--out) + var(--line-at) - var(--mark) / 2);
   content: ""; position: absolute; aspect-ratio: 1; width: var(--mark); border-radius: 50%; pointer-events: none;
   background: var(--bg); box-shadow: inset 0 0 0 calc(1.25 * var(--px)) var(--muted);
   transition: opacity .12s;
@@ -79,11 +80,13 @@
 }
 .box.show-sides > .box-side::after, .box.show-sides > .box-bar > .box-side::after { box-shadow: inset 0 0 0 calc(1.5 * var(--px)) var(--accent); }
 .box > .box-side:hover::after, .box > .box-bar > .box-side:hover::after { background: var(--accent); box-shadow: none; }
+/* On a selected box they sit on the line around it (select.css). */
+.box.selected > .box-side { --line-at: calc(-3 * var(--px)); }
 /* The bar has the marks of the top while it shows, and is as invisible as it when it does not. */
 .box:not(:hover, .show-sides, .touch-active) > .box-bar > .box-side::after { opacity: 0; }
-.box:is(:hover, :focus-within, :has(:popover-open), .touch-active):not(.bar-below, .box-group) > .box-side[data-side^="n"]::after { opacity: 0; }
+:root:not(.touch) .box:is(:hover, :focus-within, :has(:popover-open)):not(.box-group) > .box-side[data-side^="n"]::after { opacity: 0; }
 /* They take the place of what app.css draws on a side or a corner, and make way for a drag. */
-@media (hover: hover) {
+:root:not(.touch) {
   .box-text > .box-resize:not(:focus-visible)::after { opacity: 0; }
   .box:is(:hover, .show-sides) > .box-resize:not(:focus-visible) { background: none; }
 }
@@ -95,10 +98,7 @@
 .box-group.collapsed > .box-side { display: none; }
 
 /* ---------- fingers ---------- */
-/* Only the box that was picked has them, so they are never in the way of scrolling. */
-@media (pointer: coarse) {
-  .box-side { --out: calc(16 * var(--px)); --end: calc(22 * var(--px)); pointer-events: none; }
-  .box:is(.touch-active, .show-sides) > .box-side { pointer-events: auto; }
-  .box:is(:hover, .show-sides, .touch-active) > .box-side::after, .box-bar > .box-side::after { --mark: calc(11 * var(--px)); }
-  .box-bar > .box-side { --px: 1px; } /* the bar is as large at any zoom by itself */
-}
+/* Only the box that was picked has them, so they are never in the way of scrolling, and not
+   while one writes in it. Its bar floats (mobile.css): the top side is free. */
+.touch .box:is(.editing, :not(.touch-active, .show-sides)) > .box-side, .touch .box-bar > .box-side { display: none; }
+.touch .box-side { --out: calc(16 * var(--px)); --end: calc(22 * var(--px)); --mark: calc(11 * var(--px)); }
