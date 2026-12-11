@@ -3,7 +3,7 @@
 'use strict';
 const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -57,6 +57,7 @@ async function start({ prepare, env } = {}) {
   };
   const server = {
     home, vault, base, port, call,
+    pid: child.pid,
     stderr: () => err,
     get: (url) => call('GET', url),
     post: (url, body) => call('POST', url, body),
@@ -128,6 +129,32 @@ function events(server) {
     close: () => req.destroy(),
   };
 }
+
+// Send a request by hand: a body in pieces, with the option to hang up half way.
+function raw(server, method, url, headers, pieces = [], { hangUp = false } = {}) {
+  return new Promise((resolve) => {
+    const options = { host: '127.0.0.1', port: server.port, method, path: url, headers: { Origin: server.base, ...headers } };
+    const req = http.request(options, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (d) => { text += d; });
+      res.on('end', () => resolve({ status: res.statusCode, text }));
+    });
+    req.on('error', (err) => resolve({ status: 0, text: err.code }));
+    for (const piece of pieces) req.write(piece);
+    if (hangUp) setTimeout(() => req.destroy(), 100);
+    else req.end();
+  });
+}
+
+// Wait until something is true, for a while.
+async function until(check, ms = 4000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (await check()) return true;
+  return false;
+}
+
+// Taking away permission means nothing to the administrator, or on Windows.
+const needsUser = process.platform === 'win32' || process.getuid() === 0 ? 'needs a normal user' : false;
 
 const BOX = (id, text) => `<!-- box id=${id} x=80 y=120 w=480 -->\n${text}\n`;
 
@@ -576,6 +603,36 @@ describe('path safety', () => {
     assert.deepEqual((await s.get('/api/search?q=SECRET')).json.results, []);
   });
 
+  test('a link in the notes folder is followed only to places inside it', async () => {
+    fs.symlinkSync(path.join(s.home, 'outside.md'), s.file('assets', 'out.md'));
+    fs.symlinkSync(path.join(s.home, 'outdir'), s.file('assets', 'outdir'));
+    fs.symlinkSync(s.file('.secret.md'), s.file('assets', 'hidden.md'));
+    fs.symlinkSync(s.file('Real', 'Page.md'), s.file('assets', 'in.md'));
+    for (const base of ['/files/', '/embed/']) {
+      for (const rel of ['assets/out.md', 'assets/outdir/note.md', 'assets/hidden.md', 'Linked/note.md', 'LinkedPage.md']) {
+        const r = await s.get(base + rel);
+        assert.equal(r.status, 404, base + rel);
+        assert.ok(!/SECRET/.test(r.text));
+      }
+      assert.equal((await s.get(`${base}assets/in.md`)).text, 'real page');
+    }
+  });
+
+  test('nothing is uploaded through an assets folder that leads outside', async () => {
+    const t = await start({
+      prepare: (vault, home) => {
+        fs.writeFileSync(path.join(vault, 'Page.md'), 'p');
+        fs.mkdirSync(path.join(home, 'elsewhere'));
+        fs.symlinkSync(path.join(home, 'elsewhere'), path.join(vault, 'assets'));
+      },
+    });
+    const r = await t.call('POST', '/api/asset?name=a.png', Buffer.from('x'));
+    assert.equal(r.status, 400);
+    assert.match(r.json.error, /assets/);
+    assert.deepEqual(fs.readdirSync(path.join(t.home, 'elsewhere')), []);
+    await t.stop();
+  });
+
   test('the request guards still hold', async () => {
     const json = { 'Content-Type': 'application/json' };
     const send = (headers, method = 'POST') => fetch(`${s.base}/api/page`, { method, headers, body: '{"name":"Guard"}' }).then((r) => r.status);
@@ -595,6 +652,7 @@ describe('path safety', () => {
     assert.equal(wrongHost, 403);
     assert.ok(!(await s.pages()).pages.some((p) => p.startsWith('Guard')));
     assert.equal((await s.get('/api/nope')).status, 404);
+    for (const odd of ['//', '/%']) assert.equal((await raw(s, 'GET', odd)).status, 400, odd);
   });
 });
 
@@ -670,6 +728,78 @@ describe('revisions and conflicts', () => {
     assert.equal((await s.page('Missing')).status, 404);
   });
 
+  test('a page renamed on one device can still be saved by another', async () => {
+    const phone = (await s.post('/api/page', { name: 'Draft', content: 'one' })).json;
+    assert.equal((await s.post('/api/page/rename', { from: 'Draft', to: 'Essay' })).json.name, 'Essay');
+    let r = await s.save('Draft', 'typed on the phone', phone.rev);
+    assert.deepEqual(r.json, { ok: true, rev: r.json.rev, name: 'Essay' }, 'the answer gives the new id');
+    assert.equal(s.read('Essay.md'), 'typed on the phone');
+    assert.ok(!s.has('Draft.md'));
+    assert.equal((await s.page('Draft')).json.name, 'Essay');
+
+    // It is followed through several moves, and when a folder around it gets a new name.
+    await s.post('/api/folder', { name: 'Work' });
+    await s.post('/api/page/move', { name: 'Essay', folder: 'Work' });
+    await s.post('/api/folder/rename', { from: 'Work', to: 'Job' });
+    for (const old of ['Draft', 'Essay', 'Work/Essay']) assert.equal((await s.page(old)).json.name, 'Job/Essay', old);
+    r = await s.save('Draft', 'too late', phone.rev);
+    assert.equal(r.status, 409);
+    assert.equal(r.json.name, 'Job/Essay');
+    assert.equal(r.json.content, 'typed on the phone');
+
+    // Only opening and saving follow; whatever else is done to the old name is a mistake.
+    assert.equal((await s.del('/api/page?name=Draft')).status, 404);
+    assert.equal((await s.post('/api/page/rename', { from: 'Draft', to: 'Other' })).status, 404);
+    assert.equal((await s.post('/api/page/duplicate', { name: 'Draft' })).status, 404);
+
+    // A new page with the old name is the one that name means from then on.
+    await s.post('/api/page', { name: 'Draft', content: 'new' });
+    assert.equal((await s.page('Draft')).json.content, 'new');
+    r = await s.save('Draft', 'newer');
+    assert.ok(!('name' in r.json));
+    assert.equal(s.read('Job', 'Essay.md'), 'typed on the phone');
+    await s.del('/api/page?name=Draft');
+    assert.equal((await s.page('Draft')).status, 404);
+
+    // And where the page itself is gone, so is the old name.
+    await s.del('/api/folder?name=Job');
+    assert.equal((await s.save('Essay', 'x')).status, 404);
+  });
+
+  test('saving and renaming at the same moment loses nothing', async () => {
+    let name = 'Race';
+    await s.post('/api/page', { name });
+    for (let i = 0; i < 15; i++) {
+      const to = `Race ${i}`;
+      const both = [() => s.save(name, `text ${i}`), () => s.post('/api/page/rename', { from: name, to })];
+      const results = await Promise.all((i % 2 ? both : both.reverse()).map((send) => send()));
+      assert.deepEqual(results.map((r) => r.status), [200, 200]);
+      assert.equal(s.read(`${to}.md`), `text ${i}`);
+      name = to;
+    }
+    assert.deepEqual((await s.pages()).pages.filter((p) => p.startsWith('Race')), [name]);
+    await s.del(`/api/page?name=${encodeURIComponent(name)}`);
+  });
+
+  test('the list of pages is never short while pages and folders move', async () => {
+    for (const name of ['Here', 'There']) await s.post('/api/folder', { name });
+    for (let i = 0; i < 5; i++) await s.post('/api/page', { name: `Mover ${i}`, folder: 'Here' });
+    const count = (await s.pages()).pages.length;
+    let moving = true;
+    const look = async () => { while (moving) assert.equal((await s.pages()).pages.length, count); };
+    const looking = Promise.all([look(), look(), look()]);
+    for (let i = 0; i < 10; i++) {
+      const [from, to] = i % 2 ? ['There', 'Here'] : ['Here', 'There'];
+      await s.post('/api/page/move', { name: `${from}/Mover 1`, folder: to });
+      await s.post('/api/folder/rename', { from, to: `${from} again` });
+      await s.post('/api/folder/rename', { from: `${from} again`, to: from });
+    }
+    moving = false;
+    await looking;
+    for (const name of ['Here', 'There']) await s.del(`/api/folder?name=${name}`);
+    await s.del('/api/trash');
+  });
+
   test('many saves at once never interleave or leave temp files', async () => {
     await s.post('/api/page', { name: 'Busy', folder: '' });
     const texts = Array.from({ length: 40 }, (_, i) => `${String(i).padStart(2, '0')} `.repeat(20000));
@@ -718,6 +848,203 @@ describe('revisions and conflicts', () => {
     assert.ok(results.every((r) => r.status === 201), results.map((r) => r.status).join());
     assert.equal(new Set(results.map((r) => r.json.name)).size, 12);
     results.forEach((r, i) => assert.equal(s.read(r.json.path), `image ${i}`));
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('when things go wrong', () => {
+  let s;
+  before(async () => {
+    s = await start({
+      prepare: (vault) => {
+        fs.writeFileSync(path.join(vault, 'Page.md'), 'as it was');
+        fs.mkdirSync(path.join(vault, 'assets'));
+        fs.writeFileSync(path.join(vault, 'assets', 'film.mp4'), Buffer.alloc(20 * 1024 * 1024, 1));
+      },
+    });
+  });
+
+  test('too much at once gets a clear answer, and the next request works', async () => {
+    const json = { 'Content-Type': 'application/json' };
+    const meg = Buffer.alloc(1024 * 1024, 32);
+    const url = '/api/page?name=Page';
+    for (const [what, r] of [
+      ['a declared size', await raw(s, 'PUT', url, { ...json, 'Content-Length': 60 * meg.length }, Array(60).fill(meg))],
+      ['a size that shows on the way', await raw(s, 'PUT', url, json, Array(60).fill(meg))],
+      ['an upload', await raw(s, 'POST', '/api/asset?name=big.mp4', { 'Content-Length': 600 * meg.length }, [meg], { hangUp: true })],
+    ]) {
+      assert.equal(r.status, 413, `${what}: ${r.text}`);
+      assert.equal(JSON.parse(r.text).error, 'That is too large.');
+    }
+    assert.equal(s.read('Page.md'), 'as it was');
+    assert.equal((await s.save('Page', 'as it was')).status, 200);
+  });
+
+  test('a save or an upload that is cut off leaves no trace', async () => {
+    const half = { 'Content-Length': 1000 };
+    await raw(s, 'PUT', '/api/page?name=Page', { ...half, 'Content-Type': 'application/json' }, ['{"content":"abc'], { hangUp: true });
+    await raw(s, 'POST', '/api/asset?name=half.png', half, ['abc'], { hangUp: true });
+    assert.ok(await until(() => fs.readdirSync(s.file('assets')).join() === 'film.mp4'), 'half an upload stayed behind');
+    assert.equal(s.read('Page.md'), 'as it was');
+    assert.equal(s.stderr(), '');
+  });
+
+  test('a large upload arrives whole, and is not seen before it has', async () => {
+    const pieces = Array.from({ length: 24 }, (_, i) => Buffer.alloc(300_007, i + 1));
+    const r = await raw(s, 'POST', '/api/asset?name=large.bin', {}, pieces);
+    assert.equal(r.status, 201, r.text);
+    assert.ok(fs.readFileSync(s.file('assets', 'large.bin')).equals(Buffer.concat(pieces)));
+    const sending = raw(s, 'POST', '/api/asset?name=slow.bin', { 'Content-Length': 10 }, ['abc'], { hangUp: true });
+    await sleep(60);
+    assert.ok(!s.has('assets', 'slow.bin'));
+    await sending;
+    for (const name of ['. .hidden.png', '.. .x.png', `${'🔍'.repeat(60)}.png`]) {
+      const up = (await s.call('POST', `/api/asset?name=${encodeURIComponent(name)}`, Buffer.from('x'))).json;
+      assert.ok(!up.name.startsWith('.') && !/\p{Cs}/u.test(up.name), up.name);
+      assert.equal((await s.get(`/files/${encodeURI(up.path)}`)).text, 'x');
+    }
+  });
+
+  test('a download that is broken off lets go of the file', async (t) => {
+    const open = () => {
+      const tool = fs.existsSync('/proc/self/fd') ? ['ls', ['-l', `/proc/${s.pid}/fd`]] : ['lsof', ['-p', String(s.pid)]];
+      return execFileSync(...tool).toString().split('film.mp4').length - 1;
+    };
+    try { open(); } catch { t.skip('cannot see open files here'); return; }
+    for (const headers of [{}, { Range: 'bytes=0-' }, {}, { Range: 'bytes=5-' }]) {
+      await new Promise((resolve) => {
+        const req = http.get({ host: '127.0.0.1', port: s.port, path: '/files/assets/film.mp4', headers }, (res) => {
+          res.once('data', () => { req.destroy(); resolve(); });
+        });
+        req.on('error', () => {});
+      });
+    }
+    assert.ok(await until(() => open() === 0), `${open()} files are still open`);
+  });
+
+  test('a file that cannot be read does not stop the server', { skip: needsUser }, async () => {
+    fs.writeFileSync(s.file('assets', 'locked.mp4'), 'locked');
+    fs.chmodSync(s.file('assets', 'locked.mp4'), 0);
+    for (const headers of [{}, { Range: 'bytes=0-1' }]) await raw(s, 'GET', '/files/assets/locked.mp4', headers);
+    assert.equal((await s.get('/api/pages')).status, 200);
+  });
+
+  test('a folder that cannot be read does not hide the others', { skip: needsUser }, async () => {
+    await s.post('/api/folder', { name: 'Locked' });
+    fs.chmodSync(s.file('Locked'), 0);
+    try {
+      const listed = await s.pages();
+      assert.ok(listed.pages.includes('Page') && listed.folders.includes('Locked'));
+      assert.equal((await s.get('/api/search?q=page')).json.results[0].page, 'Page');
+      assert.equal((await s.post('/api/page/rename', { from: 'Page', to: 'Page 2' })).status, 200);
+      assert.equal((await s.post('/api/page/rename', { from: 'Page 2', to: 'Page' })).status, 200);
+      const r = await s.post('/api/page', { name: 'x', folder: 'Locked' });
+      assert.equal(r.status, 500);
+      assert.match(r.json.error, /not allowed/);
+    } finally { fs.chmodSync(s.file('Locked'), 0o755); }
+  });
+
+  test('an order file that cannot be read is left alone, and stops nothing', { skip: needsUser }, async () => {
+    await s.put('/api/order', { order: ['Page', 'Locked/'] });
+    const before = s.read('.canvas-notes', 'order.json');
+    fs.chmodSync(s.file('.canvas-notes', 'order.json'), 0);
+    assert.equal((await s.post('/api/page', { name: 'Still works' })).status, 201);
+    assert.ok((await s.pages()).pages.includes('Still works'));
+    assert.equal((await s.put('/api/order', { order: ['Locked/'] })).status, 500);
+    fs.chmodSync(s.file('.canvas-notes', 'order.json'), 0o644);
+    assert.equal(s.read('.canvas-notes', 'order.json'), before);
+  });
+
+  test('a notes folder that goes away is not taken for an empty one, or made again', async () => {
+    await s.put('/api/settings', { theme: 'light' });
+    const away = path.join(s.home, 'away');
+    const tries = [
+      ['GET', '/api/pages'], ['GET', '/api/page?name=Page'], ['GET', '/api/search?q=x'],
+      ['PUT', '/api/page?name=Page', { content: 'lost?' }], ['POST', '/api/page', { name: 'New' }], ['POST', '/api/folder', { name: 'New' }],
+      ['PUT', '/api/settings', { theme: 'dark' }], ['POST', '/api/asset?name=a.png', Buffer.from('a')],
+    ];
+    fs.renameSync(s.vault, away);
+    for (const [method, url, body] of tries) {
+      const r = await s.call(method, url, body);
+      assert.equal(r.status, 503, `${method} ${url}`);
+      assert.match(r.json.error, /^The notes folder is not there/);
+    }
+    assert.ok(!fs.existsSync(s.vault));
+    // Where a disk is not connected, the place it belongs may still be there, empty.
+    fs.mkdirSync(s.vault);
+    for (const [method, url, body] of tries.slice(0, 6)) assert.equal((await s.call(method, url, body)).status, 503, `${method} ${url}`);
+    assert.deepEqual(fs.readdirSync(s.vault), []);
+    fs.rmdirSync(s.vault);
+    fs.renameSync(away, s.vault);
+    assert.ok((await s.pages()).pages.includes('Page'));
+    assert.equal((await s.save('Page', 'and on we go')).status, 200);
+  });
+
+  // The store on its own, with a disk that fails when told to.
+  function failingStore(files) {
+    const VAULT = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-notes-api-'));
+    after(() => fs.rmSync(VAULT, { recursive: true, force: true }));
+    for (const [name, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(VAULT, name)), { recursive: true });
+      fs.writeFileSync(path.join(VAULT, name), text);
+    }
+    class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
+    const disk = { full: false };
+    const store = require('../lib/store')({
+      VAULT, META_DIR: path.join(VAULT, '.canvas-notes'), HttpError, cleanPageName: (name) => name.trim(), clip: (name) => name,
+      writeAtomic: async (file, data) => {
+        if (disk.full) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+        await fs.promises.writeFile(file, data);
+      },
+    });
+    return { store, disk, VAULT, read: (...rel) => fs.readFileSync(path.join(VAULT, ...rel), 'utf8') };
+  }
+
+  test('a full disk loses nothing: what is done is done, and the rest is left as it was', async (t) => {
+    const log = t.mock.method(console, 'error', () => {});
+    const { store, disk, VAULT, read } = failingStore({ 'A.md': 'a', 'B.md': 'see [[A]]', 'DSA/C.md': 'c' });
+    await store.setOrder('', ['B', 'A', 'DSA/']);
+    disk.full = true;
+    await assert.rejects(store.savePage('A', 'never lands'), { code: 'ENOSPC' });
+    await assert.rejects(store.setOrder('', ['A']), { code: 'ENOSPC' });
+    assert.equal(read('A.md'), 'a');
+
+    // Moving and deleting need no room, so they work; only the bookkeeping is missing.
+    assert.equal(log.mock.callCount(), 0);
+    assert.deepEqual(await store.renamePage('A', 'A2'), { name: 'A2' });
+    assert.deepEqual(await store.movePage('A2', 'DSA'), { name: 'DSA/A2' });
+    assert.deepEqual(await store.renameFolder('DSA', 'Algorithms'), { id: 'Algorithms' });
+    assert.deepEqual(await store.deletePage('Algorithms/A2'), { ok: true });
+    assert.ok(log.mock.callCount() >= 4, 'it is written in the log');
+    assert.equal(read('B.md'), 'see [[A]]');
+    const [item] = (await store.listTrash()).items;
+    assert.equal(item.name, 'A2');
+    assert.deepEqual(await store.restore(item.id), { name: 'A2', kind: 'page' });
+    assert.equal(read('A2.md'), 'a');
+
+    // Room again: everything is as it should be from here on.
+    disk.full = false;
+    await store.savePage('A2', 'fits now');
+    await store.setOrder('', ['A2', 'B', 'Algorithms/']);
+    assert.deepEqual((await store.listing()).pages, ['A2', 'B', 'Algorithms/C']);
+    assert.ok(!fs.readdirSync(VAULT).includes('A.md'));
+  });
+
+  test('where a deleted thing came from is written down before it moves', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const { store, VAULT, read } = failingStore({ 'DSA/A.md': 'a', 'DSA/B.md': 'b' });
+    // Stop dead at the move itself, as if the power went.
+    const rename = t.mock.method(fs.promises, 'rename', async () => { throw new Error('power cut'); });
+    await assert.rejects(store.deletePage('DSA/A'), /power cut/);
+    assert.equal(read('DSA', 'A.md'), 'a');
+    const noted = Object.values(JSON.parse(read('.trash', '.index.json')).items);
+    assert.deepEqual(noted.map((i) => i.from), ['DSA/A']);
+    rename.mock.restore();
+    assert.deepEqual((await store.listTrash()).items, [], 'a note about nothing shows nothing');
+    // The next delete tidies up.
+    await store.deletePage('DSA/B');
+    assert.deepEqual(Object.values(JSON.parse(read('.trash', '.index.json')).items).map((i) => i.from), ['DSA/B']);
+    assert.ok(fs.existsSync(path.join(VAULT, 'DSA', 'A.md')));
   });
 });
 
@@ -847,6 +1174,39 @@ describe('trash', () => {
     await s.post('/api/page', { name: 'After', folder: 'Work' });
     assert.equal((await s.del('/api/page?name=Work/After')).status, 200);
     assert.equal((await trash()).find((i) => i.name === 'After').from, 'Work/After');
+    assert.equal(s.read('.trash', '.index.damaged.json'), '{ not json', 'what was there is kept');
+  });
+
+  test('things go back under the exact name they had, and only into the notes folder', async () => {
+    // Made in another app: the app itself gives no such names, but does not take them away.
+    fs.mkdirSync(s.file('C# [old]'));
+    fs.writeFileSync(s.file('C# [old]', 'What is #1?.md'), 'odd');
+    await s.del(`/api/page?name=${encodeURIComponent('C# [old]/What is #1?')}`);
+    await s.del(`/api/folder?name=${encodeURIComponent('C# [old]')}`);
+    let item = (await trash()).find((i) => i.kind === 'page' && i.from === 'C# [old]/What is #1?');
+    assert.equal((await s.post('/api/trash/restore', { id: item.id })).json.name, 'C# [old]/What is #1?');
+    assert.equal(s.read('C# [old]', 'What is #1?.md'), 'odd');
+    // A move keeps such a name too.
+    assert.equal((await s.post('/api/page/move', { name: 'C# [old]/What is #1?', folder: 'Work' })).json.name, 'Work/What is #1?');
+
+    // The index is only a file: whatever it says, nothing lands outside or out of sight.
+    const homeBefore = fs.readdirSync(s.home).sort();
+    const { items } = JSON.parse(s.read('.trash', '.index.json'));
+    const evil = ['../../up', '/etc/x', '.hidden/x', '.x', 'a\\..\\..\\b', '. .x', 'assets/x', '..', 'x/../../../y', 'Work/\u0000'];
+    evil.forEach((from, i) => {
+      fs.writeFileSync(s.file('.trash', `Evil ${i}.md`), `evil ${i}`);
+      items[`Evil ${i}.md`] = { kind: 'page', from, deletedAt: new Date().toISOString(), after: 5, order: 'x' };
+    });
+    fs.writeFileSync(s.file('.trash', '.index.json'), JSON.stringify({ version: 1, items }));
+    for (let i = 0; i < evil.length; i++) {
+      const r = await s.post('/api/trash/restore', { id: `Evil ${i}.md` });
+      assert.equal(r.status, 200, evil[i]);
+      assert.ok(r.json.name.split('/').every((part) => part && !part.startsWith('.')), `${evil[i]} became ${r.json.name}`);
+      assert.ok(!r.json.name.startsWith('assets/'));
+      assert.equal((await s.page(r.json.name)).json.content, `evil ${i}`);
+      await s.del(`/api/page?name=${encodeURIComponent(r.json.name)}`);
+    }
+    assert.deepEqual(fs.readdirSync(s.home).sort(), homeBefore);
   });
 
   test('DELETE /api/trash empties it', async () => {
@@ -981,6 +1341,11 @@ describe('notes folders from the old version, or damaged ones', () => {
     assert.equal(s.read('.canvas-notes', 'order.damaged.json'), '{"version":2,"order":{"":["c10"');
     assert.ok(!s.has('.A.md.0a1b2c3d.tmp'), 'old temp files are swept at startup');
     assert.ok(s.has('.A.md.99999999.tmp'), 'fresh ones are left alone');
+    // Damaged while the app was running: what was there is kept just the same.
+    fs.writeFileSync(s.file('.canvas-notes', 'order.json'), 'half of a sy');
+    await s.post('/api/page', { name: 'After' });
+    assert.equal(s.read('.canvas-notes', 'order.damaged.json'), 'half of a sy');
+    assert.ok(s.order().order[''].includes('After'));
     assert.equal(s.stderr(), '');
     await s.stop();
   });
@@ -1105,8 +1470,42 @@ describe('names', () => {
     ]) assert.equal((await s.call(method, url, body)).status, 404, `${method} ${url}`);
     assert.equal(s.read('C.md'), 'about C');
     assert.equal(s.read('D', 'Page.md'), 'in D');
-    for (const name of ['C']) await s.del(`/api/page?name=${name}`);
+    await s.del('/api/page?name=C');
     await s.del('/api/folder?name=D');
+  });
+
+  test('a name that only the disk takes for another never costs a note', async () => {
+    // To a Mac these pairs are one file name, though they differ in more than case; on
+    // Linux they are two. Either way both texts must still be there at the end.
+    for (const [one, other] of [['5 \u00b5m', '5 \u03bcm'], ['stra\u00dfe', 'strasse'], ['\ufb01n', 'fin'], ['\u039f\u0394\u039f\u03a3', '\u03bf\u03b4\u03bf\u03c3']]) {
+      const ids = { first: one, second: 'Second', third: null };
+      await s.post('/api/page', { name: one, content: 'first' });
+      await s.post('/api/page', { name: 'Second', content: 'second' });
+      const r = await s.post('/api/page/rename', { from: 'Second', to: other });
+      assert.ok(r.status === 200 || r.status === 409, `${r.status}`);
+      if (r.status === 200) ids.second = other;
+      ids.third = (await s.post('/api/page', { name: other, content: 'third' })).json.name;
+      await s.del(`/api/page?name=${encodeURIComponent(one)}`);
+      await s.post('/api/page', { name: other, content: 'fourth' });
+      const item = (await s.get('/api/trash')).json.items.find((i) => i.from === one);
+      ids.first = (await s.post('/api/trash/restore', { id: item.id })).json.name;
+      for (const [content, id] of Object.entries(ids)) assert.equal((await s.page(id)).json.content, content, id);
+      // The same in a folder, and for folders.
+      await s.post('/api/folder', { name: 'Twins' });
+      await s.post('/api/page/move', { name: ids.first, folder: 'Twins' });
+      await s.post('/api/page', { name: other, folder: 'Twins', content: 'fifth' });
+      assert.equal(fs.readdirSync(s.file('Twins')).length, 2);
+      for (const id of (await s.pages()).pages.filter((p) => /^Twins/.test(p) || Object.values(ids).includes(p) || p.startsWith(other))) {
+        await s.del(`/api/page?name=${encodeURIComponent(id)}`);
+      }
+      await s.post('/api/folder', { name: one });
+      fs.writeFileSync(s.file(one, 'In.md'), 'in');
+      const f = await s.post('/api/folder/rename', { from: 'Twins', to: other });
+      assert.ok(f.status === 200 || f.status === 409, `${f.status}`);
+      assert.equal((await s.page(`${one}/In`)).json.content, 'in');
+      await s.del(`/api/folder?name=${encodeURIComponent(one)}`);
+      await s.del(`/api/folder?name=${encodeURIComponent(f.status === 200 ? other : 'Twins')}`);
+    }
   });
 
   test('a long name is cut to fit any disk, and never through a character', async () => {
@@ -1338,6 +1737,15 @@ describe('the rest of the API still works', () => {
     hasSettings((await s.get('/api/settings')).json, changed);
     assert.ok(!s.read('.canvas-notes', 'settings.json').includes('zoom'));
     for (const body of [null, [], 'dark']) assert.equal((await s.put('/api/settings', body)).status, 400);
+  });
+
+  test('settings changed at the same moment are all kept', async () => {
+    const keys = ['snap', 'closeBrackets', 'autocomplete', 'lineNumbers', 'embedTheme'];
+    for (const on of [true, false, true, false]) {
+      await Promise.all(keys.map((key) => s.put('/api/settings', { [key]: on })));
+      const now = (await s.get('/api/settings')).json;
+      for (const key of keys) assert.equal(now[key], on, key);
+    }
   });
 
   test('a damaged setting falls back to its default, and only that one', async () => {

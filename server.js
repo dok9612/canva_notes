@@ -70,8 +70,8 @@ class HttpError extends Error {
 
 // What can go wrong on a disk, in words that help the person in front of the screen.
 const DISK_ERRORS = {
-  ENOSPC: [507, 'The disk is full, so this was not saved.'],
-  EDQUOT: [507, 'The disk is full, so this was not saved.'],
+  ENOSPC: [507, 'The disk is full. Make some room on it and try again.'],
+  EDQUOT: [507, 'The disk is full. Make some room on it and try again.'],
   EACCES: [500, 'Canvas Notes is not allowed to use that file or folder.'],
   EPERM: [500, 'Canvas Notes is not allowed to use that file or folder.'],
   EROFS: [500, 'The notes folder can only be read, not changed.'],
