@@ -35,6 +35,12 @@ describe('knowing a page by its boxes', () => {
     assert.ok(!d.isSamePage(draft, ''));
     assert.ok(!d.isSamePage(open([note('a', '1'), note('b', '2'), note('c', '3')]), content([note('a', '1')])), 'one box that was carried over');
   });
+  it('counts what is left of it, for a page that was mostly cleared out', () => {
+    const draft = open([note('a', '1'), note('b', '2'), note('c', '3')]);
+    assert.equal(d.boxesIn(content([note('c', 'Three'), note('n', 'New')]), draft), 1);
+    assert.equal(d.boxesIn(content([note('n', '3')]), draft), 0);
+    assert.equal(d.boxesIn('', draft), 0);
+  });
   it('pages without ids are compared by what they say', () => {
     const draft = d.createDraft({ id: 'Page', rev: '1', content: lone('Shopping\n- milk') });
     assert.ok(d.isSamePage(draft, lone('Shopping\n- eggs')));

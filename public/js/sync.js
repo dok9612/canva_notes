@@ -3,7 +3,7 @@
 // also notices when the line to the server has gone dead, and catches up when it is back.
 import { $, state, toast } from './core.js';
 import { api } from './api.js';
-import { isSamePage, isSaved } from './draft.js';
+import { boxesIn, isSamePage, isSaved } from './draft.js';
 import { onLeft } from './kept.js';
 import { follow, refreshPages, route } from './pages.js';
 import { drop, elsewhere, flush, hear, isDirty, lost, openDraft, reached, read, rescue, save, setId, signedOut, wake } from './save.js';
@@ -112,9 +112,10 @@ async function locate(draft, here) {
     const found = await findByBoxes(draft);
     if (found) return found;
   }
-  // Nobody can tell a page that was emptied from another one. A page with other notes in it is
-  // another one: what was written for the first does not belong there.
-  return here && (!draft.file.length || !here.content.trim()) ? here : null;
+  // Most of its boxes may have been deleted, or all of them. But a page with none of them and
+  // with other ones is another page: what was written for the first does not belong there.
+  const isCleared = () => !draft.file.length || !here.content.trim() || boxesIn(here.content, draft) > 0;
+  return here && isCleared() ? here : null;
 }
 
 // "Plans copy" and "Plans copy 2" have the same boxes as "Plans".

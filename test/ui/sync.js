@@ -274,6 +274,17 @@ async function deletions(t) {
   await laptop.offline(false);
   t.check('a note deleted here and only moved there is gone', await t.until(() => !t.read('Deletions').includes('id=c')) && await t.until(async () => !(await phone.boxIds()).includes('c')), t.read('Deletions'));
   await Promise.all([laptop.close(), phone.close()]);
+
+  // Most notes of a page deleted there, while there are changes here: it is still the same page.
+  const [here, there] = await devices(t, 'Cleared');
+  await here.offline(true);
+  await here.write('a', ' and more');
+  for (const id of ['b', 'c', 'd']) await there.boxMenu(id, 'Delete');
+  await t.until(() => !/id=[bcd]/.test(t.read('Cleared')));
+  await here.offline(false);
+  t.check('a page that was mostly cleared out elsewhere is still the same page', await t.until(() => t.read('Cleared').includes('One and more')) && !/id=[bcd]/.test(t.read('Cleared')), t.read('Cleared'));
+  t.check('there is no second one', !t.exists('Cleared 2') && (await here.boxIds()).join() === 'a' && !(await here.toasts()).length, JSON.stringify(await here.toasts()));
+  await Promise.all([here.close(), there.close()]);
 }
 
 // ---------- a box in hand ----------
@@ -853,6 +864,7 @@ run('sync', {
     Shared: three('Apples', 'Bread', 'Corn'),
     Conflict: [box('a', 100, 100, 'Meet'), box('b', 100, 300, 'Other')].join('\n'),
     Deletions: three('First', 'Second', 'Third'),
+    Cleared: `${three('One', 'Two', 'Three')}\n${box('d', 100, 600, 'Four')}`,
     Hand: `${three('First note', 'Second', 'Third')}\n<!-- box id=e x=600 y=200 w=400 h=200 type=html -->\n![[assets/counter.html]]\n`,
     Disk: three('Mine', 'Other'),
     Trip: box('a', 100, 100, 'Pack socks'),

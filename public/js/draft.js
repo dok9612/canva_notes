@@ -128,19 +128,22 @@ function textStart(mine, now) {
   return mine.filter(within).reduce((best, box) => (best && best.text.length > box.text.length ? best : box), undefined);
 }
 
-/**
- * Whether a page is the one this draft was made from, changed since perhaps, and not another
- * one that has its name by now: at least half of the boxes are still in it.
- */
-export function isSamePage(draft, content) {
+/** How many boxes of the page this draft was made from are in another page, or still in it. */
+export function boxesIn(content, draft) {
   const there = byId(parsePage(content));
   const linesOf = (box) => (box.text || box.src || box.title || '').split('\n').map((line) => line.trim()).filter(Boolean);
-  const found = draft.file.filter((box) => {
+  return draft.file.filter((box) => {
     const now = there.get(box.id);
     // Ids are drawn at random, except where a page from another program has none (see format.js).
     return now && (!/^(note|box)(-\d+)?$/.test(box.id) || linesOf(box).some((line) => linesOf(now).includes(line)));
-  });
-  return found.length > 0 && found.length * 2 >= draft.file.length;
+  }).length;
+}
+
+/** Whether a page is surely the one this draft was made from, whatever its name is now: at least
+ *  half of the boxes are in it. */
+export function isSamePage(draft, content) {
+  const found = boxesIn(content, draft);
+  return found > 0 && found * 2 >= draft.file.length;
 }
 
 // ---------- the canvas ----------

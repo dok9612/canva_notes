@@ -434,10 +434,8 @@ export function signedOut(login = '/login') {
 
 function failed(draft, err) {
   if (err.offline) lost();
-  else if (err.status === 401) {
-    signedOut(err.data?.login);
-    tries = Math.max(tries, 5); // signing in takes a while
-  } else if (draft.trouble !== err.message) {
+  else if (err.status === 401) signedOut(err.data?.login);
+  else if (draft.trouble !== err.message) {
     // Said once, not every time it is tried again.
     draft.trouble = err.message;
     toast(`Could not save: ${err.message}`);
