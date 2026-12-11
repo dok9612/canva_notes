@@ -507,12 +507,12 @@ function barNodes() {
     ...(rest.some((item) => item.action || item.choices) ? more.nodes : []),
   ];
 }
-// All of it side by side and in view. (Under a finger the bar wraps, see mobile.css: then the
-// last button is below the count, not next to it.)
+// All of it side by side and in view. Under a finger the bar wraps, and a narrow one has no
+// count (see mobile.css): so the last thing in it must be next to the first, whatever that is.
 function fits() {
-  const count = bar.firstElementChild;
-  const last = [...bar.querySelectorAll(':scope > button')].at(-1);
-  return bar.scrollWidth <= bar.clientWidth && count.offsetTop + count.offsetHeight > last.offsetTop;
+  const shown = [...bar.children].filter((el) => el.offsetHeight && !el.popover);
+  const [first, last] = [shown[0], shown.at(-1)];
+  return bar.scrollWidth <= bar.clientWidth && last.offsetTop < first.offsetTop + first.offsetHeight;
 }
 
 function fillBar() {
