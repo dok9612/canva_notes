@@ -477,10 +477,8 @@ async function api(req, res, url) {
     const ext = path.extname(raw).toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 12);
     const base = clip(path.basename(raw, path.extname(raw))
       .replace(/[\\/:*?"<>|#^[\]()\u0000-\u001f\p{Cs}]/gu, ' ').replace(/\s+/g, ' ').replace(/^[. ]+/, ''), 200, 80).trim() || 'file';
-    await store.makeDir(path.join(VAULT, ASSETS));
-    const dir = await vaultPath(ASSETS).catch(() => {
-      throw new HttpError(400, 'The “assets” folder is a link to a place outside the notes folder, so nothing can be added to it.');
-    });
+    const dir = path.join(VAULT, ASSETS);
+    await store.makeDir(dir);
     const file = await saveUpload(req, dir, base, ext);
     announce();
     return sendJson(res, 201, { path: `${ASSETS}/${file}`, name: file });

@@ -618,18 +618,34 @@ describe('path safety', () => {
     }
   });
 
-  test('nothing is uploaded through an assets folder that leads outside', async () => {
+  test('the app does not keep its own things, or empty the trash, outside the notes folder', async () => {
+    // A notes folder copied from someone else could hold links like these.
     const t = await start({
       prepare: (vault, home) => {
         fs.writeFileSync(path.join(vault, 'Page.md'), 'p');
-        fs.mkdirSync(path.join(home, 'elsewhere'));
-        fs.symlinkSync(path.join(home, 'elsewhere'), path.join(vault, 'assets'));
+        fs.mkdirSync(path.join(home, 'Documents', 'Work'), { recursive: true });
+        fs.writeFileSync(path.join(home, 'Documents', 'Important.md'), 'important');
+        fs.writeFileSync(path.join(home, 'Documents', 'Work', 'Plan.md'), 'plan');
+        fs.writeFileSync(path.join(home, 'Documents', '.index.json'), 'not ours');
+        for (const name of ['.trash', 'assets', '.canvas-notes']) fs.symlinkSync(path.join(home, 'Documents'), path.join(vault, name));
       },
     });
-    const r = await t.call('POST', '/api/asset?name=a.png', Buffer.from('x'));
-    assert.equal(r.status, 400);
-    assert.match(r.json.error, /assets/);
-    assert.deepEqual(fs.readdirSync(path.join(t.home, 'elsewhere')), []);
+    const before = snapshot(path.join(t.home, 'Documents'));
+    assert.deepEqual((await t.get('/api/trash')).json.items, []);
+    assert.deepEqual((await t.del('/api/trash')).json, { ok: true, removed: 0 });
+    assert.equal((await t.del('/api/trash?id=Important.md')).status, 404);
+    assert.equal((await t.post('/api/trash/restore', { id: 'Important.md' })).status, 404);
+    for (const [name, r] of [
+      ['.trash', await t.del('/api/page?name=Page')],
+      ['assets', await t.call('POST', '/api/asset?name=a.png', Buffer.from('x'))],
+      ['.canvas-notes', await t.put('/api/settings', { theme: 'light' })],
+      ['.canvas-notes', await t.put('/api/order', { order: ['Page'] })],
+    ]) {
+      assert.equal(r.status, 400, name);
+      assert.ok(r.json.error.includes(`“${name}” folder is a link`), r.json.error);
+    }
+    assert.equal(t.read('Page.md'), 'p');
+    assert.deepEqual(snapshot(path.join(t.home, 'Documents')), before);
     await t.stop();
   });
 
@@ -1251,6 +1267,14 @@ describe('search', () => {
     assert.deepEqual(await search('box id='), []);
     assert.deepEqual(await search('x=80'), []);
     assert.deepEqual(await search('about nothing'), [{ page: 'DSA/Fox hunting', box: null, line: 1, snippet: 'loose line about nothing' }]);
+  });
+
+  test('the title of a group is found, with the group it belongs to', async () => {
+    fs.writeFileSync(s.file('Plans.md'), '<!-- box id=g1 x=40 y=40 w=900 h=600 type=group title="Sprint ideas" color=blue -->\n\n<!-- box id=a1 x=80 y=120 w=480 group=g1 -->\nsome text\n');
+    assert.deepEqual((await s.get('/api/search?q=SPRINT%20ID')).json.results, [{ page: 'Plans', box: 'g1', line: 1, snippet: 'Sprint ideas' }]);
+    // The rest of such a line is not text, and does not turn up.
+    for (const q of ['type=group', 'w=900', 'blue', 'g1']) assert.deepEqual((await s.get(`/api/search?q=${encodeURIComponent(q)}`)).json.results, [], q);
+    fs.rmSync(s.file('Plans.md'));
   });
 
   test('matching ignores case and works for Korean and accents', async () => {
