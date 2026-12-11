@@ -16,9 +16,11 @@ const KNOWN = new Set(['id', 'x', 'y', 'w', 'h', 'zoom', 'type', 'title', 'colla
 const TYPES = new Set(['text', 'html', 'group']);
 
 /** A group's title on one line, without the characters that would end the line, the comment
- *  or the quotes. Cut by whole characters, so an emoji is never left in half. */
+ *  or the quotes (straight quotes become “curly” ones). Cut by whole characters, so an
+ *  emoji is never left in half. */
 export const cleanTitle = (title) => [...String(title ?? '')
-  .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/"/g, '”').replace(/--+/g, '–').trim()]
+  .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim()
+  .replace(/(^|[\s([{‘])"/g, '$1“').replace(/"/g, '”').replace(/--+/g, '–')]
   .slice(0, 120).join('').trimEnd();
 
 function num(value, fallback, min) {

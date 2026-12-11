@@ -27,6 +27,7 @@ const membersOf = (id) => [...state.boxes.values()].filter((r) => r.box.group ==
 const homeOf = (record) => state.boxes.get(record.box.group);
 const nameOf = (box) => box.title || UNNAMED;
 const notes = (n) => (n === 1 ? '1 note' : `${n} notes`);
+const isBlank = ({ box }) => box.type === 'text' && !box.text.trim();
 const overlap = (a, b, gap = 0) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 
 /** Top to bottom; boxes that start at about the same height go from left to right. */
@@ -142,9 +143,13 @@ function draw() {
     // Out of sight, not gone: an embedded file keeps its size and runs on (see groups.css).
     record.el.hidden = Boolean(home?.box.collapsed);
   }
-  for (const { box, el, title, count, fold } of frames) {
+  for (const record of frames) {
+    const { box, el, title, count, fold } = record;
     const n = membersOf(box.id).length;
     const folded = Boolean(box.collapsed);
+    const look = `${n} ${folded} ${nameOf(box)}`;
+    if (record.look === look) continue;
+    record.look = look;
     el.classList.toggle('collapsed', folded);
     el.classList.toggle('empty', !n);
     el.setAttribute('aria-label', `Group: ${nameOf(box)}, ${n ? notes(n) : 'empty'}${folded ? ', collapsed' : ''}`);
@@ -267,7 +272,10 @@ arrange.settled.push(({ kind, ids }) => {
       said.add(home ? `Now in ${nameOf(home.box)}` : `Out of ${nameOf(was.box)}`);
     }
   }
-  grow(movers(ids));
+  // Not on every press of an arrow key: a frame that follows would never let go of its box.
+  // And a note that was just started is only as tall as it will be once its editor is open.
+  if (kind === 'add') queueMicrotask(() => grow(movers(ids)));
+  else if (kind !== 'nudge') grow(movers(ids));
   drawSoon();
   // Said after "Moved left" and the like, which would replace it.
   if (said.size) setTimeout(() => announce([...said].join('. ')));
@@ -308,6 +316,13 @@ arrange.moving.push((ids) => {
 });
 
 // ---------- growing ----------
+function resize(group, size) {
+  const from = panelOf(group);
+  Object.assign(group.box, size);
+  place(group);
+  glide(group, from);
+}
+
 /** Make frames large enough for these boxes in them. Returns whether one had to grow. A frame
  *  never shrinks by itself, and never changes while something is being dragged. */
 function grow(records) {
@@ -316,18 +331,27 @@ function grow(records) {
   for (const group of new Set(records.map(homeOf))) {
     if (!group || group.box.collapsed) continue;
     const { box } = group;
-    const around = boundsOf(records.filter((r) => homeOf(r) === group).map((r) => r.box.id));
+    const inside = records.filter((r) => homeOf(r) === group);
+    const around = boundsOf(inside.map((r) => r.box.id));
     const w = Math.min(GROUP_MAX, Math.max(box.w, around.x + around.w + PAD - box.x));
     const h = Math.min(GROUP_MAX, Math.max(box.h, around.y + around.h + PAD - box.y));
     if (w === box.w && h === box.h) continue;
-    const from = panelOf(group);
-    Object.assign(box, { w, h });
-    place(group);
-    glide(group, from);
+    for (const r of inside) if (isBlank(r)) lent.set(r.box.id, { was: { w: box.w, h: box.h }, now: { w, h } });
+    resize(group, { w, h });
     grown = true;
   }
   return grown;
 }
+
+// The room a frame made for a note nobody has written in yet. If the note stays empty (a
+// click too many), it goes away again, and the frame is what it was.
+const lent = new Map(); // note id -> the frame's size then and now
+on('unmount', (record) => {
+  const room = lent.get(record.box.id);
+  const home = homeOf(record);
+  lent.delete(record.box.id);
+  if (room && home && home.box.w === room.now.w && home.box.h === room.now.h) resize(home, room.was);
+});
 
 // Boxes that were put on the page without a drag (a copy, a paste), and the one being typed in.
 let touched = false; // whether the person changed this page since it was opened
@@ -337,7 +361,8 @@ on('change', () => {
   touched = true;
   const records = [...fresh, state.boxes.get(state.editing)].filter((r) => r && state.boxes.has(r.box.id));
   fresh.clear();
-  if (records.some(homeOf)) grow(records);
+  for (const r of records) if (!isBlank(r)) lent.delete(r.box.id);
+  if (records.some(homeOf) && grow(records)) fitSurface();
 });
 for (const event of ['page', 'external']) on(event, () => { touched = false; fresh.clear(); });
 
@@ -499,8 +524,9 @@ function rename(box, click = null) {
     e.stopPropagation();
     finish(true);
   });
-  // Switching to another app should not end it; clicking elsewhere should.
-  input.addEventListener('blur', () => { if (document.hasFocus()) finish(false); });
+  // Switching to another app should not end it; clicking elsewhere should. (It waits for the
+  // script that took the focus away: that may be taking the whole group off the page.)
+  input.addEventListener('blur', () => { if (document.hasFocus()) queueMicrotask(() => finish(false)); });
 
   record.title.replaceWith(input);
   input.focus({ preventScroll: true });
@@ -531,8 +557,8 @@ function addNote(box) {
   commitEditing();
   setCollapsed(box, false);
   const note = mountBox({ id: newId(), type: 'text', ...nextSpot(state.boxes.get(box.id)), text: '', group: box.id });
-  grow([note]);
   startEdit(note.box);
+  grow([note]);
   show(note);
 }
 
