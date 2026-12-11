@@ -13,11 +13,17 @@ const MARGIN = 10;
 // scales the sheet to fit.
 const LETTER = new Set(['US', 'CA', 'MX', 'PH', 'CO', 'VE', 'CL', 'CR', 'GT', 'PA', 'DO', 'PR']);
 
-function paper() {
+/** The sheet to print on, the room on it in pixels, and the style rule that asks for it. */
+function paper(across) {
   let region = '';
   try { region = new Intl.Locale(navigator.language).region; } catch { /* an odd language tag */ }
-  const [name, w, h] = LETTER.has(region) ? ['letter', 215.9, 279.4] : ['A4', 210, 297];
-  return { name, w: (w - 2 * MARGIN) * MM, h: (h - 2 * MARGIN) * MM };
+  const [name, ...sides] = LETTER.has(region) ? ['letter', 215.9, 279.4] : ['A4', 210, 297];
+  const [w, h] = (across ? sides.reverse() : sides).map((side) => side * MM);
+  const room = { w: Math.floor(w - 2 * MARGIN * MM), h: Math.floor(h - 2 * MARGIN * MM) };
+  // Chrome makes the room on a sheet a whole number of pixels, rounding up. Ask for a little
+  // less than `room.h`, so that every sheet starts exactly where it is worked out to start.
+  const margins = `${(h - room.h + 0.25) / 2}px ${(w - room.w) / 2}px`;
+  return { ...room, rule: `@page { size: ${name} ${across ? 'landscape' : 'portrait'}; margin: ${margins}; }` };
 }
 
 /**
@@ -47,18 +53,19 @@ function measure() {
   const width = Math.max(...items.map((r) => r.x + r.w)) - left;
   const bottom = Math.max(...items.map((r) => r.y + r.h));
 
-  const sheet = paper();
-  const across = width > sheet.w && width > bottom - top;
+  let sheet = paper(false);
+  if (width > sheet.w && width > bottom - top) sheet = paper(true);
   // Scaled down to fit, never up.
-  const zoom = Math.min(1, (across ? sheet.h : sheet.w) / width);
-  const height = (across ? sheet.w : sheet.h) / zoom;
+  const zoom = Math.min(1, sheet.w / width);
+  const height = sheet.h / zoom;
   // A group's frame may be cut, and a box taller than a sheet has to be: the browser then
   // breaks its text between two lines.
-  const whole = items.filter((r) => r.box.type !== 'group' && r.h <= height);
-  const starts = sheetStarts(whole, top, bottom, height);
+  const whole = items.filter((r) => r.box.type !== 'group' && r.h <= height - 2);
+  // One unit is kept free at the top and the bottom, for what rounding may do to a hairline.
+  const starts = sheetStarts(whole, top, bottom, height - 2);
   const onPaper = (y) => {
     const i = starts.findLastIndex((start) => start <= y);
-    return i * height + y - starts[i];
+    return i * height + 1 + y - starts[i];
   };
 
   const set = (el, name, value) => el.style.setProperty(`--print-${name}`, value);
@@ -77,7 +84,7 @@ function measure() {
     el.classList.toggle('print-fit', !fits);
     if (!fits) set(el, 'fit', Math.max(0.4, 0.95 * el.clientWidth / el.scrollWidth));
   }
-  pageRule.textContent = `@page { size: ${sheet.name} ${across ? 'landscape' : 'portrait'}; margin: ${MARGIN}mm; }`;
+  pageRule.textContent = sheet.rule;
   document.head.append(pageRule);
 }
 window.addEventListener('beforeprint', measure);
