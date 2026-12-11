@@ -8,6 +8,7 @@ import { make } from './dom.js';
 const START = 5;    // px the pointer travels before a press becomes a drag
 const SPRING = 600; // ms over a closed folder before it opens
 const EDGE = 36;    // px from the top and bottom of the list where it starts to scroll
+const SPEED = 15;   // px a second, for every px past that line
 const AWAY = 48;    // px beside the list where letting go no longer counts
 
 /**
@@ -21,7 +22,7 @@ const AWAY = 48;    // px beside the list where letting go no longer counts
  */
 export function enableDrag({ nav, list, rowOf, rowFor, childrenOf, canDrag, peek, drop, ended }) {
   let press = null; // the button went down on a row: { row, pointerId, x, y, over }
-  let drag = null;  // and has moved: { row, node, index, ghost, x, y, target, frame, spring }
+  let drag = null;  // and has moved: { row, node, index, ghost, x, y, scrolled, time, target, frame, spring }
 
   const line = make('div', 'drop-line');
   line.hidden = true;
@@ -82,10 +83,10 @@ export function enableDrag({ nav, list, rowOf, rowFor, childrenOf, canDrag, peek
     // A folder's row has three parts: above it, into it, and below it. Below an open folder
     // is the first place inside it.
     if (part < 0.25) return before(row);
-    if (part <= 0.75) return into(row);
-    const first = !row.group.hidden && row.group.firstElementChild;
-    if (!first) return after(row, x);
-    return at(row.node.id, 0, r.bottom, textLeft(rowOf(first.firstElementChild)));
+    const open = !row.group.hidden;
+    if (part <= 0.75 || (open && !childrenOf(row.node.id).length)) return into(row);
+    if (!open) return after(row, x);
+    return at(row.node.id, 0, r.bottom, textLeft(rowOf(row.group.firstElementChild.firstElementChild)));
   }
 
   // ---------- showing it ----------
@@ -109,17 +110,23 @@ export function enableDrag({ nav, list, rowOf, rowFor, childrenOf, canDrag, peek
 
   function update() {
     drag.ghost.style.translate = `${drag.x + 14}px ${drag.y + 10}px`;
+    drag.scrolled = nav.scrollTop;
     show(targetAt(drag.x, drag.y));
   }
 
-  // Near the top or bottom of the list it scrolls, faster the closer the pointer is.
-  function scroll() {
+  // Near the top or bottom of the list it scrolls, faster the closer the pointer is. However
+  // it was scrolled (a wheel works too), there are other rows under the pointer then.
+  function scroll(now) {
     const view = nav.getBoundingClientRect();
     const up = clamp(view.top + EDGE - drag.y, 0, EDGE);
     const down = clamp(drag.y - view.bottom + EDGE, 0, EDGE);
-    const was = nav.scrollTop;
-    if (up || down) nav.scrollTop += Math.ceil((down - up) / 4);
-    if (nav.scrollTop !== was) update();
+    const by = Math.ceil((up || down) * SPEED * clamp(now - drag.time, 0, 100) / 1000);
+    nav.scrollTop += up ? -by : by;
+    if (nav.scrollTop !== drag.scrolled) update();
+    nextFrame(now);
+  }
+  function nextFrame(now) {
+    drag.time = now;
     drag.frame = requestAnimationFrame(scroll);
   }
 
@@ -128,13 +135,13 @@ export function enableDrag({ nav, list, rowOf, rowFor, childrenOf, canDrag, peek
     const { row } = press;
     const { node } = row;
     const index = childrenOf(folderOf(node.id)).findIndex((n) => sameNode(n, node));
-    drag = { row, node, index, ghost: make('div', 'drag-ghost', node.name), x: press.x, y: press.y, target: null };
+    drag = { row, node, index, ghost: make('div', 'drag-ghost', node.name), x: press.x, y: press.y, scrolled: nav.scrollTop, target: null };
     document.body.append(drag.ghost);
     // From here on every move comes to the list, also over an embedded file or outside the window.
     list.setPointerCapture(press.pointerId);
     row.el.classList.add('dragged');
     document.documentElement.classList.add('dragging-row');
-    drag.frame = requestAnimationFrame(scroll);
+    nextFrame(performance.now());
   }
 
   function stop(commit) {

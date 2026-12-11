@@ -147,6 +147,7 @@
 /* No room beside the name: the folders go above it, small. */
 @container page-name (max-width: 420px) {
   .crumbs { flex: 0 0 100%; max-width: none; margin: 0 1px -5px; font-size: 12px; }
+  .crumbs li:last-child::after { content: none; }
   .page-name > .crumbs:not([hidden]) + .page-title { min-height: 0; padding-block: 2px; }
   .crumbs .crumb { min-height: 0; }
 }

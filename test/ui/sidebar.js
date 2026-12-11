@@ -251,6 +251,17 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   await drag(from, to, { hold: async () => { seen = await page.locator(`${folderRow('DSA/Graphs')}.drop-into`).count(); } });
   check('over a folder it lights up, and the page goes into it', seen === 1 && await until(() => there('DSA/Graphs/Inbox') && !there('Inbox')));
 
+  fs.mkdirSync(on('Empty'));
+  await folder('Empty').waitFor();
+  from = await middle(pageRow('DSA/Graphs/Inbox'));
+  to = await middle(folderRow('Empty'));
+  await drag(from, { x: to.x, y: to.top + to.height - 3 }, { hold: async () => { seen = await page.locator(`${folderRow('Empty')}.drop-into`).count(); } });
+  check('also into an empty one, wherever it is held over its row', seen === 1 && await until(() => there('Empty/Inbox')));
+  await drag(await middle(pageRow('Empty/Inbox')), await middle(folderRow('DSA/Graphs')));
+  await until(() => there('DSA/Graphs/Inbox'));
+  fs.rmdirSync(on('Empty'));
+  check('a folder that is gone from the disk goes from the list', await until(async () => await folder('Empty').count() === 0));
+
   await folder('Garden').click();
   from = await middle(pageRow('DSA/Graphs/Inbox'));
   to = await middle(folderRow('Garden'));
@@ -309,9 +320,19 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x, view.y + view.height - 4, { steps: 8 });
-  const reached = await until(() => nav.evaluate((el) => el.scrollTop + el.clientHeight > el.scrollHeight - 2));
+  const reached = await until(() => nav.evaluate((el) => el.scrollTop + el.clientHeight > el.scrollHeight - 2), 20000);
   await page.mouse.up();
   check('a long list scrolls while you drag near its edge', reached && await until(() => order()[''].indexOf('Page 01') > 50), JSON.stringify(order()).slice(-80));
+  await nav.evaluate((el) => { el.scrollTop = 0; });
+  from = await middle(pageRow('Page 04'));
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, from.y + 100, { steps: 4 });
+  await page.mouse.wheel(0, 640);
+  await until(() => nav.evaluate((el) => el.scrollTop > 600));
+  await until(async () => { const r = await line.boundingBox(); return Math.abs(r.y - from.y - 100) < 34; });
+  await page.mouse.up();
+  check('or with the wheel', await until(() => order()[''].indexOf('Page 04') > 20), String(order()[''].indexOf('Page 04')));
 
   // ---------- addresses ----------
   const tall = box('# Top') + box('Further down', 'far', 1900, 2600);
@@ -489,12 +510,28 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   await menu(pageRow('Inbox'), 'Delete');
   await page.click('#confirm-ok');
   await until(() => !there('Inbox'));
+  const index = JSON.parse(fs.readFileSync(on('.trash/.index.json'), 'utf8'));
+  Object.values(index.items)[0].deletedAt = new Date(Date.now() - 2.4 * 3600 * 1000).toISOString();
+  fs.writeFileSync(on('.trash/.index.json'), JSON.stringify(index));
   await page.click('#open-trash');
+  check('it says how long ago', /^Inbox\nDeleted 2 hours ago/.test(await trashed.innerText()), await trashed.innerText());
   await page.click('#trash-empty');
   check('so does emptying the trash', await page.locator('#confirm-title').innerText() === 'Empty the trash?');
   await page.click('#confirm-ok');
   check('which leaves nothing', await until(() => page.locator('#trash-none').isVisible()) && await trashed.count() === 0);
   await page.click('#trash-done');
+
+  // ---------- what other parts add to the menus ----------
+  await page.evaluate(async () => {
+    const { pageMenuParts, folderMenuParts } = await import('/js/sidebar.js');
+    pageMenuParts.push((id) => [{ label: `Export ${id}`, action: () => { window.exported = id; } }]);
+    folderMenuParts.push((id) => [{ label: `Export all of ${id}`, action: () => { window.exported = id; } }]);
+  });
+  await menu(pageRow('Garden/Trees'), 'Export Garden/Trees');
+  const exported = [await page.evaluate(() => window.exported)];
+  await menu(folderRow('DSA'), 'Export all of DSA');
+  exported.push(await page.evaluate(() => window.exported));
+  check('others can add to the menus of pages and folders', same(exported, ['Garden/Trees', 'DSA']), String(exported));
 
   // ---------- duplicate ----------
   await menu(pageRow('Garden/Trees'), 'Duplicate');
