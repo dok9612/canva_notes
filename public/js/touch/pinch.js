@@ -61,6 +61,7 @@ function draw() {
   bubble.textContent = `${Math.round(z * 100)}%`;
 }
 
+let down = 0;     // when the first finger came down
 let scrolled = 0; // when the canvas last scrolled
 scroller.addEventListener('scroll', () => { scrolled = performance.now(); }, { passive: true });
 
@@ -74,8 +75,9 @@ function begin(e) {
   const reach = (from, size) => `${Math.ceil(from / state.zoom + (size * 1.2) / CANVAS_MIN)}px`;
   surface.style.minWidth = reach(scroller.scrollLeft, scroller.clientWidth);
   surface.style.minHeight = reach(scroller.scrollTop, scroller.clientHeight);
-  // If one finger was scrolling already the browser would go on with that.
-  if (!e.cancelable || performance.now() - scrolled < 200) scroller.style.overflow = 'hidden';
+  // If the first finger was scrolling, or the canvas was still gliding, the browser would go
+  // on with that, however long the finger has rested since.
+  if (!e.cancelable || scrolled > down - 200) scroller.style.overflow = 'hidden';
 }
 
 /** Set for real what was only drawn. Says whether it was no more than a tap. */
@@ -105,6 +107,7 @@ function onTap(e, at) {
 const stop = (e) => { if (e.cancelable) e.preventDefault(); };
 
 scroller.addEventListener('touchstart', (e) => {
+  if (e.touches.length === e.changedTouches.length) down = performance.now();
   if (!state.current || state.busy || measure(e.touches).fingers < 2) return;
   stop(e);
   if (!pinch) begin(e);

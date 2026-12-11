@@ -149,6 +149,20 @@ run('mobile', { pages, files }, async (t) => {
     const [, y2] = await spotAt(mid);
     check(`…and the other goes on moving it${engine}`, Math.abs((y2 - y1) * z0 - 60) < 3, `${((y2 - y1) * z0).toFixed(1)} px`);
 
+    // A finger that scrolls, rests, and is joined by a second one.
+    await p.inPage(async () => { (await import('/js/zoom.js')).setCanvasZoom(1); scroller.scrollTo(0, 600); });
+    const [first, second] = around(mid, 40);
+    await p.send('touchStart', [{ ...first, y: first.y + 100 }]);
+    await p.move([{ ...first, y: first.y + 100 }], [first]);
+    await t.sleep(300);
+    const [x3, y3] = await spotAt(mid);
+    await p.send('touchStart', [first, second]);
+    let off = 0;
+    await p.move([first, second], around(mid, 100), { steps: 24, each: async () => { const [x, y, z] = await spotAt(mid); off = Math.max(off, Math.hypot(x - x3, y - y3) * z); } });
+    const joined = (await spotAt(mid))[2];
+    await p.send('touchEnd', []);
+    check(`a second finger can join one that scrolls: the canvas zooms and does not slide${engine}`, joined > 1.8 && off < 2, `${joined.toFixed(2)} ${off.toFixed(2)} px`);
+
     const twoTaps = async () => { for (let i = 0; i < 2; i++) { await p.send('touchStart', around(mid, 40)); await p.send('touchEnd', []); } };
     await twoTaps();
     check(`a double tap with two fingers goes back to 100%${engine}`, await until(async () => (await p.zoom()) === 100), `${await p.zoom()}%`);
