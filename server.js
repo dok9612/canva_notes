@@ -172,11 +172,8 @@ const EMBED_HELPER = `<script>(() => {
     e.stopImmediatePropagation();
     send({ zoom: act });
   }, true);
-  let held = false;
-  for (const type of ['keydown', 'keyup', 'blur']) addEventListener(type, (e) => {
-    const is = type !== 'blur' && (e.shiftKey || e.metaKey || e.ctrlKey);
-    if (is !== held && type !== 'blur') send({ held: is });
-    held = is;
+  for (const type of ['keydown', 'keyup']) addEventListener(type, (e) => {
+    if (/^(Shift|Meta|Control)$/.test(e.key)) send({ held: e.shiftKey || e.metaKey || e.ctrlKey });
   }, true);
 })();</script>`;
 

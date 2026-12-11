@@ -281,8 +281,14 @@ async function clicks(t) {
   await h.click(frame);
   check('…a plain click reaches the file again', await t.until(async () => await h.count() === '1'), await h.count());
   // Now the file has the keyboard, and the app only hears of the key through it.
-  await h.click(frame, 'Meta');
-  check('…and so it does with the keyboard in the file', await h.selected() === 'd' && await h.count() === '1', `${await h.selected()} / ${await h.count()}`);
+  const passedOn = () => t.until(async () => await page.locator('.surface.picking').count() === 1);
+  for (const [times, want] of [['once', 'd'], ['again', '']]) {
+    await page.keyboard.down('Meta');
+    await passedOn();
+    await page.mouse.click(frame.x, frame.y);
+    await page.keyboard.up('Meta');
+    check(`…and it does not with the keyboard in the file, ${times}`, await h.selected() === want && await h.count() === '1', `${await h.selected()} / ${await h.count()}`);
+  }
   await page.mouse.move(1300, 300);
   await h.click(await h.spot('c'), 'Shift');
   await page.keyboard.press('Escape');
@@ -665,7 +671,7 @@ async function groups(t) {
 
   // In the empty part of the frame the pointer goes through to the canvas.
   const from = await h.at(80, 300);
-  await g.drag(from, await h.at(330, 200), { modifiers: ['Control'], hold: () => g.shot('in-a-group') });
+  await g.drag(from, await h.at(330, 175), { modifiers: ['Control'], hold: () => g.shot('in-a-group') });
   check('a rectangle that starts inside a frame selects the boxes in it', await h.selected() === 'm1', await h.selected());
   await page.keyboard.press('Escape');
   await g.drag(await h.at(30, 40), await h.at(720, 480), { modifiers: ['Shift'] });
@@ -758,10 +764,13 @@ async function steps(t) {
   check('through all this an embedded file kept running', await h.count() === '1', await h.count());
 
   // What was undone is announced, lights up, and comes into view.
+  const dark = () => t.until(async () => await page.locator('.box.undone').count() === 0);
+  await dark(); // the boxes from before
   await t.dragBox('c', 30, 0);
   await h.key('Meta+z');
   check('it says what was undone', await h.live(/Undid move/) !== false, await page.locator('#live').textContent());
-  check('…and the box lights up', await page.locator('.box.undone').count() === 1);
+  const lit = await page.evaluate(() => [...document.querySelectorAll('.box.undone')].map((b) => b.dataset.id).join(' '));
+  check('…and the box lights up, for a moment', lit === 'c' && await dark(), lit);
   await h.key('Shift+Meta+z');
   check('…and what was redone', await h.live(/Redid move/) !== false);
   await page.evaluate(() => document.getElementById('scroller').scrollTo(0, 1400));
@@ -777,6 +786,7 @@ async function steps(t) {
   check('in the editor undo is for the text', await page.locator('.editor').count() === 1 && !(await t.editorText()).includes('one'), await t.editorText());
   await page.keyboard.type(' two');
   await page.keyboard.type(' three');
+  const first = await t.editorText();
   await page.keyboard.press('Escape');
   await page.locator('.box[data-id="c"] .md').click();
   await page.keyboard.type(' four');
@@ -785,7 +795,7 @@ async function steps(t) {
   await h.key('Meta+z');
   const once = await h.text();
   await h.key('Meta+z');
-  check('each time a text box was open is one step', twice.includes('Gamma two three four') && once.includes('Gamma two three\n') && await h.text() === BOARD, `${once}\n---\n${await h.text()}`);
+  check('each time a text box was open is one step', twice.includes(`${first} four\n`) && once.includes(`${first}\n`) && !once.includes('four') && await h.text() === BOARD, `${once}\n---\n${await h.text()}`);
   await page.locator('#page-filter').fill('abc');
   await page.keyboard.press('Meta+z');
   check('in a field the keys are for the field', await h.text() === BOARD && (await h.undoable()).redo);
@@ -951,9 +961,19 @@ async function atRandom(t) {
     await page.locator(t.boxSel(id)).hover({ force: true });
     return h.middle(`${t.boxSel(id)} ${part}`);
   };
+  const states = [BOARD]; // the page after each change
+  const note = async () => {
+    const now = await h.text();
+    if (now === states.at(-1)) return false;
+    states.push(now);
+    return true;
+  };
+  // Pressed one by one: with a pause in between (on a busy machine), each can be a step.
+  const press = async (key, times) => { for (let i = 0; i < times; i++) { await h.key(key); await note(); } };
+  const over = () => page.mouse.move(300 + r.int(700), 150 + r.int(500));
   const acts = {
     move: async ({ id }) => { const p = await grab(id, '.box-handle'); await t.drag(p, { x: p.x + r.int(300) - 150, y: p.y + r.int(300) - 150 }, { steps: 3 }); },
-    nudge: async ({ id }) => { await page.locator(`${t.boxSel(id)} .box-handle`).focus(); await h.key(r.pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Shift+ArrowUp']), 1 + r.int(4)); },
+    nudge: async ({ id }) => { await page.locator(`${t.boxSel(id)} .box-handle`).focus(); await press(r.pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Shift+ArrowUp']), 1 + r.int(4)); },
     resize: async ({ id }) => { const p = await grab(id, '.box-resize'); await t.drag(p, { x: p.x + r.int(160) - 80, y: p.y + r.int(80) - 40 }, { steps: 3 }); },
     write: async () => {
       await page.keyboard.press('Escape');
@@ -980,14 +1000,13 @@ async function atRandom(t) {
     tick: async ({ id, tasks }) => { if (tasks) await page.locator(`${t.boxSel(id)} input`).nth(r.int(tasks)).click({ force: true }); },
     remove: async () => h.key(r.pick(['Delete', 'Backspace'])),
     duplicate: async () => h.key('Meta+d'),
-    cutAndPaste: async () => { await h.key('ControlOrMeta+x'); await page.mouse.move(300 + r.int(700), 150 + r.int(500)); await h.key('ControlOrMeta+v'); },
-    copyAndPaste: async () => { await h.key('ControlOrMeta+c'); await page.mouse.move(300 + r.int(700), 150 + r.int(500)); await h.key('ControlOrMeta+v'); },
+    cutAndPaste: async () => { await h.key('ControlOrMeta+x'); await note(); await over(); await h.key('ControlOrMeta+v'); },
+    copyAndPaste: async () => { await h.key('ControlOrMeta+c'); await over(); await h.key('ControlOrMeta+v'); },
     zoom: async ({ id, type }) => { if (type === 'html') { await page.locator(`${t.boxSel(id)} .box-handle`).focus(); await h.key('Meta+Equal'); } },
-    slide: async () => { await h.key(r.pick(['ArrowRight', 'ArrowDown']), 1 + r.int(3)); },
+    slide: async () => { await press(r.pick(['ArrowRight', 'ArrowDown']), 1 + r.int(3)); },
   };
   const needSelection = new Set(['remove', 'duplicate', 'cutAndPaste', 'copyAndPaste', 'slide']);
   const names = Object.keys(acts);
-  const states = [BOARD]; // the page after each action that changed it
   const log = [];
   for (let i = 0; i < 60; i++) {
     const boxes = await reachable();
@@ -999,17 +1018,17 @@ async function atRandom(t) {
       await page.keyboard.press('Space');
       if (boxes.length > 2 && r.int(2)) { await page.locator(`${t.boxSel(r.pick(boxes).id)} .box-handle`).focus(); await page.keyboard.press('Space'); }
     }
+    const before = states.length;
     await acts[name](box);
-    const now = await h.text();
-    log.push(`${name}${now === states.at(-1) ? ' (nothing)' : ''}`);
-    if (now !== states.at(-1)) states.push(now);
+    await note();
+    log.push(`${name}${states.length === before ? ' (nothing)' : ''}`);
   }
   const end = states.at(-1);
   const at = `seed ${seed}: ${log.join(', ')}`;
   check(`60 random actions changed the page ${states.length - 1} times`, states.length > 30, at);
   await t.shot('random-end');
 
-  // Back through the page as it was after each action. (Some quick ones make one step.)
+  // Back through the page as it was after each change. (Some quick ones are one step together.)
   const walk = async (combo, button, list) => {
     let i = 0;
     let wrong = '';
