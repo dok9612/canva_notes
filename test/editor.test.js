@@ -637,6 +637,11 @@ test('Python: what is in front of a dot', async () => {
   is('def f(head: Optional[ListNode]):\n    head.next|', 'ListNode');
   is('node = root\nwhile node:\n    node = node.left\n    node|', null);
   is('def f(node: TreeNode):\n    while node:\n        node = node.left\n        node|', 'TreeNode');
+  is('def f(head: SinglyLinkedListNode):\n    head.next.data|', null);
+  is('def f(root: "Node"):\n    for child in root.children:\n        child|', 'Node');
+  is('class Node:\n    pass\ndef f(node: Node):\n    node|', 'instance');
+  is('class Job:\n    def __lt__(self, other):\n        other|', 'instance');
+  is('def f(other):\n    other|', null);
   is('while (line := input()):\n    line|', 'str');
   is('with open(p) as f:\n    f|', 'file');
   is('m = re.match(p, s)\nm|', 'Match');

@@ -95,10 +95,31 @@ export const METHODS = lists({
   Match: 'group(*groups)  groups()  groupdict()  start(group)  end(group)  span(group)',
   Pattern: `match(string)  search(string)  fullmatch(string)  findall(string)  finditer(string)  sub(repl, string)
     split(string)`,
-  // Nobody has to define these two in a practice problem.
+  // Nobody has to define these in a practice problem.
   ListNode: 'val  next',
   TreeNode: 'val  left  right',
+  SinglyLinkedListNode: 'data  next',
+  DoublyLinkedListNode: 'data  next  prev',
+  Node: 'val  next  left  right  children  neighbors  data  key  value  prev  parent  child  random',
 });
+
+// What people call things, for when nothing else tells what they are.
+const CALLED = Object.entries({
+  Node: 'root node head tail cur curr current prev nxt slow fast dummy parent child left right neighbor nei l ancestor leaf sibling',
+  list: `nums arr array numbers res result results ans answer output path stack lst items values matrix grid board intervals
+    points words strs tokens prices heights row rows edges queries merged heap`,
+  str: 's t word text string line ch char token name sentence pattern prefix suffix digit letter substring',
+  deque: 'q queue dq',
+  dict: 'graph adj memo cache counts freq lookup mapping indegree parents',
+  set: 'seen visited',
+}).flatMap(([kind, names]) => names.split(/\s+/).map((name) => [name, kind]));
+const KINDS = new Map(CALLED);
+/** The kind of thing a name like "nums" or "root2" usually stands for, if any. */
+export const usualKind = (name) => KINDS.get(name.replace(/\d+$/, '').toLowerCase());
+
+/** Names of attributes that are complete, though some method begins with them, too: "key", "low". */
+export const ATTRIBUTES = new Set(`cap case data diff end form idx index item key left len low max min name next num part pos prev
+  rank rem rev right row set size start str sum sym top total up val value width`.split(/\s+/));
 
 /** What goes into the brackets of the built-in functions. */
 export const SIGNATURES = Object.fromEntries(list(`abs(x)  all(iterable)  any(iterable)  bin(number)  bool(x)  bytes(source)

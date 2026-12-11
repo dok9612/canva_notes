@@ -98,6 +98,7 @@ const list = (of) => ({ kind: 'list', of });
 const iter = (of) => ({ kind: 'iter', of });
 const tuple = (items) => ({ kind: 'tuple', items });
 const DICTS = new Set(['dict', 'defaultdict', 'OrderedDict', 'Counter']);
+const NODES = new Set(['ListNode', 'TreeNode', 'SinglyLinkedListNode', 'DoublyLinkedListNode', 'Node']);
 
 /** What a loop over it gives. */
 function itemOf(type) {
@@ -142,7 +143,7 @@ const CALLS = {
   compile: always({ kind: 'Pattern' }),
   ...each('match search fullmatch', always({ kind: 'Match' })), finditer: always(iter({ kind: 'Match' })),
   ...each('findall split', always(list(str))), ...each('sub escape', always(str)),
-  ListNode: always({ kind: 'ListNode' }), TreeNode: always({ kind: 'TreeNode' }),
+  ...Object.fromEntries([...NODES].map((kind) => [kind, always({ kind })])),
 };
 
 // What the methods give back; `self` is what they are called on.
@@ -256,8 +257,10 @@ function attribute(type, name) {
     return known(name);
   }
   if (type.kind === 'instance' || type.kind === 'class') return member(type.scope, name);
-  if (type.kind === 'ListNode') return name === 'next' ? type : null;
-  if (type.kind === 'TreeNode') return name === 'val' ? null : type;
+  if (NODES.has(type.kind)) {
+    if (/^(?:children|neighbors)$/.test(name)) return list(type);
+    return /^(?:next|prev|left|right|parent|child|random)$/.test(name) ? type : null;
+  }
   if (type.kind === 'known') return METHODS[type.name] ? { kind: 'method', self: { kind: type.name }, name } : null;
   return METHODS[type.kind] ? { kind: 'method', self: type, name } : null;
 }
@@ -410,7 +413,9 @@ function readDef(t, i, ctx) {
       type: () => {
         if (isSelf) return { kind: name.text === 'cls' ? 'class' : 'instance', scope: scope.owner };
         if (stars) return stars === '*' ? { kind: 'tuple', of: null } : { kind: 'dict', key: str };
-        return (colon && annotated(t, colon + 1, equals, ctx)) || typeOf(t, equals + 1, b, ctx);
+        // What a method compares itself with is of the same class.
+        const twin = name.text === 'other' && scope.owner === ctx.scope ? { kind: 'instance', scope: scope.owner } : null;
+        return (colon && annotated(t, colon + 1, equals, ctx)) || typeOf(t, equals + 1, b, ctx) || twin;
       },
     });
   });

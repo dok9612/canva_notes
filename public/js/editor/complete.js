@@ -16,15 +16,15 @@ import { wordsOf } from './modes.js';
 import { codeBlockAt, noteOf, placeOf } from './note.js';
 import { isOther } from './others.js';
 import { BUILTINS, EXCEPTIONS } from './python.js';
-import { DUNDERS, KEYWORD_ARGS, MODULES, ONLY_INSIDE, SIGNATURES, USUAL } from './python-names.js';
+import { ATTRIBUTES, DUNDERS, KEYWORD_ARGS, MODULES, ONLY_INSIDE, SIGNATURES, USUAL, usualKind } from './python-names.js';
 import { analyse, isImported, membersOf, moduleMembers, namesAt, typeBefore } from './python-types.js';
 import { snippetsFor } from './snippets.js';
 import { state as app } from '../core.js';
 import { settings } from '../settings.js';
 
 // ---------- a list of suggestions ----------
-// A suggestion is { label, detail, type, boost, apply, find }: `boost` puts it higher up,
-// `find` holds more words it can be found by.
+// A suggestion is { label, detail, type, boost, apply, find, guess }: `boost` puts it higher up,
+// `find` holds more words it can be found by, `guess` says that it may well be beside the point.
 
 /** Those that fit what was typed, best first; a word that is complete alone is no suggestion. */
 function fitting(options, typed) {
@@ -45,6 +45,9 @@ function fitting(options, typed) {
 
 const WORD = /^[\p{L}\p{N}_$]*$/u;
 
+// Where the word begins that the open list is about.
+let listFrom = 0;
+
 /**
  * The answer CodeMirror wants, or null. It is narrowed down here, at once, while the word
  * grows; when something else than a letter comes, `again` sees whether that begins a new list.
@@ -59,7 +62,9 @@ function answer(context, start, options, { word = WORD, least = 0, again = () =>
     },
   });
   const result = at(context.state.sliceDoc(start, context.pos), start);
-  return result.options.length ? result : null;
+  if (!result.options.length) return null;
+  listFrom = start;
+  return result;
 }
 
 // Keep the first of those with the same label.
@@ -173,6 +178,20 @@ const typeName = (name) => (name === 'instance' || name === 'known' || name === 
 const ofMember = (entry, boost = 0) => ({
   label: entry.name, detail: entry.args, type: entry.kind, boost: boost - (entry.name.startsWith('_') ? 40 : 0),
 });
+const membersFirst = (type) => membersOf(type).map((entry, i) => ofMember(entry, -i / 10));
+const METHODS_OF_ALL = ['list', 'dict', 'str', 'set', 'deque'].flatMap((kind) => membersOf({ kind }).map((entry) => (
+  { ...ofMember(entry, -20), detail: `${entry.args || ''}  ${kind}`, guess: true })));
+const isMethod = new Set(METHODS_OF_ALL.map(({ label }) => label));
+
+// After the dot of something nobody says the type of. Its name may tell: "nums" is a list, and
+// "root" has a left and a right. Otherwise there is what followed a dot elsewhere.
+function membersOfUnknown(name, typed, used) {
+  const kind = usualKind(name);
+  const likely = kind ? membersFirst({ kind }) : [];
+  if (kind === 'Node') likely.unshift(...used.filter(({ label }) => !isMethod.has(label)));
+  if (!kind) likely.push(...used.map((option) => ({ ...option, guess: true })));
+  return typed ? [...likely, ...METHODS_OF_ALL] : likely;
+}
 
 // The name of the function whose brackets the cursor is in: "sorted(nums, |".
 function callAround(text) {
@@ -202,9 +221,7 @@ function pythonOptions(here, word, note) {
 
   if (before.endsWith('.')) {
     const type = typeBefore(model, row, before.length - 1);
-    if (type) return membersOf(type).map((entry, i) => ofMember(entry, -i / 10));
-    const common = word ? ['list', 'dict', 'str', 'set', 'deque'].flatMap((kind) => membersOf({ kind }).map((entry) => ({ ...ofMember(entry, -20), detail: `${entry.args || ''}  ${kind}` }))) : [];
-    return [...used(true), ...common];
+    return type ? membersFirst(type) : membersOfUnknown(/(\w*)\.$/.exec(before)[1], word, used(true));
   }
 
   const from = FROM_IMPORT.exec(before);
@@ -278,6 +295,11 @@ const USUAL_TYPES = {
 const vocabulary = (id) => ({ javascript: JS, typescript: TS })[id] || wordsOf[id] || {};
 const typesOf = (id) => [...(vocabulary(id).type || []), ...(USUAL_TYPES[id] || '').split(/\s+/).filter(Boolean)];
 
+// Languages in which a line may end in any word at all.
+const ANY_WORD = new Set(['bash', 'yaml', 'ini', 'makefile']);
+// Where a shell script has a command: at the start of a line, behind a pipe, "then" and the like.
+const COMMAND = /(?:^|[|;&({`!]|\b(?:then|do|else|elif|if|while|until|sudo|exec|time|xargs))\s*$/;
+
 // Is this inside of a string, a comment or a regular expression?
 function inText(state, pos, { block, lang, text, col }) {
   if (isOther(block)) {
@@ -311,7 +333,7 @@ function codeFor(context, boxId) {
   const start = before.slice(0, before.length - word.length);
   // A digit in front: 0x1f, 10px, 1.5 and the like.
   if (/[\p{N}]\.?$/u.test(start) && !/[\p{L}_$][\p{N}_$]*\.$/u.test(start)) return null;
-  const member = start.endsWith('.');
+  const member = start.endsWith('.') && !ANY_WORD.has(id);
   if (!explicit && !member && word.length < 2) return null;
   if (!explicit && ['', 'text', 'diff', 'markdown'].includes(id)) return null;
 
@@ -321,9 +343,12 @@ function codeFor(context, boxId) {
   const options = () => {
     if (id === 'python') return pythonOptions(here, word, note);
     const used = usedWords(here, note, boxId, member);
-    if (member) return used;
+    if (member) return used.map((option) => ({ ...option, guess: true }));
+    if (id === 'bash' && !COMMAND.test(start)) return used;
     const { keyword = [], constant = [], function: functions = [] } = vocabulary(id);
-    const of = (words, kind, boost) => words.map((label) => ({ label, type: kind, boost }));
+    // SQL is written in capitals by some: go along with what was typed.
+    const capitals = id === 'sql' && /^\p{Lu}/u.test(word);
+    const of = (words, kind, boost) => words.map((label) => ({ label: capitals ? label.toUpperCase() : label, type: kind, boost }));
     return [...of(keyword, 'keyword', 25), ...of(typesOf(id), 'class', 20), ...of(constant, 'constant', 15), ...of(functions, 'function', 10), ...used];
   };
   const same = DASHED.has(id) ? /^[\p{L}\p{N}_$-]*$/u : WORD;
@@ -366,8 +391,6 @@ const listState = StateField.define({
 
 const isOpen = (state) => completionStatus(state) === 'active' && selectedCompletion(state);
 
-// Where the word begins that the open list is about.
-let listFrom = 0;
 
 /** Close the list, if there is one. */
 export function closeList(view) {
@@ -377,23 +400,26 @@ export function closeList(view) {
   return true;
 }
 
-/**
- * Enter takes the suggestion, unless it is a word of code that is complete and nobody went to
- * the list: then it is a new line, or the language of the block (fence.js).
- */
+// Is the word in front of the cursor complete, so that Enter is just Enter?
+function isComplete(state) {
+  const { head } = state.selection.main;
+  const typed = state.sliceDoc(listFrom, head).toLowerCase();
+  const only = onlyWord(state);
+  return ANY_WORD.has(codeBlockAt(state, head).lang.id)
+    // The language of the block (fence.js), or a word that is in the list itself.
+    || (only && namesLanguage(state, only))
+    || currentCompletions(state).some(({ label }) => label.toLowerCase() === typed)
+    // "e.u" or "node.key": nobody knows what is in front of the dot.
+    || (selectedCompletion(state).guess && (typed.length < 2 || ATTRIBUTES.has(typed)));
+}
+
+/** Enter takes the suggestion, unless the word of code is complete and nobody went to the list. */
 export function acceptOnEnter(view) {
   const { state } = view;
   if (!isOpen(state)) return false;
-  if (!state.field(listState).moved && codeBlockAt(state, state.selection.main.head)) {
-    const { head } = state.selection.main;
-    const only = onlyWord(state);
-    const whole = ({ label }) => state.sliceDoc(head - label.length, head) === label && !/[\p{L}\p{N}_$]/u.test(state.sliceDoc(head - label.length - 1, head - label.length));
-    if ((only && namesLanguage(state, only)) || currentCompletions(state).some((option) => option.label.length <= head && whole(option))) {
-      closeCompletion(view);
-      return false;
-    }
-  }
-  return acceptCompletion(view);
+  if (state.field(listState).moved || !codeBlockAt(state, state.selection.main.head) || !isComplete(state)) return acceptCompletion(view);
+  closeCompletion(view);
+  return false;
 }
 
 /** Tab takes the suggestion, or goes to the next place of a snippet. */

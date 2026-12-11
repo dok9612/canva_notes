@@ -446,7 +446,12 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     check('but not for the next one', (await offered())[0] === 'longer');
     await play('<Escape><Backspace><Backspace><Backspace>lon');
     check('nor for one typed anew', (await offered())[0] === 'longer');
-    await play('<Escape><Escape>');
+    await fresh(py('nums = []\n|'));
+    await play('nums.');
+    await offered();
+    await play('<Escape>a');
+    check('also after a dot', !(await offered()).length && await now() === py('nums = []\nnums.a|'), JSON.stringify(await now()));
+    await play('<Escape>');
     check('Escape without a list ends editing', await page.locator('.editor').count() === 0);
 
     await fresh(py('|'));
@@ -505,6 +510,55 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await play('<Enter>');
     await is('Enter closes the link', 'see [[Work]]|');
     await run1('a link typed by hand stays as typed', '|', '[[Work]] and [[Work|that]]', '[[Work]] and [[Work|that]]|');
+  });
+
+  // The suggestions are up whenever somebody types at the pace of a person. Whoever just
+  // writes must get what was written, line after line.
+  await part('plain Enter', async () => {
+    const write = async (label, lang, start, ...lines) => {
+      await fresh(`\`\`\`${lang}\n${start}\n|\n\`\`\``);
+      for (const line of lines) {
+        await play(line);
+        await offered();
+        await play('<Enter>');
+      }
+      const got = (await now()).split('\n').slice(1 + start.split('\n').length).map((line) => line.trim());
+      const wrong = lines.map((line, i) => [line, got[i]]).filter(([line, is]) => line !== is);
+      check(`plain Enter: ${label}`, !wrong.length, JSON.stringify(wrong));
+    };
+    await write('Python', 'python', 'def walk(node, edge):', 'import json', 'import numpy as np', 'total = 0', 'totals = total', 'total = totals',
+      'if not total', 'return total', 'else', 'pass', 'raise', 'cur = None', 'ans = True', 'cur = ans');
+    await write('attributes nobody knows about', 'python', 'def walk(node, edge):', 'a = node.val', 'b = node.next', 'c = node.child', 'd = edge.key', 'e = edge.item',
+      'f = edge.low', 'g = edge.start', 'h = edge.end', 'i = edge.u', 'j = edge.v', 'k = edge.w');
+    await write('JavaScript', 'js', 'const values = map.values()', 'const val = node.val', 'const value = val', 'const e = edge.v', 'return value', 'default', 'do', 'break');
+    await write('shell', 'bash', 'node server.js', 'cd re', 'echo no', 'sort un', 'git push', 'for f in a b', 'do', 'echo lo', 'done', 'ls', 'se');
+    await write('SQL in capitals', 'sql', 'select id, name from users', 'SELECT', 'Id, Name', 'FROM Users', 'WHERE id', 'ORDER BY name DESC', 'select', 'in', 'where age');
+    await write('names that differ in case only', 'rust', 'let node = 1;', 'struct Node', 'enum Kind');
+
+    // And the other way round: a word that is only begun is completed.
+    const completes = async (label, lang, start, typed, whole) => {
+      await fresh(`\`\`\`${lang}\n${start}\n|\n\`\`\``);
+      await play(typed);
+      await offered();
+      await play('<Enter>');
+      await is(`Enter completes ${label}`, `\`\`\`${lang}\n${start}\n${whole}|\n\`\`\``);
+    };
+    await completes('a method of a list, by its name', 'python', 'def f(nums):', 'nums.app', 'nums.append');
+    await completes('one of a string', 'python', 'def f(s):', 's.low', 's.lower');
+    await completes('part of a tree', 'python', 'def f(root):', 'root.l', 'root.left');
+    await completes('a method of anything', 'python', 'def f(thing):', 'thing.app', 'thing.append');
+    await completes('a keyword', 'js', 'let a = 1', 'retu', 'return');
+    await completes('SQL the way it is typed', 'sql', 'select 1', 'SEL', 'SELECT');
+    await offers('what a node has', py('def f(root):\n    |'), 'root.', 'val', 'next', 'left', 'right', 'children');
+    await offers('and what else the note says about it', py('def f(node):\n    node.is_word = True\n    |'), 'node.', 'is_word', 'left');
+    await offers('what the other one of a class has', py('class Job:\n    def __init__(self, cost):\n        self.cost = cost\n    def __lt__(self, other):\n        |'), 'return self.cost < other.', 'cost');
+    await offers('commands where a command stands', '```bash\n|\n```', 'cat a | gre', 'grep');
+    await offersNothing('but not behind one', '```bash\n|\n```', 'cd gre');
+    await fresh('```bash\nls\n|\n```');
+    await play('gre');
+    await offered();
+    await play('<Tab>');
+    await is('in a shell script Tab completes', '```bash\nls\ngrep|\n```');
   });
 
   await part('languages', async () => {
