@@ -85,16 +85,16 @@ export function confirmDialog({ title, text, ok }) {
   });
 }
 
-// Click-outside for browsers without <dialog closedby>. Tests the pointer position,
-// and needs press and release outside so a text-selection drag does not dismiss.
-if (!('closedBy' in HTMLDialogElement.prototype)) {
-  const outside = (e, dialog) => {
+/** Click-outside for browsers without <dialog closedby>. Tests the pointer position,
+ *  and needs press and release outside so a text-selection drag does not dismiss. */
+export function closeOnOutsideClick(dialog) {
+  if ('closedBy' in HTMLDialogElement.prototype) return;
+  const outside = (e) => {
     const r = dialog.getBoundingClientRect();
     return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
   };
-  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
-    let pressedOutside = false;
-    dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
-    dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
-  }
+  let pressedOutside = false;
+  dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+  dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e)) dialog.close(); });
 }
+document.querySelectorAll('dialog[closedby="any"]').forEach(closeOnOutsideClick);

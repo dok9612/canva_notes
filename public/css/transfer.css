@@ -1,4 +1,84 @@
 /* ---------- import and export ---------- */
+#transfer { width: 600px; max-width: calc(100vw - 24px); }
+#transfer[open] { display: flex; flex-direction: column; }
+#transfer > * { flex-shrink: 0; }
+#transfer :is(h1, h2, p, ul, form, fieldset) { margin: 0; padding: 0; }
+#transfer h1 { margin-inline-end: 36px; }
+#transfer h2 { margin-top: 20px; font-size: 13px; font-weight: 600; color: var(--muted); }
+#transfer form { display: block; }
+#transfer ul { list-style: none; }
+#transfer small { display: block; font-size: 13px; color: var(--muted); }
+#transfer > .icon-btn { position: absolute; top: 18px; right: 16px; }
+
+.transfer-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.transfer-row > p { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.transfer-row strong { display: block; font-weight: 600; color: var(--text); }
+.transfer-row > div { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.transfer-drop {
+  display: grid; gap: 8px; margin-top: 10px; padding: 14px 16px;
+  border: 2px dashed var(--line); border-radius: 12px;
+}
+.transfer-drop .btn { margin-inline-end: 6px; }
+
+#transfer form > * { margin-top: 14px; }
+#transfer .transfer-files {
+  margin-top: 10px; max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px;
+}
+.transfer-files li { display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 12px; }
+.transfer-files li + li { border-top: 1px solid var(--line); }
+.transfer-files span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transfer-files small { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#transfer form > [data-do="choose"] { margin-top: 8px; }
+.transfer-where { display: flex; align-items: center; gap: 10px; }
+.transfer-where select {
+  flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); color: inherit; font: inherit;
+}
+#transfer fieldset { display: grid; gap: 8px; border: 0; }
+#transfer legend { margin-bottom: 8px; padding: 0; font-weight: 600; }
+#transfer fieldset label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+#transfer fieldset input { flex-shrink: 0; margin: 6px 0 0; }
+
+#transfer .transfer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.transfer-actions [data-do="attach"] { margin-inline-end: auto; }
+
+.transfer-bar { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.transfer-bar progress { flex: 1; min-width: 0; }
+.transfer-bar span { min-width: 3em; text-align: end; font-variant-numeric: tabular-nums; }
+
+#transfer [data-part="summary"] { margin-top: 8px; color: var(--text); outline: 0; overflow-wrap: anywhere; }
+#transfer :is(.transfer-failed, .transfer-pages) { margin-top: 14px; overflow-wrap: anywhere; }
+.transfer-failed li { padding: 2px 0 2px 12px; border-inline-start: 3px solid var(--danger); }
+.transfer-failed li + li { margin-top: 10px; }
+.transfer-failed strong { display: block; }
+.transfer-pages a { color: var(--accent); }
+
+/* What is going on: under the title, but the last line of the first view, where it has room
+   of its own and stays in sight when the dialog scrolls. */
+#transfer h1 { order: -2; }
+#transfer .transfer-note { order: -1; overflow-wrap: anywhere; }
+#transfer .transfer-note:not(:empty) { margin-top: 8px; }
+#transfer .transfer-note.problem { color: var(--danger); }
+#transfer[data-shows="home"] .transfer-note {
+  order: 0; position: sticky; bottom: -10px; min-height: 2.6em; margin: 6px 0 -10px; padding: 6px 0 10px;
+}
+#transfer[data-shows="home"] .transfer-note:not(:empty) { background: var(--bg); box-shadow: 0 10px 0 var(--bg); }
+
+/* Where files that are being dragged over the app would go. */
+.sidebar.import-here, .folder-item.import-here { outline: 2px dashed var(--accent); outline-offset: -3px; }
+.import-here .transfer-drop, .import-here .transfer-files { border-color: var(--accent) !important; }
+
+@media (hover: none) { .transfer-drop .with-mouse { display: none; } }
+@media (pointer: coarse) {
+  #transfer > .icon-btn { top: 8px; right: 4px; }
+  #transfer fieldset input { width: 22px; height: 22px; margin-top: 2px; }
+  .transfer-where select { min-height: 44px; }
+  .transfer-pages a { display: block; padding: 9px 0; }
+}
 
 /* ---------- print ----------
    Only the canvas is left. js/print.js works out the --print-… measures just before. */
@@ -12,8 +92,10 @@
     --tok-comment: var(--tok-comment-l); --tok-title: var(--tok-title-l); --tok-attr: var(--tok-attr-l);
   }
   body > :not(.app), .app > :not(.main), .main > :not(.scroller) { display: none !important; }
+  body::before { display: none !important; }
   html, body, .app, .main, .scroller {
-    display: block; position: static; height: auto; margin: 0; padding: 0; overflow: visible; background: none;
+    display: block !important; position: static !important; height: auto !important;
+    margin: 0 !important; padding: 0 !important; overflow: visible !important; background: none !important;
   }
   .main :focus-visible { outline: none !important; }
   .surface {

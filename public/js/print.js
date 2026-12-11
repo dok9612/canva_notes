@@ -6,6 +6,7 @@
 import { state, surface } from './core.js';
 import { commitEditing } from './editor.js';
 import { rectOf } from './arrange.js';
+import { go } from './pages.js';
 
 const MM = 96 / 25.4;
 const MARGIN = 10;
@@ -91,13 +92,20 @@ window.addEventListener('beforeprint', measure);
 
 export const canPrint = typeof window.print === 'function';
 
-/** Print the open page, once its pictures are there. */
-export async function printPage() {
+/** Wait for things to load, but not for ever: what is missing does not hold up the rest. */
+const loaded = (waits) => Promise.race([Promise.allSettled(waits), new Promise((done) => { setTimeout(done, 5000); })]);
+
+/** Print a page, opening it first if it is not the open one. */
+export async function printPage(id = state.current) {
   commitEditing();
-  const pictures = [...surface.querySelectorAll('img')].map((img) => {
+  if (id !== state.current) {
+    await go(id);
+    if (id !== state.current) return; // it could not be opened, and the app has said so
+    await loaded([...surface.querySelectorAll('iframe')].map((frame) => new Promise((done) => { frame.addEventListener('load', done, { once: true }); })));
+  }
+  await loaded([...surface.querySelectorAll('img')].map((img) => {
     img.loading = 'eager';
-    return img.decode().catch(() => { /* a missing picture does not hold up the rest */ });
-  });
-  await Promise.race([Promise.all(pictures), new Promise((done) => { setTimeout(done, 5000); })]);
+    return img.decode();
+  }));
   window.print();
 }

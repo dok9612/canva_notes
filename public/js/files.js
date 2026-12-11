@@ -47,6 +47,10 @@ export async function addFiles(files, point, editor) {
   changed('Add files');
 }
 
+/** Files dropped anywhere on the app are offered here first: push (files, event) => the files
+ *  you leave. Those land on the page (if that is where they were dropped). */
+export const dropTakers = [];
+
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 // Text dragged in from another app (or another tab) becomes a note. A drag that
 // started on this page (moving text within a note) keeps the browser's behaviour.
@@ -83,11 +87,12 @@ window.addEventListener('drop', (e) => {
   if (!isIncoming(e)) return;
   e.preventDefault();
   endFileDrag();
+  const files = hasFiles(e) ? dropTakers.reduce((left, take) => take(left, e), [...e.dataTransfer.files]) : null;
   if (!e.target.closest?.('.main') || !state.current) return;
   const active = activeEditor();
   const editor = active?.dom.contains(e.target) ? active : null;
   const point = clientToSurface(e.clientX, e.clientY);
-  if (hasFiles(e)) { addFiles([...e.dataTransfer.files], point, editor); return; }
+  if (files) { addFiles(files, point, editor); return; }
   const html = e.dataTransfer.getData('text/html');
   const text = e.dataTransfer.getData('text/plain');
   const page = editor ? null : htmlFileFromClipboard({ html, text });
