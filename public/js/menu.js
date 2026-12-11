@@ -290,22 +290,30 @@ export function createMenu({ label, items }) {
     for (const el of [anchor, pop]) el.style.zoom = zoom === 1 ? '' : String(1 / zoom);
   }
 
+  // Where the menu goes, if the browser cannot place it by itself (null if it can).
+  function spot() {
+    if (pointAt) return hasAnchor && hasSource ? null : pointAt;
+    if (hasAnchor) return null;
+    const rect = trigger.getBoundingClientRect();
+    return { x: rect.left, y: rect.bottom + 2 };
+  }
+
   pop.addEventListener('beforetoggle', (event) => {
     if (event.newState !== 'open') { tryOn(); return; }
     undoZoom();
     draw(items());
     current = { pop, refresh };
+    // Measured and placed before it shows, so that it is never seen anywhere else.
+    const at = spot();
+    if (!at) return;
+    pop.style.display = 'block';
+    placeAt(pop, at.x, at.y);
+    pop.style.display = '';
   });
   pop.addEventListener('toggle', (event) => {
     const open = event.newState === 'open';
     trigger.setAttribute('aria-expanded', String(open));
     if (!open) { pointAt = null; return; }
-    if (pointAt) {
-      if (!(hasAnchor && hasSource)) placeAt(pop, pointAt.x, pointAt.y);
-    } else if (!hasAnchor) {
-      const rect = trigger.getBoundingClientRect();
-      placeAt(pop, rect.left, rect.bottom + 2);
-    }
     // (Unless a quick key has moved it there already.)
     if (enterOnOpen.delete(pop) && !group.contains(document.activeElement)) linesOf(group)[0]?.[0].focus();
   });
