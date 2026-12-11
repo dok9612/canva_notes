@@ -417,18 +417,27 @@ export function reached(draft) {
   report();
 }
 
-/** The server asks for the password: it was changed, or this device was signed out. */
+/** The server asks for the password: it was changed, or this device was signed out. Returns
+ *  whether that is news. */
 export function signedOut(login = '/login') {
-  if (signIn) return;
+  if (signIn) return false;
   signIn = login;
-  toast('You are signed out. Sign in to go on.', { label: 'Sign in', run: () => location.assign(`${login}${location.hash}`) });
+  // Mostly the sign-in page opens by itself now (session.js). Where it does not, offer the way
+  // there; but not if something is neither saved nor kept, because then this page has to stay.
+  setTimeout(() => {
+    if (!signIn || ![...drafts].every((draft) => isSaved(draft) || draft.kept)) return;
+    toast('You are signed out. Sign in to go on.', { label: 'Sign in', run: () => location.assign(`${login}${location.hash}`) });
+  }, PATIENCE);
   report();
+  return true;
 }
 
 function failed(draft, err) {
   if (err.offline) lost();
-  else if (err.status === 401) signedOut(err.data?.login);
-  else if (draft.trouble !== err.message) {
+  else if (err.status === 401) {
+    signedOut(err.data?.login);
+    tries = Math.max(tries, 5); // signing in takes a while
+  } else if (draft.trouble !== err.message) {
     // Said once, not every time it is tried again.
     draft.trouble = err.message;
     toast(`Could not save: ${err.message}`);

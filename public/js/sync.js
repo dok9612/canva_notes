@@ -57,8 +57,9 @@ async function look(afresh = false) {
   } catch (err) {
     if (isOver()) return;
     if (err.offline) lost();
+    // There is nothing to see until somebody signs in, and then the line is made again.
     if (err.status === 401) signedOut(err.data?.login);
-    lookTimer = setTimeout(look, 5000);
+    else lookTimer = setTimeout(look, 5000);
   } finally {
     clearTimeout(hung);
     if (!isOver()) turn = null;
@@ -211,7 +212,8 @@ async function listen() {
     clearTimeout(deadline);
     if (res.status === 401) {
       isLost = false;
-      signedOut((await res.json().catch(() => ({}))).login);
+      // Ask through api.js as well: what happens when a session ends begins there.
+      if (signedOut((await res.json().catch(() => ({}))).login)) look(true);
     }
     if (!res.ok) throw new Error(`${res.status}`);
     mine.isOpen = true;

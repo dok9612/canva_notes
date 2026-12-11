@@ -2,6 +2,7 @@
 // answers, lost connections, crashes, and the races between all of them.
 //   ONLY=offline,crash node test/ui/sync.js   only these scenarios
 //   SOAK=120 SEED=7 node test/ui/sync.js      a longer soak test (seconds), from this seed
+//   PROXY_PORT=4790 node test/ui/sync.js      the port of the proxy in `deadLine`, if not any free one
 'use strict';
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -617,7 +618,7 @@ async function closing(t) {
 // ---------- the line to the server ----------
 /** Between a browser and the server: can fall silent without closing anything, as a network
  *  does when a laptop sleeps or a router forgets a connection. */
-async function startProxy(port, target) {
+async function startProxy(target) {
   const pairs = new Set();
   const server = net.createServer((client) => {
     const pair = { client, dead: false };
@@ -629,9 +630,10 @@ async function startProxy(port, target) {
     client.on('close', () => { up.destroy(); pairs.delete(pair); });
     for (const socket of [client, up]) socket.on('error', () => { /* closed */ });
   });
-  await new Promise((resolve) => { server.listen(port, '127.0.0.1', resolve); });
+  // Not the port next to the server's: run-ui.js gives that one to another test.
+  await new Promise((resolve) => { server.listen(Number(process.env.PROXY_PORT) || 0, '127.0.0.1', resolve); });
   return {
-    url: `http://127.0.0.1:${port}/`,
+    url: `http://127.0.0.1:${server.address().port}/`,
     silence() { for (const pair of pairs) pair.dead = true; },
     cut() { for (const { client } of pairs) client.destroy(); },
     close() { server.close(); for (const { client } of pairs) client.destroy(); },
@@ -639,7 +641,7 @@ async function startProxy(port, target) {
 }
 
 async function deadLine(t) {
-  const proxy = await startProxy(t.port + 1, t.port);
+  const proxy = await startProxy(t.port);
   try {
     const page = await t.newPage();
     await page.clock.install();
