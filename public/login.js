@@ -11,6 +11,7 @@ const button = $('submit');
 const post = (url, body) => fetch(url, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 });
+const status = () => fetch('/login/status').then((res) => res.json());
 
 function showError(text) {
   error.textContent = text;
@@ -39,8 +40,10 @@ form.addEventListener('submit', async (e) => {
   try {
     const res = await post('/login', { password: field.value, next: form.elements.next.value });
     const data = await res.json().catch(() => ({}));
-    if (res.ok) { location.replace(nextPage()); return; }
-    showError(data.error || 'Could not sign in. Try again.');
+    // Without the cookie the notes would only send the person back here.
+    if (res.ok && (await status()).signedIn) { location.replace(nextPage()); return; }
+    showError(res.ok ? 'The password is right, but this browser did not keep the sign-in. Allow cookies for this address, then try again.'
+      : data.error || 'Could not sign in. Try again.');
     field.select();
   } catch {
     showError('Cannot reach Canvas Notes. Is it still running?');
@@ -56,9 +59,14 @@ $('sign-out').addEventListener('submit', async (e) => {
 });
 
 // Already signed in (or no password at all)? Say so instead of asking again.
-fetch('/login/status').then((r) => r.json()).then((s) => {
-  if (!s.password) { location.replace('/'); return; }
-  if (!s.signedIn) return;
+status().then((now) => {
+  if (!now.password) { location.replace('/'); return; }
+  if (!now.signedIn) return;
   form.hidden = true;
   $('signed-in').hidden = false;
 }).catch(() => {});
+
+// Signed in meanwhile, in another tab? Then go on from here too.
+window.addEventListener('focus', () => {
+  if (!form.hidden) status().then((now) => { if (now.signedIn) location.replace(nextPage()); }).catch(() => {});
+});
