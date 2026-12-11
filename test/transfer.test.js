@@ -19,7 +19,7 @@ const createTransfer = require('../lib/transfer');
 const createStore = require('../lib/store');
 const { weave, toUtf8, parseOrder } = require('../lib/import');
 
-const PORTS = Array.from({ length: 10 }, (_, i) => (Number(process.env.TEST_PORT) || 4820) + i);
+const FIRST_PORT = Number(process.env.TEST_PORT) || 4820;
 const SERVER = path.join(__dirname, '..', 'server.js');
 const SECRET = 'TOP-SECRET-7f3a';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -122,12 +122,13 @@ async function start({ files = {}, prepare, env } = {}) {
   fs.mkdirSync(vault);
   write(vault, files);
   if (prepare) prepare(vault, home);
-  const port = PORTS.find((p) => ![...servers].some((s) => s.port === p));
-  const child = spawn(process.execPath, [SERVER, '--vault', vault, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });
+  let wanted = FIRST_PORT;
+  while ([...servers].some((s) => s.port === wanted)) wanted += 1;
+  const child = spawn(process.execPath, [SERVER, '--vault', vault, '--port', String(wanted)], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { out += d; });
-  const server = { home, vault, port, base: `http://127.0.0.1:${port}`, output: () => out };
+  const server = { home, vault, port: wanted, output: () => out };
   server.stop = () => new Promise((resolve) => {
     servers.delete(server);
     if (child.exitCode !== null || child.signalCode) return resolve();
@@ -135,11 +136,13 @@ async function start({ files = {}, prepare, env } = {}) {
     child.kill();
   });
   servers.add(server);
-  for (const end = Date.now() + 20000; !/running at http/.test(out);) {
+  let running = null;
+  for (const end = Date.now() + 20000; !running; running = /running at http:\/\/127\.0\.0\.1:(\d+)\//.exec(out)) {
     if (child.exitCode !== null || Date.now() > end) throw new Error(`the server did not start: ${out}`);
     await sleep(25);
   }
-  if (!out.includes(`:${port}/`)) { await server.stop(); throw new Error(`port ${port} is taken`); }
+  server.port = Number(running[1]); // the next one, if another program had that port
+  server.base = `http://127.0.0.1:${server.port}`;
 
   server.fetch = (url, init = {}) => fetch(server.base + url, init);
   server.json = async (method, url, body) => {
