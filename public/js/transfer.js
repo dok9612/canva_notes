@@ -215,12 +215,10 @@ function offer(files, { folder = '', instead = null } = {}) {
   if (job) { openTransfer(); say('Wait until this import is done, then add the next files.', 'problem'); return; }
   const refused = files.filter(refusal);
   const fine = files.filter((file) => !refusal(file));
-  const adding = dialog.open && dialog.dataset.shows === 'setup';
-  chosen = adding ? [...chosen, ...fine] : fine;
-  if (!chosen.length) {
-    showHome(state.current);
-  } else {
-    if (!adding) {
+  const showing = dialog.open ? dialog.dataset.shows : '';
+  chosen = showing === 'setup' ? [...chosen, ...fine] : fine;
+  if (chosen.length) {
+    if (showing !== 'setup') {
       form.reset();
       show('setup', 'Import');
       listFolders(folder);
@@ -228,6 +226,8 @@ function offer(files, { folder = '', instead = null } = {}) {
       button('attach').hidden = !instead;
     }
     listFiles();
+  } else if (showing !== 'home') {
+    showHome(state.current);
   }
   if (!dialog.open) dialog.showModal();
   if (fine.length) part('go').focus();
@@ -388,7 +388,9 @@ window.addEventListener('drop', endDrag);
 
 /** Notes dropped on the list of pages are brought in at once. */
 async function addPages(files, folder) {
+  const slow = setTimeout(() => toast(files.length > 1 ? `Adding ${files.length} files…` : `Adding “${files[0].name}”…`), 400);
   const result = await takeIn(files, { folder });
+  clearTimeout(slow);
   const said = result.failed.map(({ name, problem }) => `“${name}”: ${problem}`);
   if (result.pages.length || !said.length) said.unshift(describe(result));
   const [first] = result.pages;
