@@ -140,6 +140,12 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await run1('Shift+Enter stays in the item', '', '- a<Shift+Enter>b', '- a\n  b|');
     await run1('Tab moves an item in, Shift+Tab out', '', '1. a<Enter><Tab>b<Enter>c<Shift+Tab>', '1. a\n   1. b\n2. c|');
     await run1('with what is under it', '- a\n- b|\n  - c\n- d', '<Tab>', '- a\n  - b|\n    - c\n- d');
+    await run1('in plain text Tab puts in two blanks', 'some|', '<Tab>x', 'some  x|');
+    await run1('but moves selected lines in', 'a |b\n\nc| d', '<Tab>', '  a |b\n\n  c| d');
+    await run1('Shift+Tab moves them out', '   a |b\n\tc\nd| e', '<Shift+Tab>', ' a |b\nc\nd| e');
+    await run1('in a quote behind its mark', '> |a|', '<Tab><Tab><Shift+Tab>', '>   |a|');
+    await run1('whose own blank stays', '>  |a|', '<Shift+Tab><Shift+Tab>', '> |a|');
+    await run1('Cmd+] moves the line in, Cmd+[ out', 'a b|', '<Meta+]><Meta+]><Meta+[>', '  a b|');
     await run1('several selected items at once', '- a\n- |b\n- c|', '<Tab>', '- a\n  - |b\n  - c|');
     await run1('Backspace after a marker takes the marker away', '- a\n- |b', '<Backspace>', '- a\n|b');
     await run1('and then joins the lines', '- a\n- |b', '<Backspace><Backspace>', '- a|b');

@@ -139,7 +139,7 @@ export const shiftTab = (view) => shift(view, false);
 
 // Holding Backspace down clears the code, but stops at the fence.
 let held = false;
-export const watchRepeat = Prec.highest(EditorView.domEventHandlers({ keydown(e) { held = e.repeat; return false; } }));
+const watchRepeat = Prec.highest(EditorView.domEventHandlers({ keydown(e) { held = e.repeat; return false; } }));
 
 export function backspace(view) {
   const { state } = view;

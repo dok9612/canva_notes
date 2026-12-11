@@ -20,7 +20,7 @@ export const widthOf = (lead) => [...lead].reduce((width, char) => width + (char
  *   home    for every line, the line its statement started on: the one whose indentation counts
  *   code    every line without its comments and with "" for its strings
  */
-export function readCode(lines, lang) {
+function readCode(lines, lang) {
   const open = [];
   const home = [];
   const code = [];

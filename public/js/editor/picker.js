@@ -108,7 +108,7 @@ function build() {
 }
 
 /** What fits the text in the field: [{ word, label, hint }], the likeliest first. */
-export function languagesLike(text) {
+function languagesLike(text) {
   const typed = text.trim().toLowerCase();
   const rank = ({ id, label, names }) => {
     if (names.includes(typed)) return 0;

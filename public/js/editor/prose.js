@@ -36,20 +36,42 @@ const moveWith = (command) => (view) => {
 const listIn = moveWith(indentItems);
 const listOut = moveWith(outdentItems);
 
-/** Tab: move list items in; elsewhere two blanks. */
-export function tab(view) {
+// The lines of text that are selected, or that have a cursor: where their text begins, and how
+// many of the (at most two) blanks in front of it are there for no list or quote.
+function textLines(state) {
+  const { lines, info } = noteOf(state);
+  const rows = new Set();
+  for (const range of state.selection.ranges) {
+    const [first, last] = linesOf(state, range);
+    for (let n = first; n <= last; n++) if (!info[n].block && lines[n].slice(info[n].start)) rows.add(n);
+  }
+  return [...rows].map((n) => {
+    const { start, indent: more } = info[n];
+    const lead = /\t$| {0,2}$/.exec(lines[n].slice(0, start))[0];
+    return { from: state.doc.line(n + 1).from + start, spare: Math.min(more, lead.length) };
+  });
+}
+
+/** Cmd+]: move list items in; elsewhere the lines, by two blanks. */
+export function indent(view) {
   if (listIn(view)) return true;
-  view.dispatch(view.state.replaceSelection('  '), { scrollIntoView: true, userEvent: 'input' });
+  const changes = textLines(view.state).map(({ from }) => ({ from, insert: '  ' }));
+  if (changes.length) view.dispatch({ changes, userEvent: 'input.indent' });
   return true;
 }
 
-/** Shift+Tab: move list items out; elsewhere take away two blanks at the start of the line. */
+/** Tab does the same with what is selected; with nothing selected it puts two blanks at the cursor. */
+export function tab(view) {
+  if (view.state.selection.ranges.some((range) => !range.empty)) return indent(view);
+  if (!listIn(view)) view.dispatch(view.state.replaceSelection('  '), { scrollIntoView: true, userEvent: 'input' });
+  return true;
+}
+
+/** Shift+Tab: move list items out; elsewhere the lines, by two blanks. */
 export function shiftTab(view) {
   if (listOut(view)) return true;
-  const { state } = view;
-  const { from, text } = placeOf(state, state.selection.main.head);
-  const lead = /^(?: {1,2}|\t)/.exec(text)?.[0].length;
-  if (lead) view.dispatch({ changes: { from, to: from + lead }, userEvent: 'delete.dedent' });
+  const changes = textLines(view.state).filter(({ spare }) => spare).map(({ from, spare }) => ({ from: from - spare, to: from }));
+  if (changes.length) view.dispatch({ changes, userEvent: 'delete.dedent' });
   return true;
 }
 

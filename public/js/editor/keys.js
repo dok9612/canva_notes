@@ -41,7 +41,7 @@ export function keys({ boxId, finish }) {
       ...mine([
         { key: 'Mod-Enter', run: done },
         { key: 'Escape', run: escape },
-        { key: 'Mod-]', run: either(code.indent, prose.tab) },
+        { key: 'Mod-]', run: either(code.indent, prose.indent) },
         { key: 'Mod-[', run: either(code.shiftTab, prose.shiftTab) },
         { key: 'Mod-/', run: either(lines.commentCode, lines.commentProse) },
         { key: 'Alt-ArrowUp', run: each(lines.moveUp) },

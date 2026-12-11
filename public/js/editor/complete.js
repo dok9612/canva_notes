@@ -391,7 +391,7 @@ export function acceptOnTab(view) {
 
 const inBlock = (state) => noteOf(state).info[placeOf(state, state.selection.main.head).line].block?.kind === 'code';
 const go = (forward, by) => (view) => moveCompletionSelection(forward, by)(view) && (view.dispatch({ effects: moved.of(null) }), true);
-export const listKeys = [
+const listKeys = [
   { key: 'ArrowDown', run: go(true) }, { key: 'ArrowUp', run: go(false) },
   { key: 'PageDown', run: go(true, 'page') }, { key: 'PageUp', run: go(false, 'page') },
   { mac: 'Ctrl-n', run: go(true) }, { mac: 'Ctrl-p', run: go(false) },

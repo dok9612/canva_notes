@@ -13,7 +13,7 @@ const blankAt = (text, pos) => text[pos] === ' ' || text[pos] === '\t';
 const nextCol = (char, col) => (char === '\t' ? col + 4 - (col % 4) : col + 1);
 
 /** Walk over blanks, starting at character `pos`, which stands in column `col`. */
-export function skipBlanks(text, pos = 0, col = 0) {
+function skipBlanks(text, pos = 0, col = 0) {
   while (blankAt(text, pos)) { col = nextCol(text[pos], col); pos += 1; }
   return { pos, col };
 }

@@ -4,9 +4,9 @@
 
 const words = (text) => new Set(text.trim().split(/\s+/));
 
-export const KEYWORDS = words(`and as assert async await break class continue def del elif else except finally for
+const KEYWORDS = words(`and as assert async await break class continue def del elif else except finally for
   from global if import in is lambda nonlocal not or pass raise return try while with yield`);
-export const LITERALS = words('True False None');
+const LITERALS = words('True False None');
 export const BUILTINS = words(`abs aiter all anext any ascii bin bool breakpoint bytearray bytes callable chr classmethod
   compile complex delattr dict dir divmod enumerate eval exec filter float format frozenset getattr globals hasattr
   hash help hex id input int isinstance issubclass iter len list locals map max memoryview min next object oct open
