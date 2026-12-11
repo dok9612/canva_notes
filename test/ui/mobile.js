@@ -26,6 +26,11 @@ const pages = {
   Two: '<!-- box id=t x=60 y=90 w=280 -->\nSecond page\n',
   Empty: '',
   Wide: '<!-- box id=w x=500 y=200 w=480 -->\nA wide note that does not fit a phone\n',
+  Several: '<!-- box id=p x=40 y=300 w=240 -->\nFirst\n\n<!-- box id=q x=40 y=400 w=240 -->\nSecond\n',
+  Sprint: [
+    '<!-- box id=g x=24 y=70 w=345 h=260 type=group title="Ideas" color=blue -->', '',
+    '<!-- box id=n x=48 y=130 w=290 group=g -->', 'In the group', '',
+  ].join('\n'),
 };
 const files = {
   'assets/w.html': `<!doctype html><title>Counter</title><body style="margin:0;font:16px sans-serif"><button id="b" style="width:100%;height:120px">0</button>${'<p>Text in the file.</p>'.repeat(40)}<script>let n = 0; b.onclick = () => { b.textContent = ++n; };</script>`,
@@ -389,6 +394,75 @@ run('mobile', { pages, files }, async (t) => {
     await p.close();
   }
 
+  // ---------- several boxes ----------
+  // select.js does the work. The app can be built without it, and then this has no meaning.
+  const canSelect = (p) => p.inPage(async () => 'setSelection' in await import('/js/select.js'));
+  const p1 = await on(PIXEL, 'Several');
+  if (await canSelect(p1)) {
+    const p = p1;
+    const selected = () => p.inPage(() => [...document.querySelectorAll('.box.selected')].map((b) => b.dataset.id).sort().join());
+    const boxes = async () => [await p.box('p'), await p.box('q')];
+    const first = await p.page.locator('.box[data-id="p"]').boundingBox();
+    const last = await p.page.locator('.box[data-id="q"]').boundingBox();
+    const from = { x: first.x + first.width + 50, y: first.y - 30 };
+    await p.send('touchStart', [from]);
+    check('a long press on the empty canvas shows that it counts', await until(() => p.is('.hold-ring')));
+    await p.move([from], [{ x: last.x + 60, y: last.y + 10 }]);
+    await p.send('touchEnd', []);
+    check('…and a drag after it selects the boxes it touches', await until(async () => (await selected()) === 'p,q'), await selected());
+    check('…without scrolling, and without opening anything', String(await p.scroll()) === '0,0' && (await p.editing()) === '' && !(await p.is('.hold-ring')));
+    await p.shot('selected');
+    const before = await boxes();
+    const at = await p.centre('.box[data-id="q"] .md');
+    await p.swipe(at, { x: at.x + 30, y: at.y + 70 });
+    const after = await boxes();
+    const moved = after.map((r, i) => [r.x - before[i].x, r.y - before[i].y]);
+    check('a finger on one of them moves them all', moved.every(([x, y]) => Math.abs(x - 30) <= 3 && Math.abs(y - 70) <= 3), JSON.stringify(moved));
+    check('…and they are saved there', await until(() => after.every((r) => t.read('Several').includes(`x=${r.x} y=${r.y} `))));
+    await t.sleep(600);
+    check('…with no menu opening behind it', !(await p.page.locator('.menu-pop:popover-open').count()));
+    await p.tap({ x: from.x, y: first.y - 60 });
+    check('a tap on the canvas lets go of them and starts nothing', await until(async () => (await selected()) === '') && (await p.editing()) === '' && (await p.boxIds()).length === 2);
+  }
+  await p1.close();
+
+  // ---------- groups ----------
+  // The same goes for these and groups.js.
+  const p2 = await on(PIXEL, 'Two');
+  if (await p2.inPage(async () => 'group' in (await import('/js/boxes.js')).kinds)) {
+    const p = p2;
+    await p.open('Sprint');
+    const title = await p.centre('.box[data-id="g"] .group-title');
+    await p.tap(title);
+    check('a tap on the title of a group picks the group', await until(async () => (await p.picked()) === 'g'));
+    check('…which stays behind the notes in it', await p.inPage(() => {
+      const r = document.querySelector('.box[data-id="n"] .md').getBoundingClientRect();
+      return Boolean(document.elementFromPoint(r.x + 20, r.y + r.height / 2).closest('.box[data-id="n"]'));
+    }));
+    await t.sleep(450);
+    await p.tap(title);
+    check('a second tap lets you type a new title', await until(() => p.inPage(() => document.activeElement.matches('.box[data-id="g"] input') && parseFloat(getComputedStyle(document.activeElement).fontSize) >= 16)));
+    await p.page.keyboard.type('Plans');
+    await p.page.keyboard.press('Enter');
+    check('…which is saved', await until(() => /type=group title="?Plans"? /.test(t.read('Sprint'))), t.read('Sprint'));
+    const both = async () => [await p.box('g'), await p.box('n')];
+    const before = await both();
+    const grip = await p.centre('.box[data-id="g"] .box-handle');
+    await p.swipe(grip, { x: grip.x + 10, y: grip.y + 120 });
+    const moved = (await both()).map((r, i) => [r.x - before[i].x, r.y - before[i].y]);
+    check('dragging its handle moves it and what is in it', moved.every(([x, y]) => Math.abs(x - 10) <= 3 && Math.abs(y - 120) <= 3), JSON.stringify(moved));
+    await t.sleep(450);
+    const frame = await p.page.locator('.box[data-id="g"]').boundingBox();
+    await p.doubleTap({ x: frame.x + 60, y: frame.y + frame.height - 70 });
+    check('a double tap in its frame starts a note', await until(async () => !['', 'g', 'n'].includes(await p.editing())));
+    const id = await p.editing();
+    await p.page.keyboard.type('One more');
+    await p.tapOn('.edit-done');
+    const [g, note] = [await p.box('g'), await p.box(id)];
+    check('…that fits in the frame and belongs to the group', note.x >= g.x + 16 && note.x + note.w <= g.x + g.w - 16 && await until(() => new RegExp(`id=${id} [^>]*group=g`).test(t.read('Sprint'))), JSON.stringify([g, note]));
+  }
+  await p2.close();
+
   // ---------- the drawer ----------
   {
     const p = await on(IPHONE);
@@ -433,7 +507,13 @@ run('mobile', { pages, files }, async (t) => {
     await settled(0);
     await p.page.locator('li', { hasText: 'Two' }).locator('.menu-trigger').tap();
     await p.choose('Rename');
-    check('“Rename” from the list goes on in the title', await until(async () => !(await open()) && await p.inPage(() => document.activeElement.id === 'page-title')));
+    // That may be the title of the page or a field in the list. Wherever it is, it is in reach.
+    check('“Rename” from the list puts the cursor in the name', await until(() => p.inPage(() => {
+      const field = document.activeElement;
+      const inList = Boolean(field.closest('.sidebar'));
+      return field.matches('input') && field.value === 'Two' && !field.closest('[inert]')
+        && inList === document.querySelector('.app').classList.contains('drawer-open');
+    })));
     await p.close();
   }
 
@@ -497,6 +577,18 @@ run('mobile', { pages, files }, async (t) => {
     await p.tapOn('li .menu-trigger');
     await p.choose('Delete');
     await look('a question');
+    await p.page.keyboard.press('Escape');
+    await p.tapOn('li .menu-trigger');
+    await p.choose('Rename');
+    await look('a new name for a page');
+    await p.page.keyboard.press('Escape');
+    if (await canSelect(p)) {
+      await p.open('Several');
+      await p.inPage(async () => (await import('/js/select.js')).setSelection(['p', 'q']));
+      await look('several boxes selected');
+      const bar = await p.page.locator('.selection-bar').boundingBox();
+      check('…and their bar is one row', bar.height < 60, JSON.stringify(bar));
+    }
     await p.close();
   }
 
