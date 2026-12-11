@@ -201,6 +201,8 @@ function changeSettings(patch) {
 // ---------- embedded HTML files ----------
 // Each embedded page gets a tiny script that sends zoom gestures (pinch, Cmd+scroll,
 // Cmd+plus/minus/0) to the app, which zooms the frame the way Chrome zooms a page.
+// It also says when Shift, Cmd or Ctrl goes down or up, so that a click with one of them
+// reaches the box around the page and selects it.
 // It does nothing when the file is opened in its own tab.
 const EMBED_HELPER = `<script>(() => {
   if (window.parent === window) return;
@@ -217,6 +219,9 @@ const EMBED_HELPER = `<script>(() => {
     e.preventDefault();
     e.stopImmediatePropagation();
     send({ zoom: act });
+  }, true);
+  for (const type of ['keydown', 'keyup']) addEventListener(type, (e) => {
+    if (/^(Shift|Meta|Control)$/.test(e.key)) send({ held: e.shiftKey || e.metaKey || e.ctrlKey });
   }, true);
 })();</script>`;
 
