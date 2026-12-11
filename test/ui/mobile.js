@@ -442,6 +442,7 @@ run('mobile', { pages, files }, async (t) => {
     await t.sleep(450);
     await p.tap(title);
     check('a second tap lets you type a new title', await until(() => p.inPage(() => document.activeElement.matches('.box[data-id="g"] input') && parseFloat(getComputedStyle(document.activeElement).fontSize) >= 16)));
+    await p.page.keyboard.press('ControlOrMeta+A');
     await p.page.keyboard.type('Plans');
     await p.page.keyboard.press('Enter');
     check('…which is saved', await until(() => /type=group title="?Plans"? /.test(t.read('Sprint'))), t.read('Sprint'));
@@ -534,6 +535,8 @@ run('mobile', { pages, files }, async (t) => {
     for (const el of document.querySelectorAll('button, a[href], input, select, textarea, summary, [role="button"]')) {
       if (el.closest('.md, .box-text > .box-resize') || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
       if (el.closest('[inert]') || (document.querySelector('dialog:modal') && !el.closest('dialog'))) continue;
+      // While a name is being typed in the list, the field takes the place of the link.
+      if (el.closest('.renaming') && !el.matches('input')) continue;
       // A checkbox is as large as the label around it.
       const r = (el.closest('label') || el).getBoundingClientRect();
       if (r.width && (r.width < 43.5 || r.height < 43.5)) out.push(`${el.tagName}.${el.className}#${el.id} ${Math.round(r.width)}x${Math.round(r.height)}`);
