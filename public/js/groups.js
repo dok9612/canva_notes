@@ -358,7 +358,12 @@ let touched = false; // whether the person changed this page since it was opened
 const fresh = new Set();
 on('mount', (record) => { if (!isGroup(record)) fresh.add(record); });
 on('change', ({ label }) => {
-  if (label === 'Undo') { fresh.clear(); return; } // the page is as it was, frames included
+  if (label === 'Undo') { // the page is as it was, frames included
+    fresh.clear();
+    // Once everything is drawn: notes of a group that this unfolds are hidden until then.
+    queueMicrotask(() => { for (const { el } of state.boxes.values()) heights.set(el, el.offsetHeight); });
+    return;
+  }
   touched = true;
   const records = [...fresh, state.boxes.get(state.editing)].filter((r) => r && state.boxes.has(r.box.id));
   fresh.clear();
