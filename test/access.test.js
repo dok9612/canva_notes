@@ -1177,7 +1177,7 @@ describe('embedded files behind a password', () => {
     const viewed = await other.page(address, { headers: { Host: owner.Host, 'X-Forwarded-For': '100.64.0.66', 'X-Forwarded-Proto': 'https' } });
     assert.equal(viewed.headers.location, '/login?next=%2Fembed%2Fassets%2Fdemo.html', 'the sign-in page, and no trace of the pass');
 
-    const changed = [address.replace(/~t./, '~tz'), address.replace('.1.', '.0.'), address.replace(/(~t[^/]{60})./, '$1_')];
+    const changed = [address.replace(/~t./, '~tz'), address.replace('.1.', '.0.'), address.replace(/(~t[^/]{60})(.)/, (_all, start, letter) => start + (letter === '_' ? '-' : '_'))];
     for (const bad of changed) assert.equal((await load(other, bad.replace('demo.html', 'app.js'), at('100.64.0.1'))).status, 401, bad);
 
     other.advance(13 * 60 * MINUTE);
