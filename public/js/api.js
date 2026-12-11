@@ -1,4 +1,5 @@
 // Thin client for the notes server: one method per route.
+import { sessionEnded } from './session.js';
 
 // Long enough for a big page on a slow link, short enough that a dead connection
 // (a laptop that slept, a phone that left the Wi-Fi) is noticed and retried.
@@ -35,6 +36,7 @@ async function call(method, url, body, init = {}) {
     clearTimeout(timer);
   }
   if (!res.ok) {
+    if (res.status === 401) sessionEnded();
     const err = new Error(data.error || `Request failed (${res.status})`);
     err.status = res.status;
     err.data = data;

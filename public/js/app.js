@@ -6,6 +6,7 @@ import { initSanitizer } from './md.js';
 import { applySettings } from './settings.js';
 import { refreshPages, route } from './pages.js';
 import { listenForChanges } from './sync.js';
+import './session.js';
 import './zoom.js';
 import './files.js';
 // Features that plug into the canvas by themselves.
