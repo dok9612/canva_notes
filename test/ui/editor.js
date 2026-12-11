@@ -581,7 +581,8 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     const offset = index - start;
     if (at) { range.setStart(node, offset - 1); range.setEnd(node, offset); } else { range.setStart(node, offset); range.setEnd(node, offset + 1); }
     const r = [...range.getClientRects()].at(-1);
-    return { x: at ? r.right - 0.5 : r.left + 0.5, y: r.top + r.height / 2 };
+    // Whole pixels: a click event has no others, and at 25% a letter is two of them wide.
+    return { x: at ? Math.round(r.right) : Math.ceil(r.left), y: r.top + r.height / 2 };
   }, shown);
   /** Where the cursor is: { x, top, bottom } on the screen, and its place in the text. */
   const caret = () => page.evaluate(async () => {
@@ -653,7 +654,7 @@ run('editor', { pages: { Work: '' } }, async (t) => {
 
   await part('zoom', async () => {
     const note = `# Title\n\n${LONG}\n\n${py('def add(first, second):\n    total = first + second\n    return total\n# one more line to have a longer one than the box is wide, so that it scrolls')}\n\nlast line`;
-    for (const z of [0.5, 0.75, 1.5, 2, 3]) {
+    for (const z of [0.25, 0.5, 0.75, 1.5, 2, 3]) {
       await zoom(z);
       const near = 12 * z;
       await page.evaluate(() => { document.getElementById('scroller').scrollTo(0, 0); });
