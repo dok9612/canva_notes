@@ -69,7 +69,12 @@
 #transfer[data-shows="home"] .transfer-note:not(:empty) { background: var(--bg); box-shadow: 0 10px 0 var(--bg); }
 
 /* Where files that are being dragged over the app would go. */
-:is(.sidebar, .folder-item, .main).import-here { outline: 2px dashed var(--accent); outline-offset: -3px; }
+:where(.sidebar.import-here, .folder-item.import-here) { position: relative; }
+/* Over what is in it: the row of the open page has a background of its own. */
+:is(.sidebar, .folder-item, .main).import-here::after {
+  content: ""; position: absolute; inset: 1px; z-index: 5; pointer-events: none;
+  border: 2px dashed var(--accent); border-radius: 8px;
+}
 .import-here .transfer-drop, .import-here .transfer-files { border-color: var(--accent) !important; }
 
 @media (hover: none) { .transfer-drop .with-mouse { display: none; } }

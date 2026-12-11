@@ -22,6 +22,7 @@ export function refusal(file) {
 // ---------- sending ----------
 /** The server says what is wrong; this adds what to do, where its sentence does not. */
 export function advice(status, problem) {
+  if (status === 401) return ' Reload the page to do so.'; // "Please sign in."
   if (/\b(Split|Make|Unzip) it\b/.test(problem)) return '';
   if (status === 413) {
     return /” in this zip/.test(problem)

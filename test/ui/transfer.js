@@ -200,10 +200,11 @@ run('transfer', { pages, files, allow }, async (t) => {
       advice(400, 'This zip file is cut short or damaged.'),
       advice(413, 'This zip holds 90,000 files; the most Canvas Notes takes at once is 50,000.'),
       advice(413, '“film.mp4” in this zip is 900 MB unzipped; the most one file can be is 500 MB.'),
+      advice(401, 'Please sign in.'),
       advice(400, 'This zip is protected with a password. Unzip it first, then zip the folder again without a password.'),
     ].map((text) => text.trim().split(' ').slice(0, 3).join(' '));
   });
-  check('what to do is added where the server does not say it', advice.join() === 'Make or download,Split it into,Leave that file,', advice.join());
+  check('what to do is added where the server does not say it', advice.join() === 'Make or download,Split it into,Leave that file,Reload the page,', advice.join());
   const long = await page.evaluate(async () => {
     const { describe } = await import('/js/import.js');
     const pages = Array.from({ length: 1200 }, (_, i) => `Old/Page ${i}`);

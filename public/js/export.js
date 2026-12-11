@@ -17,7 +17,7 @@ async function request(what, signal) {
   try { res = await fetch(address(what), { signal }); } catch { throw new Error('Cannot reach the notes server. Is it still running?'); }
   if (!res.ok) {
     const { error } = await res.json().catch(() => ({}));
-    throw new Error(error || `The export did not work (error ${res.status}).`);
+    throw new Error((error || `The export did not work (error ${res.status}).`) + (res.status === 401 ? ' Reload the page to do so.' : ''));
   }
   const [, name] = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get('Content-Disposition')) || [];
   return { res, name: name ? decodeURIComponent(name) : 'notes.zip' };
