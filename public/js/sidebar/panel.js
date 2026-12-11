@@ -14,8 +14,8 @@ const root = document.documentElement;
 const sidebar = $('sidebar');
 const edge = $('sidebar-edge');
 const button = $('toggle-sidebar');
-// The opposite of the condition for the drawer. The same one is in css/sidebar.css.
-const beside = matchMedia('(min-width: 768px) and (not ((max-height: 540px) and (pointer: coarse)))');
+// Whether the sidebar stands beside the page. css/sidebar.css decides; only there it has its button.
+const beside = () => isShown(button);
 
 let saved = { width: WIDTH, hidden: false };
 try { saved = { ...saved, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* nothing remembered */ }
@@ -34,11 +34,11 @@ function setWidth(width) {
   return w;
 }
 function describe() {
+  if (!isShown(sidebar)) return;
   edge.setAttribute('aria-valuemin', String(MIN));
   edge.setAttribute('aria-valuemax', String(widest()));
   edge.setAttribute('aria-valuenow', String(sidebar.offsetWidth));
 }
-edge.addEventListener('focus', describe);
 
 let drag = null; // { x, width, moved } while the edge is being dragged
 function endDrag(keep) {
@@ -73,6 +73,8 @@ edge.addEventListener('keydown', (e) => {
   remember({ width: setWidth(next) });
 });
 
+window.addEventListener('resize', describe);
+
 // ---------- hiding ----------
 function show(shown) {
   root.classList.toggle('sidebar-hidden', !shown);
@@ -80,11 +82,12 @@ function show(shown) {
   const label = shown ? 'Hide the sidebar' : 'Show the sidebar';
   button.setAttribute('aria-label', label);
   button.title = `${label} (${MAC ? 'Cmd' : 'Ctrl'}+\\)`;
+  describe();
 }
 show(!saved.hidden);
 
 function toggleSidebar() {
-  if (!beside.matches) { document.querySelector('.drawer-toggle')?.click(); return; }
+  if (!beside()) { document.querySelector('.drawer-toggle')?.click(); return; }
   const hidden = isShown(sidebar);
   // The keyboard must not be left inside something that is gone.
   if (hidden && sidebar.contains(document.activeElement)) button.focus();
@@ -101,7 +104,7 @@ document.addEventListener('keydown', (e) => {
 
 /** Make sure the sidebar can be seen, without remembering it as shown. */
 export function peekSidebar() {
-  if (beside.matches) show(true);
+  if (beside()) show(true);
   else if (getComputedStyle(sidebar).visibility === 'hidden') document.querySelector('.drawer-toggle')?.click();
 }
 /** Back to how it was before peekSidebar(). */

@@ -16,7 +16,7 @@ import {
 import { clearFound, focusBox } from './sidebar/found.js';
 import { enableTrash, pagesText } from './sidebar/trash.js';
 import { endPeek, peekSidebar } from './sidebar/panel.js';
-import { isCommand, isKey } from './sidebar/keys.js';
+import { MAC, isCommand, isKey } from './sidebar/keys.js';
 import { isShown, make } from './sidebar/dom.js';
 
 export { focusBox };
@@ -102,11 +102,16 @@ function setAddress(id, how = 'replaceState') {
   history[how]({ page: id }, '', pageHash(id));
 }
 
+let titleShown = ''; // what was last written in the title field here, not by the person
+
 /** The open page's name, the folders it is in, and the window's title. */
 function showName() {
   const id = state.current || '';
   // Not over what is being typed there.
-  if (document.activeElement !== titleInput) titleInput.value = nameOf(id);
+  if (document.activeElement !== titleInput || titleInput.value === titleShown) {
+    titleShown = nameOf(id);
+    if (titleInput.value !== titleShown) titleInput.value = titleShown;
+  }
   titleInput.disabled = !id;
   document.title = id ? `${nameOf(id)} · Canvas Notes` : 'Canvas Notes';
   const around = foldersAround(id);
@@ -210,13 +215,19 @@ export async function route() {
   const wanted = parseHash(location.hash);
   if (!wanted) {
     const next = state.pages.includes(nextUp) ? nextUp : state.pages[0];
-    return next ? openPage(next) : showEmpty();
+    nextUp = null;
+    if (!next) return showEmpty();
+    if (started) return openPage(next);
+    // The very first page goes by way of the address, where the phone version steps in.
+    location.replace(pageHash(next));
+    return null;
   }
   // Back, Forward and reload come to an address that was open before. The page may have a
   // new name by now; if it is gone, it is not made again.
   const seen = history.state?.page;
   const id = seen && !state.pages.includes(seen) ? changes.reduce((now, change) => idAfter('page', now, change), seen) : wanted.id;
   if (state.current && findLinked(id, state.pages, folderOf(state.current)) === state.current) {
+    opening += 1; // another page that was on its way is not wanted any more
     setAddress(state.current);
     if (wanted.box) focusBox(wanted.box);
     return null;
@@ -395,10 +406,10 @@ pageFilter.addEventListener('focus', (e) => {
   if (!e.relatedTarget?.closest('.sidebar')) lastFocus = e.relatedTarget;
 });
 
-/** Give the keyboard back to the page. */
-function leave() {
+/** Give the keyboard back to the page: to where it was, or to the canvas. */
+function leave(back = true) {
   endPeek();
-  (lastFocus && isShown(lastFocus) ? lastFocus : scroller).focus({ preventScroll: true });
+  (back && lastFocus && isShown(lastFocus) ? lastFocus : scroller).focus({ preventScroll: true });
   if (document.activeElement === pageFilter) pageFilter.blur(); // no page is open
 }
 
@@ -432,11 +443,12 @@ titleInput.addEventListener('blur', async () => {
   if (document.activeElement === titleInput || !state.current) return;
   const node = { type: 'page', id: state.current };
   const name = plainName(titleInput.value);
-  if (name && name !== nameOf(node.id)) await rename(node, name);
+  if (name && titleInput.value !== titleShown && name !== nameOf(node.id)) await rename(node, name);
   showName();
 });
 
 // ---------- shortcuts ----------
+pageFilter.title = `Search names and text (${MAC ? 'Cmd' : 'Ctrl'}+K)`;
 // Cmd+K and Cmd+P go to the search box. Not while a text box is being edited: there Cmd+K
 // makes a link.
 document.addEventListener('keydown', (e) => {

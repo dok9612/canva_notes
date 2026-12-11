@@ -41,7 +41,7 @@ function rememberClosed(change) {
  *   newPage(folder: string): void, newFolder(parent: string): void, duplicate(id: string): void,
  *   rename(node: object, name: string): Promise<void>, remove(node: object): void,
  *   move(node: object, folder: string, index?: number): void, shift(node: object, by: number): void,
- *   open(id: string, spot?: object): void, leave(): void }}} config
+ *   open(id: string, spot?: object): void, leave(back?: boolean): void }}} config
  */
 export function createSidebar({ current, ops }) {
   const list = $('page-list');
@@ -272,7 +272,7 @@ export function createSidebar({ current, ops }) {
       if (typing) row.main.focus({ preventScroll: true });
       if (commit && name && name !== node.name) {
         row.label.textContent = name; // already, while the server does it
-        await ops.rename(node, name);
+        await ops.rename(row.node, name); // it may have moved in the meantime
         row.label.textContent = row.node.name;
       }
       draw();
@@ -398,6 +398,7 @@ export function createSidebar({ current, ops }) {
       row.main.focus({ preventScroll: true });
     },
     renameFolder(id) {
+      if (searching()) search.clear();
       openAround(id);
       const row = folderRow(id);
       if (row) startRename(row.node);

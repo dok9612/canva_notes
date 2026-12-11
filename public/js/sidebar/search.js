@@ -16,9 +16,10 @@ const plainClick = (e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
  * @param {{
  *   filter: HTMLInputElement, changed: () => void,
  *   first: () => HTMLElement|undefined, best: () => string|undefined,
- *   open: (id: string, spot?: object) => void, leave: () => void,
+ *   open: (id: string, spot?: object) => void, leave: (back?: boolean) => void,
  * }} sidebar `changed` narrows the list down; `first` is the first thing to walk to from the
- *   box, `best` the page whose name fits best; `leave` gives the keyboard back to the canvas.
+ *   box, `best` the page whose name fits best; `leave` gives the keyboard back to the page:
+ *   to where it was, or with false to the canvas.
  */
 export function enableSearch({ filter, changed, first, best, open, leave }) {
   const section = $('search-results');
@@ -147,7 +148,7 @@ export function enableSearch({ filter, changed, first, best, open, leave }) {
     if (id) {
       clear();
       open(id);
-      leave();
+      leave(false);
     } else if (asking) waiting = true;
     else hit?.click(); // the results stay, to try the next one
   }

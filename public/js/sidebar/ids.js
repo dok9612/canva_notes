@@ -112,13 +112,17 @@ export function canMoveInto(node, folder) {
 }
 
 // ---------- searching names ----------
+/** Text as it is compared: accents count for nothing, and a Korean syllable that is still
+ *  being typed already finds the names it will become part of. */
+export const fold = (text) => text.normalize('NFKD').toLowerCase();
+
 /** The words of a search, as the functions below want them. */
-export const wordsOf = (text) => text.normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean);
+export const wordsOf = (text) => fold(text).split(/\s+/).filter(Boolean);
 
 // Every word must be in the path and at least one in the name itself, so "dsa graph" finds
 // the page Graphs in the folder DSA.
 function matches(id, words) {
-  const path = id.toLowerCase();
+  const path = fold(id);
   const name = nameOf(path);
   return words.every((w) => path.includes(w)) && words.some((w) => w.includes('/') || name.includes(w));
 }
@@ -140,8 +144,8 @@ export const textPattern = (text) => new RegExp(text.replace(/[.*+?^${}()|[\]\\/
 export function bestMatch(nodes, words) {
   const text = words.join(' ');
   const rank = ({ name }) => {
-    const at = name.toLowerCase().indexOf(text);
-    return at < 0 ? 3 : at > 0 ? 2 : name.length > text.length ? 1 : 0;
+    const at = fold(name).indexOf(text);
+    return at < 0 ? 3 : at > 0 ? 2 : fold(name).length > text.length ? 1 : 0;
   };
   return pagesIn(nodes).reduce((best, page) => (!best || rank(page) < rank(best) ? page : best), null);
 }

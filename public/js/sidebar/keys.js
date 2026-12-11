@@ -1,5 +1,6 @@
 // The keyboard: shortcuts, and moving the focus through a list with the arrow keys, Home
 // and End, or by typing the first letters of a name.
+import { fold } from './ids.js';
 
 export const MAC = /^(Mac|iP)/.test(navigator.platform);
 
@@ -9,8 +10,6 @@ export const isCommand = (e) => !e.altKey && !e.shiftKey && (MAC ? e.metaKey && 
 /** Whether a key was pressed, also when the keyboard is set to write Korean, Russian, Greek, … */
 export const isKey = (e, key, code) => e.key.toLowerCase() === key || (e.code === code && !/^[ -~]$/.test(e.key));
 
-// Accents count for nothing, and a Korean consonant finds the names that begin with it.
-const fold = (text) => text.normalize('NFKD').toLowerCase();
 const PAUSE = 700; // ms without a key, after which typing starts a new name
 
 /**
