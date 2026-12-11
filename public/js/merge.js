@@ -9,6 +9,7 @@
 //   text, the same lines     mine stays, and theirs goes into a new box beside it that says
 //                            conflict=<id of the box>
 //   changed and deleted      the box stays, with the changed text
+// Two boxes can have the same text. If each side gave up one of them, one stays.
 import { TOP_GAP } from './util.js';
 
 const GAP = 24;        // between a box and the other version of it
@@ -38,6 +39,13 @@ const isBlank = (box) => box.type === 'text' && !box.text.trim();
  *   'back' = deleted here, changed there.
  */
 export function mergePages(base, mine, theirs, sure = base) {
+  const result = mergeOnce(base, mine, theirs, sure);
+  const lost = givenUpTwice(base, mine, theirs, result.boxes);
+  // Merged as if it had not been in `base`, it counts as added by the side that still has it.
+  return lost ? mergePages(base.filter((box) => box !== lost), mine, theirs, sure) : result;
+}
+
+function mergeOnce(base, mine, theirs, sure) {
   // An empty text box is not written to the file, so it counts as deleted.
   const [b, m, t, known] = [base, mine, theirs, sure].map((boxes) => byId(boxes.filter((box) => !isBlank(box))));
   const merged = new Map();
@@ -79,6 +87,33 @@ export function mergePages(base, mine, theirs, sure = base) {
     conflicts.push({ id, kind: 'both', copy });
   }
   return { boxes: order.map((id) => tidy(merged.get(id))), conflicts };
+}
+
+// A note and the other version of it can have the same text, and so can two notes. When one side
+// gave up the first of them and the other side the second, each because there was another one,
+// both pages still have the text, but it would be missing here. Returns the box that has to
+// stay: the other version, or a note that was deleted. Two notes that were only changed, as when
+// two copies of a template are filled in, are fine: nobody misses what they said before.
+function givenUpTwice(base, mine, theirs, merged) {
+  const now = byId(merged);
+  const givenUp = base.filter((box) => box.type !== 'group' && contentOf(now.get(box.id)) !== contentOf(box));
+  if (givenUp.length < 2) return undefined;
+  const [here, there, left] = [mine, theirs, merged].map((boxes) => new Set(boxes.flatMap(linesOf)));
+  const isMissing = (line) => here.has(line) && there.has(line) && !left.has(line);
+  const isOther = ({ id }) => [base, mine, theirs].some((boxes) => boxes.some((box) => box.id === id && box.extra?.some(isNote)));
+  const hasTwin = (box) => givenUp.some((other) => other !== box && contentOf(other) === contentOf(box));
+  const isOnBoth = (box) => [mine, theirs].every((boxes) => boxes.some((other) => isWithin(box, other)));
+  return givenUp.find((box) => (isOther(box) || !now.has(box.id)) && linesOf(box).some(isMissing) && (hasTwin(box) || isOnBoth(box)));
+}
+
+const linesOf = (box) => (box[PART[box.type]] || '').split('\n').filter((line) => line.trim());
+
+/** Whether one box has all the lines of another one in it, in their order. */
+export function isWithin(box, other) {
+  if (box.type !== other.type) return false;
+  const lines = linesOf(other);
+  let at = 0;
+  return linesOf(box).every((line) => { at = lines.indexOf(line, at) + 1; return at > 0; });
 }
 
 function take(box, from, keys) {
@@ -254,13 +289,15 @@ function putIn(box, spot, original, merged, shifts) {
 }
 
 // ---------- the other version ----------
-const note = (id) => `conflict=${id}`;
+const MARK = 'conflict=';
+const note = (id) => `${MARK}${id}`;
+const isNote = (attribute) => attribute.startsWith(MARK);
 
 /** Make sure their version of a box is on the page, beside mine, which was made from `was`.
  *  Returns the id of its box. */
 function keepOther(theirs, was, merged, [known, m, t]) {
   const mine = merged.get(theirs.id);
-  const copy = { ...theirs, extra: [...(theirs.extra || []).filter((raw) => !raw.startsWith('conflict=')), note(mine.id)] };
+  const copy = { ...theirs, extra: [...(theirs.extra || []).filter((raw) => !isNote(raw)), note(mine.id)] };
   if (theirs.type === 'group') Object.assign(copy, { type: 'text', text: theirs.title, title: undefined, collapsed: undefined, w: 320, h: undefined });
 
   const content = contentOf(copy);

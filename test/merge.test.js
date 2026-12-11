@@ -267,6 +267,69 @@ describe('typing in one box on two devices', () => {
   });
 });
 
+describe('two boxes with the same text', () => {
+  const SAME = 'A text\nthat is there twice';
+  const textsOf = (boxes) => boxes.map((b) => b.text).sort();
+  /** The texts after a merge, which have to be the same whoever merges. */
+  function afterwards(base, one, two) {
+    const [here, there] = [merge(base, one, two), merge(base, two, one)].map(({ boxes }) => textsOf(boxes));
+    assert.deepEqual(here, there);
+    return here;
+  }
+
+  it('a note and its other version: what one side gave up of the one and the other side of the other is kept', () => {
+    const page = [note('a', SAME), note('k', SAME, { x: 500, extra: ['conflict=a'] }), note('z', 'Else', { y: 900 })];
+    // Here the other version made room for a newer one, because the note still had the text. There
+    // the note has another text, because the other version had it.
+    const [k, a] = [change(page, 'k', { text: 'Newer' }), change(page, 'a', { text: 'Rewritten' })];
+    assert.deepEqual(afterwards(page, k, a), [SAME, 'Else', 'Newer', 'Rewritten']);
+    assert.deepEqual(afterwards(page, k, without(page, 'a')), [SAME, 'Else', 'Newer']);
+    assert.deepEqual(afterwards(page, without(page, 'k'), a), [SAME, 'Else', 'Rewritten']);
+    assert.deepEqual(afterwards(page, without(page, 'k'), without(page, 'a')), [SAME, 'Else']);
+    // It is no different when the other version has become a note of its own meanwhile.
+    const own = page.map(({ extra, ...box }) => box);
+    assert.deepEqual(afterwards(page, k, change(own, 'a', { text: 'Rewritten' })), [SAME, 'Else', 'Newer', 'Rewritten']);
+    assert.deepEqual(afterwards(own, k, without(own, 'a')), [SAME, 'Else', 'Newer']);
+  });
+
+  it('two notes: when each side has deleted one of them, one stays', () => {
+    const page = [note('a', SAME), note('b', SAME, { x: 500 }), note('z', 'Else', { y: 900 })];
+    assert.deepEqual(afterwards(page, without(page, 'a'), without(page, 'b')), [SAME, 'Else']);
+    assert.deepEqual(afterwards(page, without(page, 'a'), without(page, 'a')), [SAME, 'Else']);
+    assert.deepEqual(afterwards(page, without(page, 'a', 'b'), without(page, 'b')), ['Else'], 'one side wanted none');
+  });
+
+  it('two notes: when one got another text here and the other one was deleted there, that stays', () => {
+    const page = [note('a', SAME), note('b', SAME, { x: 500 })];
+    assert.deepEqual(afterwards(page, change(page, 'a', { text: 'Rewritten' }), without(page, 'b')), [SAME, 'Rewritten']);
+    const more = `${SAME}\nand more`;
+    assert.deepEqual(afterwards(page, change(page, 'a', { text: more }), without(page, 'b')), [more], 'nothing is missing');
+  });
+
+  it('two copies of a template that are filled in do not bring the empty one back', () => {
+    const page = [note('a', SAME), note('b', SAME, { x: 500 })];
+    const [a, b] = [change(page, 'a', { text: 'Filled in' }), change(page, 'b', { text: 'Filled in, too' })];
+    assert.deepEqual(afterwards(page, a, b), ['Filled in', 'Filled in, too']);
+  });
+
+  it('lines count, too: the other version was used here, and changed since', () => {
+    const lines = ['one', 'two', 'three', 'four', 'five'];
+    const page = [note('a', lines.join('\n')), note('k', lines.join('\n'), { x: 500, extra: ['conflict=a'] })];
+    const there = change(page, 'a', { text: 'one\ntwo' }); // the rest of it is in the other version
+    for (const text of ['one\ntwo\nthree\nfour\nfive\nsix', 'ONE\ntwo\nthree\nfour\nfive', 'ONE\ntwo\n\nthree\nfour\nfive\nsix']) {
+      const left = afterwards(page, change(without(page, 'k'), 'a', { text }), there).join('\n').split('\n');
+      for (const line of new Set([...lines.slice(1), ...text.split('\n')])) assert.ok(left.includes(line), `${line} is missing after ${JSON.stringify(text)}`);
+    }
+  });
+
+  it('what is on the page in another way needs no second box', () => {
+    const page = [note('a', SAME), note('k', SAME, { x: 500, extra: ['conflict=a'] })];
+    const longer = `Title\n${SAME}\nand so on`;
+    assert.deepEqual(afterwards(page, change(page, 'k', { text: 'Newer' }), change(page, 'a', { text: longer })), ['Newer', longer].sort());
+    assert.deepEqual(afterwards(page, without(page, 'k'), [...change(page, 'a', { text: 'Rewritten' }), note('n', longer)]), ['Rewritten', longer].sort());
+  });
+});
+
 describe('order', () => {
   const five = ['a', 'b', 'c', 'd', 'e'].map((id) => note(id, id));
   const put = (boxes, after, ...added) => boxes.flatMap((b) => (b.id === after ? [b, ...added] : [b]));

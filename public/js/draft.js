@@ -8,7 +8,7 @@
 //              (being typed in or dragged) is left alone until they let go of it
 //   own        versions this window sent without hearing whether they arrived
 import { parsePage, serializeBoxes } from './format.js';
-import { mergePages } from './merge.js';
+import { isWithin, mergePages } from './merge.js';
 
 const MAX_OWN = 8;
 
@@ -120,12 +120,7 @@ function textStart(mine, now) {
   const text = (box) => `${box.type}\n${box.type === 'html' ? box.src : box.type === 'group' ? box.title : box.text}`;
   const equal = mine.findLast((box) => text(box) === text(now));
   if (equal || now.type !== 'text') return equal;
-  const lines = now.text.split('\n');
-  const within = (box) => {
-    let at = 0;
-    return box.type === 'text' && box.text.split('\n').every((line) => { at = lines.indexOf(line, at) + 1; return at > 0; });
-  };
-  return mine.filter(within).reduce((best, box) => (best && best.text.length > box.text.length ? best : box), undefined);
+  return mine.filter((box) => isWithin(box, now)).reduce((best, box) => (best && best.text.length > box.text.length ? best : box), undefined);
 }
 
 /** How many boxes of the page this draft was made from are in another page, or still in it. */

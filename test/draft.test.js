@@ -291,11 +291,13 @@ describe('thousands of sessions over a bad connection', () => {
     w.edit = (r, count) => {
       if (w.dragged.size) return;
       for (let i = r.upTo(count) + 1; i > 0; i -= 1) {
-        const before = allWords(w.live);
+        const before = structuredClone(w.live);
         person(w, r);
         const left = allWords(w.live);
         for (const x of left) record.typed.add(x);
-        for (const x of before) if (left.includes(x)) left.splice(left.indexOf(x), 1); else record.gone.add(x);
+        // Deleting one of two notes that are alike does not mean that the text should go.
+        const isSpare = (b) => !w.live.some((other) => other.id === b.id) && w.live.some((other) => isAlike(other, b));
+        for (const x of allWords(before.filter((b) => !isSpare(b)))) if (left.includes(x)) left.splice(left.indexOf(x), 1); else record.gone.add(x);
       }
     };
     w.hold = (r) => { w.letGo(); const box = r.one(w.live.filter((b) => b.type === 'text')); if (box) w.held.add(box.id); };
@@ -354,6 +356,8 @@ describe('thousands of sessions over a bad connection', () => {
     return w;
   }
 
+  const trimmed = (text) => text.replace(/^\n+/, '').replace(/\s+$/, '');
+  const isAlike = (a, b) => a.type === 'text' && b.type === 'text' && trimmed(a.text) === trimmed(b.text);
   const withMembers = (boxes, box) => boxes.filter((b) => b === box || b.group === box.id);
   function moveBy(boxes, r) {
     const [dx, dy] = [r.upTo(300), r.upTo(300)];
@@ -377,13 +381,26 @@ describe('thousands of sessions over a bad connection', () => {
     else moveBy(withMembers(w.live, group), r);
   }
 
+  /** The buttons of the other version of a note: use it, keep both, or delete it. */
+  function settleOther(w, r) {
+    const other = r.one(w.live.filter((b) => b.extra));
+    if (!other) return;
+    const first = w.live.find((b) => other.extra.includes(`conflict=${b.id}`) && b.type === 'text');
+    const what = r.upTo(3);
+    if (what === 0 && first) first.text = other.text;
+    if (what === 1 || (what === 0 && !first)) delete other.extra;
+    else w.live = w.live.filter((b) => b !== other);
+  }
+
   /** One thing a person does. Only the box in their hand, if there is one. */
   function person(w, r) {
     const texts = w.live.filter((b) => b.type === 'text');
     const inHand = texts.find((b) => w.held.has(b.id));
     const box = inHand || r.one(texts);
-    const what = r.upTo(inHand ? 6 : 16);
-    if (what > 11) { groupThings(w, r); return; }
+    const what = r.upTo(inHand ? 6 : 19);
+    if (what > 16) { settleOther(w, r); return; }
+    if (what > 12) { groupThings(w, r); return; }
+    if (box && what === 12) { w.live = [...w.live, { ...structuredClone(box), id: `d${word()}`, x: box.x + 24, y: box.y + 24 }]; return; }
     if (!box || what === 6) { w.live = [...w.live, note(`n${word()}`, word(), { x: r.upTo(900), y: 30 + r.upTo(900) })]; return; }
     const lines = box.text.split('\n');
     const at = r.upTo(lines.length);
