@@ -127,7 +127,7 @@ export function renderText(box) {
   view.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.target.closest('a, button, input, summary, video, audio')) return;
     if (!document.getSelection().isCollapsed) return;
-    startEdit(box);
+    startEdit(box, e);
   });
   view.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target === view) { e.preventDefault(); startEdit(box); }

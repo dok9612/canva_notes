@@ -61,12 +61,15 @@ export function renumber(lines, at, fresh = []) {
     const list = note.info[n]?.item?.list;
     if (!list?.ordered) continue;
     const restart = fresh.includes(n) && list.items[0].line === n;
-    if (!restart && oneNumber(list)) continue;
-    const first = restart ? 1 : list.items[0].number;
-    out = [...out];
-    list.items.forEach((item, i) => setMarker(out, note, item, `${first + i}${item.marker.at(-1)}`));
+    if (restart || !oneNumber(list)) out = numberFrom(note, list, restart ? 1 : list.items[0].number);
   }
   return out;
+}
+
+function numberFrom(note, list, first) {
+  const lines = [...note.lines];
+  list.items.forEach((item, i) => setMarker(lines, note, item, `${first + i}${item.marker.at(-1)}`));
+  return lines;
 }
 
 // Write another marker for an item and move what is under it along.
@@ -222,6 +225,31 @@ function moveItems(note, a, b, step) {
     lines = renumber(next, done.at, done.fresh);
   }
   return { lines };
+}
+
+// ---------- Alt+Up and Alt+Down ----------
+/**
+ * Let the items on lines `a` to `b` change places with their neighbour above or below, with
+ * everything under them. Returns { lines, shift }, or null when there is no such neighbour;
+ * undefined when line `a` has no item.
+ */
+export function swapItems(note, a, b, down) {
+  const { item, block } = note.info[a];
+  if (!item || block) return undefined;
+  const { items, ordered } = item.list;
+  let last = item;
+  for (const next of items) if (next.line > a && next.line <= b) last = next;
+  const other = items[items.indexOf(down ? last : item) + (down ? 1 : -1)];
+  if (!other || b >= itemEnd(note, last)) return null;
+  const mine = [a, itemEnd(note, last)];
+  const its = [other.line, itemEnd(note, other)];
+  const [top, below] = down ? [mine, its] : [its, mine];
+  const part = ([from, to]) => note.lines.slice(from, to);
+  const lines = splice(note.lines, top[0], below[1] - top[0], ...part(below), ...part([top[1], below[0]]), ...part(top));
+  const now = scan(lines);
+  const list = now.info[top[0]].item?.list;
+  const keep = !list || !ordered || oneNumber(item.list);
+  return { lines: keep ? lines : numberFrom(now, list, items[0].number), shift: down ? below[1] - top[1] : top[0] - a };
 }
 
 // ---------- Backspace ----------

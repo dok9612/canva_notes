@@ -230,3 +230,355 @@ test('Backspace after a marker', async () => {
   assert.equal(run('|a'), null);
   assert.equal(run('```\n- |a\n```'), null);
 });
+
+// ---------- code ----------
+// Code as [text, colour] pieces, read line by line as StreamLanguage does.
+async function paint(code, word) {
+  const { paintCode } = await load('syntax.js');
+  return paintCode(code, word).map((line) => line.filter(([, c]) => c).map(([text, c]) => `${c.replace(/hljs-|tok-/g, '')}:${text}`));
+}
+
+test('Python: strings', async () => {
+  const one = async (code) => (await paint(code, 'python'))[0];
+  assert.deepEqual(await one(`a = "x" + 'y'`), ['string:"x"', "string:'y'"]);
+  assert.deepEqual(await one(`rb'\\d' + R"\\" `), ["string:rb'\\d'", 'string:R"\\" ']);
+  assert.deepEqual(await one(`'a\\'b' 1`), ["string:'a", "escape:\\'", "string:b'", 'number:1']);
+  assert.deepEqual(await one(`print 'x`), ['built_in:print', "string:'x"]);
+  // A letter before a quote is only a prefix when Python has such a one.
+  assert.deepEqual(await one(`x"a"`), ['string:"a"']);
+  // Over several lines; a string in single quotes ends with its line.
+  assert.deepEqual(await paint(`s = """a\n'b' # c\nd""" + 1`, 'python'), [['string:"""a'], ["string:'b' # c"], ['string:d"""', 'number:1']]);
+  assert.deepEqual(await paint(`s = 'a\nreturn 1`, 'python'), [["string:'a"], ['keyword:return', 'number:1']]);
+  assert.deepEqual(await paint(`s = 'a\\\nb' + 1`, 'python'), [["string:'a", 'escape:\\'], ["string:b'", 'number:1']]);
+  // What is in the braces of an f-string is Python again.
+  assert.deepEqual(await one(`f"a{x + 1}b"`), ['string:f"a', 'escape:{', 'number:1', 'escape:}', 'string:b"']);
+  assert.deepEqual(await one(`f"{{a}} {d["k"]:>{w}} {x!r}"`), [
+    'string:f"{{a}} ', 'escape:{', 'string:"k"', 'string:>', 'escape:{', 'escape:}}', 'string: ', 'escape:{', 'escape:}', 'string:"',
+  ]);
+  assert.deepEqual(await one(`f"{{{x}}}"`), ['string:f"{{', 'escape:{', 'escape:}', 'string:}}"']);
+  assert.deepEqual(await one(`rf"\\d{1}\\{2}"`), ['string:rf"\\d', 'escape:{', 'number:1', 'escape:}', 'string:\\', 'escape:{', 'number:2', 'escape:}', 'string:"']);
+  assert.deepEqual(await one(`f"{ {'a': 1}['a'] }" + x`), ['string:f"', 'escape:{', "string:'a'", 'number:1', "string:'a'", 'escape:}', 'string:"']);
+  assert.deepEqual(await paint(`f"{x\ny = 1`, 'python'), [['string:f"', 'escape:{'], ['number:1']]);
+});
+
+test('Python: words', async () => {
+  const one = async (code) => (await paint(code, 'python'))[0];
+  assert.deepEqual(await one('async def solve(self, nums, *args, k=3, **kw) -> int: pass'), [
+    'keyword:async', 'keyword:def', 'title:solve', 'variable:self', 'params:nums', 'params:args', 'params:k', 'number:3', 'params:kw',
+    'built_in:int', 'keyword:pass',
+  ]);
+  // Annotations and defaults are not parameters, whatever brackets they hold.
+  assert.deepEqual(await one('def f(a: dict[str, int] = {}, b=g(1, c)): return d'), [
+    'keyword:def', 'title:f', 'params:a', 'built_in:dict', 'built_in:str', 'built_in:int', 'params:b', 'number:1', 'keyword:return',
+  ]);
+  assert.deepEqual(await one('class LRUCache(OrderedDict):'), ['keyword:class', 'title:LRUCache', 'type:OrderedDict']);
+  assert.deepEqual(await one('@app.route("/x")'), ['meta:@app.route', 'string:"/x"']);
+  assert.deepEqual(await one('a @ b'), []);
+  assert.deepEqual(await one('raise ValueError if x is not None else TypeError'), [
+    'keyword:raise', 'type:ValueError', 'keyword:if', 'keyword:is', 'keyword:not', 'literal:None', 'keyword:else', 'type:TypeError',
+  ]);
+  assert.deepEqual(await one('self.print(print)  # print'), ['variable:self', 'built_in:print', 'comment:# print']);
+  // match, case and type are keywords only where they can be nothing else.
+  assert.deepEqual(await paint('match point:\n    case (0, _): x\nmatch = case\nmatch.group(1)\ntype(x)\ntype P = int', 'python'), [
+    ['keyword:match'], ['keyword:case', 'number:0'], [], ['number:1'], ['built_in:type'], ['keyword:type', 'built_in:int'],
+  ]);
+  assert.deepEqual((await one('0xFF 0b1_0 0o17 1_000 1.5e-3 .5 3j 1..real 10.')).map((t) => t.slice(7)), [
+    '0xFF', '0b1_0', '0o17', '1_000', '1.5e-3', '.5', '3j', '1.', '10.',
+  ]);
+  assert.deepEqual(await one('café = 1'), ['number:1']);
+});
+
+test('other languages are coloured too', async () => {
+  const { LANGUAGES } = await load('languages.js');
+  const { paintCode } = await load('syntax.js');
+  const samples = {
+    java: ['public int f() { return 1; } // c', ['keyword:public', 'type:int', 'title:f', 'keyword:return', 'number:1', 'comment:// c']],
+    c: ['#include <stdio.h>', ['meta:#include <stdio.h>']],
+    cpp: ['auto v = R"x(a" )x" + 1;', ['keyword:auto', 'string:R"x(a" )x"', 'number:1']],
+    'c#': ['var s = $"a {b}";', ['keyword:var', 'string:$"a ', 'variable:{b}', 'string:"']],
+    go: ['func (s *Stack) Push(x int) {}', ['keyword:func', 'type:Stack', 'title:Push', 'type:int']],
+    rust: [`let c: &'a str = 'x';`, ['keyword:let', "meta:'a", 'type:str', "string:'x'"]],
+    kotlin: ['fun f() = "a $b"', ['keyword:fun', 'title:f', 'string:"a ', 'variable:$b', 'string:"']],
+    swift: ['let s = "a \\(b)"', ['keyword:let', 'string:"a ', 'variable:\\(b)', 'string:"']],
+    sql: [`select count(*) from t where a = 'x' -- c`, ['keyword:select', 'built_in:count', 'keyword:from', 'keyword:where', "string:'x'", 'comment:-- c']],
+    sh: ['if [ -f "$x" ]; then echo 1; fi # c', ['keyword:if', 'attr:-f', 'string:"', 'variable:$x', 'string:"', 'keyword:then', 'built_in:echo', 'number:1', 'keyword:fi', 'comment:# c']],
+    json: ['{"a": [1, true, "b"]}', ['attr:"a"', 'number:1', 'literal:true', 'string:"b"']],
+    yml: ['a: "b" # c', ['attr:a', 'string:"b"', 'comment:# c']],
+    js: ['const f = (a) => `x${a}`;', ['keyword:const', 'string:`x', 'escape:${', 'escape:}', 'string:`']],
+    ts: ['let x: number = null', ['keyword:let', 'type:number', 'literal:null']],
+    tsx: ['const a = <b c="d">e</b>', ['keyword:const', 'tag:<', 'name:b', 'attr:c', 'string:"d"', 'tag:>', 'tag:</', 'name:b', 'tag:>']],
+  };
+  for (const [word, [code, colors]] of Object.entries(samples)) assert.deepEqual((await paint(code, word))[0], colors, word);
+  // Whatever is in a block, no text is lost, and every line stays one.
+  const text = 'a "b\n\'c` ${d /* e\n# f // g\n\t<h i="j">\n}) k: [\n\n\\';
+  for (const { id } of LANGUAGES) {
+    const lines = paintCode(text, id);
+    if (lines) assert.equal(lines.map((l) => l.map(([t]) => t).join('')).join('\n'), text, id);
+  }
+  assert.equal(paintCode('x', 'nonsense'), null);
+});
+
+// Press Enter in code: "|" is the cursor, before and after.
+async function enterIn(word, marked) {
+  const { newline, unitOf } = await load('indent.js');
+  const { findLanguage } = await load('languages.js');
+  const lang = findLanguage(word);
+  const { lines, at } = parse(marked);
+  const [before, after] = [lines[at.line].slice(0, at.ch), lines[at.line].slice(at.ch)];
+  const { indent, close } = newline(lang, lines.slice(0, at.line), before, after, unitOf(lang, lines));
+  const fresh = close === undefined ? [before, `${indent}|${before.trim() ? after.trimStart() : after}`] : [before, `${indent}|`, close + after];
+  return [...lines.slice(0, at.line), ...fresh, ...lines.slice(at.line + 1)].join('\n');
+}
+
+test('Enter in Python', async () => {
+  const cases = {
+    'x = 1|': 'x = 1\n|',
+    'if x:|': 'if x:\n    |',
+    'def f(a, b):|': 'def f(a, b):\n    |',
+    'class A:|': 'class A:\n    |',
+    'for i in range(3):  # why|': 'for i in range(3):  # why\n    |',
+    'async def f():|': 'async def f():\n    |',
+    '    x = 1|': '    x = 1\n    |',
+    'if x:\n    while y:|': 'if x:\n    while y:\n        |',
+    // A colon that does not open a block.
+    'x = {1:|': 'x = {1:\n     |',
+    'x: int = 3|': 'x: int = 3\n|',
+    'x[1:|': 'x[1:\n  |',
+    'f = lambda:|': 'f = lambda:\n|',
+    'if x: y = 1|': 'if x: y = 1\n|',
+    "s = 'if x:'|": "s = 'if x:'\n|",
+    '# if x:|': '# if x:\n|',
+    // After the end of a block the next line steps out.
+    'def f():\n    return 1|': 'def f():\n    return 1\n|',
+    'def f():\n    if x:\n        return|': 'def f():\n    if x:\n        return\n    |',
+    'for x in y:\n    if x:\n        break|': 'for x in y:\n    if x:\n        break\n    |',
+    'for x in y:\n    continue|': 'for x in y:\n    continue\n|',
+    'class A:\n    pass|': 'class A:\n    pass\n|',
+    'def f():\n    raise ValueError("x")  # c|': 'def f():\n    raise ValueError("x")  # c\n|',
+    'def f():\n    if x: return 1|': 'def f():\n    if x: return 1\n    |',
+    'def f():\n    returned = 1|': 'def f():\n    returned = 1\n    |',
+    'return 1|': 'return 1\n|',
+    // Brackets: a hanging one indents, a filled one lines up.
+    'x = [|': 'x = [\n    |',
+    'x = [|]': 'x = [\n    |\n]',
+    'x = {|}': 'x = {\n    |\n}',
+    'f(|)': 'f(\n    |\n)',
+    'f(a,|': 'f(a,\n  |',
+    'f(a,|)': 'f(a,\n  |)',
+    'f(a, | b)': 'f(a, \n  |b)',
+    'foo(a, bar(b,|': 'foo(a, bar(b,\n           |',
+    'x = [\n    1,|': 'x = [\n    1,\n    |',
+    'x = [\n    1,|]': 'x = [\n    1,\n|]',
+    'x = [\n    1,\n    2|\n]': 'x = [\n    1,\n    2\n    |\n]',
+    'x = [  # all of them|': 'x = [  # all of them\n    |',
+    'def f(\n    a,\n    b,\n):|': 'def f(\n    a,\n    b,\n):\n    |',
+    'def f(a,\n      b):|': 'def f(a,\n      b):\n    |',
+    'def f():\n    return g(a,\n             b)|': 'def f():\n    return g(a,\n             b)\n|',
+    'def f():\n    return [|]': 'def f():\n    return [\n        |\n    ]',
+    'if (a and\n    b):|': 'if (a and\n    b):\n    |',
+    // Strings over several lines keep what the line has.
+    'def f():\n    """Doc.|': 'def f():\n    """Doc.\n    |',
+    'def f():\n    """Doc.\n\n    More.|\n    """': 'def f():\n    """Doc.\n\n    More.\n    |\n    """',
+    'def f():\n    """Doc."""|': 'def f():\n    """Doc."""\n    |',
+    'x = """a\nif b:|\n"""': 'x = """a\nif b:\n|\n"""',
+    'x = """|"""': 'x = """\n|\n"""',
+    // A backslash carries the line on.
+    'x = 1 + \\|': 'x = 1 + \\\n    |',
+    'if a and \\\n        b:|': 'if a and \\\n        b:\n    |',
+    // In the middle of a line and at its start.
+    'if x: |y = 1': 'if x: \n    |y = 1',
+    'x = 1|  # c': 'x = 1\n|# c',
+    '    |x = 1': '    \n    |x = 1',
+    '|x = 1': '\n|x = 1',
+    '    |': '    \n    |',
+    // Two blanks, when that is what the code uses.
+    'if a:\n  if b:|': 'if a:\n  if b:\n    |',
+    'if a:\n\tif b:|': 'if a:\n\tif b:\n\t\t|',
+    "print(f'{x}:')|": "print(f'{x}:')\n|",
+    'match x:\n    case 1:|': 'match x:\n    case 1:\n        |',
+    'else:|': 'else:\n    |',
+    'x = {\n    "a": [|],\n}': 'x = {\n    "a": [\n        |\n    ],\n}',
+  };
+  for (const [before, after] of Object.entries(cases)) assert.equal(await enterIn('python', before), after, JSON.stringify(before));
+});
+
+test('Enter in other languages', async () => {
+  const cases = {
+    java: {
+      'int f() {|}': 'int f() {\n    |\n}',
+      'int f() {|': 'int f() {\n    |',
+      'class A {\n    int f() {|}\n}': 'class A {\n    int f() {\n        |\n    }\n}',
+      'f(a,|)': 'f(a,\n    |)',
+      'f(a,\n    b,|)': 'f(a,\n    b,\n    |)',
+      'f(a,\n    b);|': 'f(a,\n    b);\n|',
+      'if (x)|': 'if (x)\n    |',
+      'if (x)\n    return 1;|': 'if (x)\n    return 1;\n|',
+      'int x = 1; // {|': 'int x = 1; // {\n|',
+      "char c = '{';|": "char c = '{';\n|",
+      'switch (x) {\n    case 1:|\n}': 'switch (x) {\n    case 1:\n        |\n}',
+      'switch (x) {\n    case 1:\n        f();\n        break;|\n}': 'switch (x) {\n    case 1:\n        f();\n        break;\n    |\n}',
+      'void f() {\n    return;|\n}': 'void f() {\n    return;\n    |\n}',
+      '/**|*/': '/**\n * |\n */',
+      '/**\n * a|\n */': '/**\n * a\n * |\n */',
+      '} else {|}': '} else {\n    |\n}',
+      's = """|"""': 's = """\n|\n"""',
+    },
+    js: {
+      'const f = () => {|}': 'const f = () => {\n  |\n}',
+      'const f = (x) =>|': 'const f = (x) =>\n  |',
+      'f({|})': 'f({\n  |\n})',
+      'f(() => {|});': 'f(() => {\n  |\n});',
+      'const s = `a|`': 'const s = `a\n|`',
+      'x = [1,|]': 'x = [1,\n  |]',
+      'for (const a of b) {\n\tif (a) {|}\n}': 'for (const a of b) {\n\tif (a) {\n\t\t|\n\t}\n}',
+    },
+    go: { 'func f() {|}': 'func f() {\n\t|\n}', 'switch x {\ncase 1:|\n}': 'switch x {\ncase 1:\n\t|\n}' },
+    rust: { 'match x {\n    Some(a) => a,|\n}': 'match x {\n    Some(a) => a,\n    |\n}', "fn f<'a>(x: &'a str) {|}": "fn f<'a>(x: &'a str) {\n    |\n}" },
+    sh: {
+      'if [ -f x ]; then|': 'if [ -f x ]; then\n  |',
+      'for f in *; do|': 'for f in *; do\n  |',
+      'case $x in|': 'case $x in\n  |',
+      'f() {|}': 'f() {\n  |\n}',
+      'echo "$#" # then|': 'echo "$#" # then\n|',
+    },
+    yaml: {
+      'a:|': 'a:\n  |', 'a:\n  b: 1|': 'a:\n  b: 1\n  |', 'a: |\n': 'a: \n  |\n', '- a: 1|': '- a: 1\n  |', '- a|': '- a\n|', '- a:|': '- a:\n    |',
+      'run: >|': 'run: >\n  |', '# a:|': '# a:\n|',
+    },
+    html: {
+      '<div>|</div>': '<div>\n  |\n</div>', '<div>|': '<div>\n  |', '<br>|': '<br>\n|', '<p>a</p>|': '<p>a</p>\n|', '<ul>\n  <li>a</li>|\n</ul>': '<ul>\n  <li>a</li>\n  |\n</ul>',
+      '<a href="x>y">|</a>': '<a href="x>y">\n  |\n</a>',
+    },
+    sql: { 'SELECT *|': 'SELECT *\n|', '  WHERE x = 1|': '  WHERE x = 1\n  |', 'CREATE TABLE t (|)': 'CREATE TABLE t (\n    |\n)' },
+    json: { '{|}': '{\n  |\n}', '{\n  "a": [|]\n}': '{\n  "a": [\n    |\n  ]\n}' },
+    ruby: { 'def f|': 'def f\n  |', 'x = 1 if y|': 'x = 1 if y\n|' },
+    lua: { 'if x then|': 'if x then\n  |', 'function f()|': 'function f()\n  |' },
+    text: { '  a|': '  a\n  |', 'if x:|': 'if x:\n|' },
+  };
+  for (const [word, list] of Object.entries(cases)) {
+    for (const [before, after] of Object.entries(list)) assert.equal(await enterIn(word, before), after, `${word}: ${JSON.stringify(before)}`);
+  }
+});
+
+test('lines that move while they are typed', async () => {
+  const { reindent } = await load('indent.js');
+  const { findLanguage } = await load('languages.js');
+  const { blanks } = await load('indent.js');
+  // `code` ends with the line being typed, its last character the one just typed.
+  const type = (word, code, typed = code.at(-1)) => {
+    const lines = (typed === '\n' ? code.slice(0, -1) : code).split('\n');
+    const last = lines.pop();
+    const lead = reindent(findLanguage(word), lines, last, typed);
+    return lead === null ? null : [...lines, lead + last.slice(blanks(last).length)].join('\n');
+  };
+  const python = {
+    'if a:\n    b\n    else:': 'if a:\n    b\nelse:',
+    'if a:\n    b\nelse:': 'if a:\n    b\nelse:',
+    'if a:\n    if b:\n        c\n        else:': 'if a:\n    if b:\n        c\n    else:',
+    'if a:\n    if b:\n        c\n    else:': 'if a:\n    if b:\n        c\n    else:',
+    'if a:\n    if b:\n        c\nelse:': 'if a:\n    if b:\n        c\nelse:',
+    'for a in b:\n    c\n    else:': 'for a in b:\n    c\nelse:',
+    'if a:\n    b\n    elif ': 'if a:\n    b\nelif ',
+    'if a:\n    b\nelif c:\n    d\n    elif ': 'if a:\n    b\nelif c:\n    d\nelif ',
+    'try:\n    a\n    except:': 'try:\n    a\nexcept:',
+    'try:\n    a\n    except ': 'try:\n    a\nexcept ',
+    'try:\n    a\nexcept B:\n    c\n    finally:': 'try:\n    a\nexcept B:\n    c\nfinally:',
+    'try:\n    if a:\n        b\n        except ': 'try:\n    if a:\n        b\nexcept ',
+    'try:\n    if a:\n        b\n    finally:': 'try:\n    if a:\n        b\nfinally:',
+    'match x:\n    case 1:\n        a\n        case ': 'match x:\n    case 1:\n        a\n    case ',
+    'match x:\n    case ': null,
+    'case ': null,
+    'x = 1\n    else:': null,
+    'def f():\n    if a:\n        b\n\ndef g():\n    else:': null,
+    'x = (1 if a\n     else:': null,
+    'elsewhere:': null,
+    // In a string it is only text.
+    'if a:\n    """\n    else:': null,
+    // A closing bracket goes where the line with its opener began.
+    'x = [\n    1,\n    ]': 'x = [\n    1,\n]',
+    'def f(\n    a,\n    )': 'def f(\n    a,\n)',
+    'x = foo(a,\n        )': null,
+    'x = 1\n    )': null,
+  };
+  for (const [code, want] of Object.entries(python)) {
+    const got = type('python', code);
+    assert.equal(got, want, JSON.stringify(code));
+  }
+  const java = {
+    'void f() {\n    a();\n    }': 'void f() {\n    a();\n}',
+    'f(\n    a\n    )': 'f(\n    a\n)',
+    'x = "{\n    }': null,
+    'switch (x) {\n    case 1:\n        a();\n        case 2:': 'switch (x) {\n    case 1:\n        a();\n    case 2:',
+    'switch (x) {\n    case 1:\n        a();\n        default:': 'switch (x) {\n    case 1:\n        a();\n    default:',
+  };
+  for (const [code, want] of Object.entries(java)) assert.equal(type('java', code), want, JSON.stringify(code));
+  assert.equal(type('sh', 'if a; then\n  b\n  fi\n', '\n'), 'if a; then\n  b\nfi');
+  assert.equal(type('sh', 'for a in b; do\n  if c; then\n    d\n  fi\n  done\n', '\n'), 'for a in b; do\n  if c; then\n    d\n  fi\ndone');
+  assert.equal(type('sh', 'if a; then\n  b\n  else\n', '\n'), 'if a; then\n  b\nelse');
+  assert.equal(type('html', '<ul>\n  <li>a</li>\n  </ul>'), '<ul>\n  <li>a</li>\n</ul>');
+  assert.equal(type('ruby', 'def f\n  if a\n    b\n  end\n  end\n', '\n'), 'def f\n  if a\n    b\n  end\nend');
+  assert.equal(type('text', '(\n  )'), null);
+});
+
+test('one level of indentation', async () => {
+  const { unitOf } = await load('indent.js');
+  const { findLanguage } = await load('languages.js');
+  const unit = (word, code) => unitOf(findLanguage(word), code.split('\n'));
+  assert.equal(unit('python', ''), '    ');
+  assert.equal(unit('python', 'if a:\n  b'), '  ');
+  assert.equal(unit('python', 'if a:\n\tb'), '\t');
+  assert.equal(unit('python', 'f(a,\n  b)'), '    ');
+  assert.equal(unit('js', ''), '  ');
+  assert.equal(unit('js', 'if (a) {\n    b\n}'), '    ');
+  assert.equal(unit('go', ''), '\t');
+});
+
+test('a pasted piece of code takes on the indentation of its place', async () => {
+  const { fit } = await load('indent.js');
+  const paste = (text, lead) => fit(text.split('\n'), lead).join('\n');
+  assert.equal(paste('    def f():\n        return 1', '    '), '    def f():\n        return 1');
+  assert.equal(paste('def f():\n    return 1', '    '), '    def f():\n        return 1');
+  assert.equal(paste('def f():\n    return 1', ''), 'def f():\n    return 1');
+  // Copied from the middle of its first line.
+  assert.equal(paste('def f():\n        return 1', '    '), '    def f():\n        return 1');
+  assert.equal(paste('x = 1\n        y = 2\n        return x', '    '), '    x = 1\n    y = 2\n    return x');
+  assert.equal(paste('import x\n\ndef f():\n    return 1', '  '), '  import x\n\n  def f():\n      return 1');
+  assert.equal(paste('        return x\n    def g():', ''), '    return x\ndef g():');
+  assert.equal(paste('  x = 1', '        '), '        x = 1');
+  assert.equal(paste('a\nb\n', '    '), '    a\n    b\n    ');
+});
+
+test('from a character of the rendered text to its place in the Markdown', async () => {
+  const { align, bare } = await load('place.js');
+  // "|" in the rendered text is the click; the result has it in the Markdown.
+  const map = (line, rendered, from = 0, to = line.length) => {
+    const at = rendered.indexOf('|');
+    const ch = align(line, from, to, rendered.replace('|', ''), at);
+    return ch === null ? null : `${line.slice(0, ch)}|${line.slice(ch)}`;
+  };
+  assert.equal(map('plain text', 'plain te|xt'), 'plain te|xt');
+  assert.equal(map('plain text', '|plain text'), '|plain text');
+  assert.equal(map('plain text', 'plain text|'), 'plain text|');
+  assert.equal(map('a **bold** c', 'a bo|ld c'), 'a **bo|ld** c');
+  assert.equal(map('a **bold** c', 'a bold |c'), 'a **bold** |c');
+  assert.equal(map('a **bold** c', 'a |bold c'), 'a |**bold** c');
+  assert.equal(map('**bold** c', '|bold c'), '**|bold** c');
+  assert.equal(map('a **bold**', 'a bold|'), 'a **bold**|');
+  assert.equal(map('***x*** ~~y~~ ==z==', 'x y |z'), '***x*** ~~y~~ |==z==');
+  assert.equal(map('see [the link](https://a.b/in) in it', 'see the link in| it'), 'see [the link](https://a.b/in) in| it');
+  assert.equal(map('see [the link](https://a.b/in) in it', 'see the l|ink in it'), 'see [the l|ink](https://a.b/in) in it');
+  assert.equal(map('[[Binary Search]] next', 'Binary| Search next'), '[[Binary| Search]] next');
+  assert.equal(map('[[Target|shown]] next', 'shown ne|xt'), '[[Target|shown]] ne|xt');
+  assert.equal(map('`a*b` and *c*', 'a*b and |c'), '`a*b` and |*c*');
+  assert.equal(map('``a`b`` c', 'a`b |c'), '``a`b`` |c');
+  assert.equal(map('a \\* b', 'a * |b'), 'a \\* |b');
+  assert.equal(map('$x^2$ is x', '￼ is |x'), '$x^2$ is |x');
+  assert.equal(map('costs $5 and $10 now', 'costs $5 and $10 |now'), 'costs $5 and $10 |now');
+  assert.equal(map('![alt](a.png) text', '￼ te|xt'), '![alt](a.png) te|xt');
+  assert.equal(map('a &amp; b &lt; c', 'a & b < |c'), 'a &amp; b &lt; |c');
+  assert.equal(map('a <b>b</b> c', 'a b |c'), 'a <b>b</b> |c');
+  assert.equal(map('- 1 a 1 b', '1 a |1 b', 2), '- 1 a |1 b');
+  assert.equal(map('| aa | bb |', 'b|b', 7, 9), '| aa | b|b |');
+  assert.equal(map('nothing alike', 'xyz| xyz'), null);
+  for (const line of ['a `b` $c$ ![d](e) [f](g) [[h]] <i> &amp; \\*', '`` ` `` <https://x.y> [a][b]']) assert.equal(bare(line).length, line.length);
+});

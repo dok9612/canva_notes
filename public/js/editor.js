@@ -6,8 +6,11 @@ import { changed, removeBox, renderText } from './boxes.js';
 import { addFiles, htmlPageFile, isHtml } from './files.js';
 import { clipboardToMarkdown, htmlFileFromClipboard } from './clip.js';
 import { EditorSelection, EditorState, EditorView } from '../vendor/codemirror.mjs';
-import { extensions } from './editor/setup.js';
-import { codeBlockAt, noteOf } from './editor/note.js';
+import { pasteCode } from './editor/code.js';
+import { codeBlockAt } from './editor/note.js';
+import { sourceOffset } from './editor/place.js';
+import { pasteLink } from './editor/prose.js';
+import { applySettings, extensions } from './editor/setup.js';
 
 // The box being edited and its editor.
 let open = null;
@@ -39,6 +42,7 @@ export function activeEditor() {
 
 function insertText(view, text) {
   view.focus();
+  if (pasteCode(view, text)) return;
   view.dispatch(view.state.replaceSelection(text), { scrollIntoView: true, userEvent: 'input.paste' });
 }
 
@@ -69,6 +73,8 @@ function onPaste(view, box, e) {
     addFiles(files, null, activeEditor());
     return true;
   }
+  // Code goes into code as it is, and a link over the selected words.
+  if (text && (pasteCode(view, text) || pasteLink(view, text))) return true;
   // Rich text (from Claude Duet, a web page, a document) comes in as Markdown.
   const md = clipboardToMarkdown({ html, text }, { origin: location.origin });
   if (!md || md === text) return false;
@@ -81,14 +87,16 @@ function onPaste(view, box, e) {
 const belongs = (el) => Boolean(el && (open?.view.dom.contains(el) || el.closest('.cm-tooltip, .lang-picker, dialog')));
 
 /** Open a box's text. With the click that did it, the cursor goes where the click was. */
-export function startEdit(box) {
+export function startEdit(box, click = null) {
   const record = state.boxes.get(box.id);
   if (!record || box.type !== 'text' || state.editing === box.id) return;
+  const rendered = click && record.body.querySelector('.md');
+  const at = rendered ? sourceOffset(rendered, click, box.text) : box.text.length;
   commitEditing();
   const view = new EditorView({
     state: EditorState.create({
       doc: box.text,
-      selection: EditorSelection.cursor(box.text.length),
+      selection: EditorSelection.cursor(at),
       extensions: extensions({
         boxId: box.id,
         finish: () => finishEdit(box, true),
@@ -146,5 +154,6 @@ export function commitEditing() {
   if (record) finishEdit(record.box);
 }
 
+on('settings', () => { if (isOpen()) applySettings(open.view); });
 // A box that is taken off the page takes its editor with it.
 on('unmount', ({ box }) => { if (open?.box.id === box.id) discard(); });
