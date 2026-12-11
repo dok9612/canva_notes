@@ -507,8 +507,13 @@ function barNodes() {
     ...(rest.some((item) => item.action || item.choices) ? more.nodes : []),
   ];
 }
-// All of it side by side and in view. (Under a finger the bar wraps, see mobile.css.)
-const fits = () => bar.scrollWidth <= bar.clientWidth && bar.clientHeight < 2 * bar.querySelector('button').offsetHeight;
+// All of it side by side and in view. (Under a finger the bar wraps, see mobile.css: then the
+// last button is below the count, not next to it.)
+function fits() {
+  const count = bar.firstElementChild;
+  const last = [...bar.querySelectorAll(':scope > button')].at(-1);
+  return bar.scrollWidth <= bar.clientWidth && count.offsetTop + count.offsetHeight > last.offsetTop;
+}
 
 function fillBar() {
   const hadFocus = bar.contains(document.activeElement);
