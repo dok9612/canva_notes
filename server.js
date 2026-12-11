@@ -86,11 +86,10 @@ function vaultPath(rel) {
   return full;
 }
 
+const bytesOf = (file) => { try { return fs.readFileSync(file); } catch { return null; } };
 async function exists(p) {
   try { await fsp.access(p); return true; } catch { return false; }
 }
-
-const bytesOf = (file) => { try { return fs.readFileSync(file); } catch { return null; } };
 
 // Replace a file in one step: readers see the old bytes or the new, never half of each.
 // The data is flushed to disk before the swap, so a power cut cannot leave an empty file.
