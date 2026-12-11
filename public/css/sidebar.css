@@ -1,1 +1,184 @@
-/* The sidebar: folders, pages, search and the trash. */
+/* ---------- the sidebar: folders, pages, search, trash ---------- */
+
+/* ---------- how wide it is, and hiding it ----------
+   Only where it stands beside the page. Elsewhere it is a drawer (css/mobile.css), under
+   the opposite condition. */
+.sidebar-edge, #toggle-sidebar { display: none; }
+@media (min-width: 768px) and (not ((max-height: 540px) and (pointer: coarse))) {
+  /* The limits are in js/sidebar/panel.js as well. */
+  .app { grid-template-columns: clamp(190px, var(--sidebar-width, 250px), min(560px, 60vw)) minmax(0, 1fr); }
+  .sidebar { position: relative; }
+  :root.sidebar-hidden .app { grid-template-columns: minmax(0, 1fr); }
+  :root.sidebar-hidden .sidebar { display: none; }
+  #toggle-sidebar { display: inline-grid; margin-inline: -6px -4px; }
+
+  .sidebar-edge {
+    display: block; position: absolute; z-index: 4; inset-block: 0; inset-inline-end: -5px; width: 9px;
+    cursor: col-resize; touch-action: none; outline: 0;
+  }
+  .sidebar-edge::after {
+    content: ""; position: absolute; inset-block: 0; inset-inline-start: 3px; width: 2px;
+    background: var(--accent); opacity: 0; transition: opacity .12s;
+  }
+  /* Not at once when the pointer only passes over it. */
+  .sidebar-edge:hover::after { opacity: .6; transition-delay: .15s; }
+  .sidebar-edge:focus-visible::after, .resizing-sidebar .sidebar-edge::after { opacity: 1; transition: none; }
+  .resizing-sidebar, .resizing-sidebar * { cursor: col-resize !important; -webkit-user-select: none; user-select: none; }
+  .resizing-sidebar iframe { pointer-events: none; }
+}
+@media (pointer: coarse) { .sidebar-edge { inset-inline-end: -10px; width: 20px; } .sidebar-edge::after { inset-inline-start: 9px; } }
+
+/* ---------- the top ---------- */
+.sidebar-head { justify-content: flex-start; gap: 4px; }
+.sidebar-head .brand { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sidebar-head .btn { padding-inline: 10px; }
+.filter::placeholder { color: var(--muted); opacity: 1; }
+
+/* ---------- folders and pages ----------
+   Every row is as wide as the list and indented by its depth (--depth, set on the list of
+   each folder), so that what is highlighted always has the same shape. */
+.sidebar nav { position: relative; padding-bottom: 12px; }
+.page-list { --depth: 0; --chevron: 0px; -webkit-user-select: none; user-select: none; }
+.page-list.has-folders { --chevron: 18px; } /* names line up whether or not they have a chevron */
+.page-list ul { list-style: none; margin: 0; padding: 0; }
+.page-list .page-link, .page-list .folder-toggle { padding-inline-start: calc(8px + var(--chevron) + var(--depth) * 14px); }
+.page-list .page-item, .folder-row { position: relative; }
+
+/* A folder's own row is the strip that lights up, not the folder with all it holds. */
+.page-list li.folder-item { display: block; }
+.page-list li.folder-item, .page-list li.folder-item:is(:hover, :active, :has([aria-current="page"])) { background: none; }
+.folder-row { display: flex; align-items: center; border-radius: 8px; }
+.folder-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.folder-toggle {
+  flex: 1; min-width: 0; padding-block: 7px; padding-inline-end: 8px; border: 0; border-radius: 8px;
+  background: none; color: inherit; text-align: start; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.folder-toggle .chevron {
+  margin-inline: -16px 4px; vertical-align: -1px; color: var(--muted);
+  rotate: 90deg; transition: rotate .12s ease;
+}
+.folder-toggle[aria-expanded="false"] .chevron { rotate: 0deg; }
+@media (prefers-reduced-motion: reduce) { .folder-toggle .chevron { transition: none; } }
+/* The open page is somewhere in here. */
+.has-current .folder-toggle[aria-expanded="false"] { font-weight: 600; }
+.folder-row.has-current:has([aria-expanded="false"]) { background: var(--soft); }
+
+.page-list li.folder-empty, .page-list li.folder-empty:hover {
+  display: block; padding: 5px 8px; padding-inline-start: calc(8px + var(--chevron) + var(--depth) * 14px);
+  font-size: 13px; color: var(--muted); background: none;
+}
+:is(.page-link, .folder-toggle):focus-visible { outline-offset: -2px; }
+
+/* The menu button shows up on the row in use; a finger always sees it. */
+@media (hover: hover) {
+  .page-list .menu-trigger { opacity: 0; }
+  :is(.page-item, .folder-row):is(:hover, :focus-within, :has(:popover-open)) > .menu-trigger,
+  .page-item:has([aria-current="page"]) > .menu-trigger { opacity: 1; }
+}
+
+/* ---------- renaming in place ---------- */
+.renaming > :is(.page-link, .folder-toggle) { flex: none; padding-inline-end: 0; }
+.renaming .row-name { display: inline-block; width: 0; overflow: hidden; vertical-align: top; }
+.renaming .menu-trigger { display: none; }
+.row-rename {
+  flex: 1; min-width: 0; margin: 3px 4px 3px 0; padding: 3px 5px; border: 1px solid var(--accent); border-radius: 6px;
+  background: var(--bg); outline: 0; -webkit-user-select: text; user-select: text;
+}
+
+/* ---------- dragging a row ---------- */
+.dragging-row, .dragging-row * { cursor: grabbing !important; }
+.dragging-row iframe { pointer-events: none; }
+.dragged { opacity: .45; }
+.drop-line {
+  position: absolute; z-index: 2; inset-inline-end: 6px; height: 2px; margin-top: -1px; border-radius: 1px;
+  background: var(--accent); pointer-events: none;
+}
+.drop-line::before {
+  content: ""; position: absolute; inset-inline-start: -7px; top: -3px; width: 8px; height: 8px; border-radius: 50%;
+  border: 2px solid var(--accent); background: var(--panel);
+}
+.page-list .drop-into { background: var(--soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.drag-ghost {
+  position: fixed; z-index: 20; inset: 0 auto auto 0; max-width: 240px; padding: 4px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg); box-shadow: 0 6px 18px rgb(0 0 0 / .25); pointer-events: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* ---------- searching ---------- */
+/* What Enter opens. */
+.filter:focus ~ nav .best-match { background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+.search-results { padding: 10px 2px 0; }
+.search-results h2 { margin: 0 6px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.search-results ul { list-style: none; margin: 0; padding: 0; }
+.hit-group + .hit-group { margin-top: 8px; }
+.hit-where { margin: 0; padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hit-page { font-weight: 600; }
+.hit-folder { font-size: 12px; color: var(--muted); }
+.hit-folder::before { content: "in "; }
+.search-hit {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+  padding: 4px 6px; border-radius: 6px; font-size: 13px; line-height: 1.45; color: var(--muted); text-decoration: none;
+}
+.search-hit:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.search-hit:focus-visible, .more-hits:focus-visible { outline-offset: -2px; color: var(--text); }
+.search-hit mark { background: color-mix(in srgb, #ffd43b 45%, transparent); color: var(--text); border-radius: 3px; }
+.more-hits {
+  padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--accent); font-size: 13px; cursor: pointer;
+}
+.more-hits:hover { text-decoration: underline; }
+::highlight(found) { background-color: color-mix(in srgb, #ffd43b 55%, transparent); }
+
+/* ---------- the folders and the name of the open page ---------- */
+.page-name { flex: 1; display: flex; align-items: center; min-width: 0; }
+.crumbs { flex: 0 1 auto; min-width: 0; max-width: 50%; margin-inline-end: -2px; }
+.crumbs ol { display: flex; list-style: none; margin: 0; padding: 0; min-width: 0; }
+.crumbs li { display: flex; align-items: center; min-width: 0; color: var(--muted); }
+.crumbs li::after { content: "/"; content: "/" / ""; padding-inline: 1px; opacity: .6; }
+.crumb {
+  min-width: 0; padding: 4px 5px; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.crumb:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+/* No room beside the name: the folders go above it, small. */
+@container topbar (max-width: 660px) {
+  .page-name { flex-direction: column; align-items: stretch; }
+  .crumbs { max-width: none; margin: 0 1px -5px; font-size: 12px; }
+  .crumbs + .page-title { min-height: 0; padding-block: 2px; }
+}
+
+/* ---------- "Move to…" ---------- */
+#folder-picker { width: 360px; }
+.folder-choices { list-style: none; margin: 0 -8px 16px; padding: 0; max-height: min(50vh, 420px); overflow-y: auto; }
+.folder-choice {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px;
+  padding-inline-start: calc(8px + var(--depth, 0) * 16px);
+  background: none; color: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere;
+}
+.folder-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.folder-choice:focus-visible { outline-offset: -2px; background: var(--soft); }
+.folder-choice:disabled { color: var(--muted); cursor: default; }
+.folder-choice small { font-size: 12px; white-space: nowrap; }
+
+/* ---------- the trash ---------- */
+#trash { width: 560px; max-width: min(560px, 90vw); }
+.trash-list { list-style: none; margin: 0 0 16px; padding: 0; max-height: min(60vh, 520px); overflow-y: auto; }
+.trash-list:empty { display: none; }
+.trash-item { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
+.trash-item + .trash-item { border-top: 1px solid var(--line); }
+.trash-about { flex: 1; min-width: 0; display: grid; }
+.trash-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trash-from { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.trash-problem:empty { display: none; }
+#trash form { justify-content: space-between; }
+
+/* ---------- fingers ---------- */
+@media (pointer: coarse) {
+  .folder-toggle { min-height: 44px; padding-block: 10px; }
+  .page-list li.folder-empty { padding-block: 10px; }
+  .row-rename { min-height: 38px; }
+  .search-hit { padding-block: 8px; }
+  .more-hits, .folder-choice, .crumb { min-height: 44px; }
+  .folder-choice { align-items: center; }
+  .crumbs li { min-height: 0; }
+}

@@ -66,7 +66,8 @@ export const api = {
 
   // Folders
   createFolder: (name, parent = '') => call('POST', '/api/folder', { name, parent }),
-  renameFolder: (from, to) => call('POST', '/api/folder/rename', { from, to }),
+  /** Also moves it: `to` is the whole new id. `index` is its place among what is in that folder. */
+  renameFolder: (from, to, index) => call('POST', '/api/folder/rename', { from, to, index }),
   removeFolder: (id) => call('DELETE', `/api/folder?${q(id)}`),
 
   // Trash
