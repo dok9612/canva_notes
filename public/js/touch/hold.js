@@ -26,6 +26,7 @@ function drop() {
 }
 
 window.addEventListener('pointerdown', (e) => {
+  if (!e.isTrusted) return; // one of those below
   const second = press && !press.done;
   drop();
   press = null;
@@ -35,7 +36,7 @@ window.addEventListener('pointerdown', (e) => {
   press.timer = setTimeout(held, HOLD);
 }, true);
 window.addEventListener('pointermove', (e) => {
-  if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) drop();
+  if (press && !press.done && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) drop();
 }, { capture: true, passive: true });
 window.addEventListener('pointercancel', drop, true);
 window.addEventListener('scroll', drop, { capture: true, passive: true });

@@ -15,6 +15,7 @@ const main = document.querySelector('.main');
 // ---------- where a new text box goes ----------
 const WIDTH = 480;   // what it is with a mouse
 const MARGIN = 16;
+const INSET = 24;    // between a group's frame and the notes in it
 const NARROW = 180;  // a gap less wide than this is not worth writing in
 const BAR = 40;      // room for a box's bar between two boxes
 
@@ -25,11 +26,19 @@ const viewRect = () => ({
 });
 const notes = () => [...state.boxes.values()].filter(({ box, el }) => box.type !== 'group' && !el.hidden).map(rectOf);
 
-/** As wide as there is room for around a spot: between the boxes beside it, and in view. */
+const groupsAt = (x, y) => [...state.boxes.values()].map(({ box }) => box)
+  .filter((b) => b.type === 'group' && !b.collapsed && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h);
+
+/** As wide as there is room for around a spot: between the boxes beside it, in the group
+ *  around it, and in view. */
 function roomAround({ x, y }) {
   const view = viewRect();
   let left = view.x + MARGIN;
   let right = view.x + view.w - MARGIN;
+  for (const group of groupsAt(x, y)) {
+    left = Math.max(left, group.x + INSET);
+    right = Math.min(right, group.x + group.w - INSET);
+  }
   for (const r of notes()) {
     if (r.y > y + BAR || r.y + r.h < y - BAR / 2) continue;
     if (r.x + r.w <= x) left = Math.max(left, r.x + r.w + MARGIN);

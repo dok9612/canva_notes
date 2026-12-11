@@ -130,14 +130,16 @@ function onBoxTap(record, e) {
 // A tap on the empty canvas puts away whatever is open and never brings up the keyboard:
 // on a phone the canvas is tapped by accident all the time. Two taps start a text box there.
 let before = { time: -DOUBLE, x: 0, y: 0 };
+let hinting = 0; // if a second tap follows there is nothing left to tell
 function onCanvasTap(e) {
   const twice = e.timeStamp - before.time < DOUBLE && Math.hypot(e.clientX - before.x, e.clientY - before.y) < SAME_SPOT;
   before = { time: twice ? -DOUBLE : e.timeStamp, x: e.clientX, y: e.clientY };
   if (!twice && state.selected.size) return false; // select.js takes the selection away
   const was = letGo() || inUse;
   commitEditing();
+  clearTimeout(hinting);
   if (twice) writeAt(e.clientX, e.clientY);
-  else if (!was) hint();
+  else if (!was) hinting = setTimeout(hint, DOUBLE);
   return true;
 }
 
@@ -178,7 +180,7 @@ $('add-text').addEventListener('click', (e) => {
 
 /** Said once on this device: how to write here. */
 function hint() {
-  if (memory.get('told-double-tap')) return;
+  if (memory.get('told-double-tap') || state.editing) return;
   memory.set('told-double-tap', '1');
   toast('Double-tap an empty spot to write there, or tap +.');
 }
