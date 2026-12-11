@@ -13,8 +13,8 @@ const COLOR_NAMES = {
 const LINE_NAMES = { auto: 'Automatic', none: 'No edge', solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted' };
 
 // ---------- showing ----------
-// A group has a frame of its own (groups.css), so the setting is not about groups.
-const lineOf = ({ type, color, border }) => border || (color ? 'solid' : type === 'group' ? 'none' : settings.boxBorder);
+// A group has a panel with a line of its own (groups.css), so this is about the other boxes.
+const lineOf = ({ type, color, border }) => (type === 'group' ? 'none' : border || (color ? 'solid' : settings.boxBorder));
 
 /** Show a box's edge as its data says, or as it would be with another style. */
 function show({ box, el }, style = {}) {
