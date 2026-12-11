@@ -67,12 +67,28 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
+// Cut a name to so many bytes and characters, never through the middle of a character.
+function clip(name, bytes, chars = Infinity) {
+  let out = '';
+  for (const ch of name) {
+    bytes -= Buffer.byteLength(ch);
+    chars -= 1;
+    if (bytes < 0 || chars < 0) break;
+    out += ch;
+  }
+  return out;
+}
+
+// No slashes, no leading dot (that would hide the page), nothing a [[link]] cannot hold.
+// A long name is cut to 120 characters, and to fit the 255 bytes a file name may have on
+// Linux, with room for " copy 2.md": the same notes folder may live on a Mac today and in
+// a container tomorrow.
 function cleanPageName(raw) {
-  let name = String(raw ?? '').normalize('NFC')
-    .replace(/[\\/:*?"<>|#^[\]\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
-  name = name.replace(/^\.+/, '').replace(/[. ]+$/, '').slice(0, 120).trim();
-  if (!name) throw new HttpError(400, 'A page needs a name.');
-  return name;
+  const name = String(raw ?? '').normalize('NFC')
+    .replace(/[\\/:*?"<>|#^[\]\u0000-\u001f\p{Cs}]/gu, ' ').replace(/\s+/g, ' ').replace(/^[. ]+/, '');
+  const cut = clip(name, 240, 120).replace(/[. ]+$/, '');
+  if (!cut) throw new HttpError(400, 'A page needs a name.');
+  return cut;
 }
 
 // Resolve a vault-relative path, refusing anything outside the vault or hidden.
@@ -115,7 +131,7 @@ async function writeAtomic(file, data) {
 }
 
 // Pages, folders, their order, the trash and search: everything stored in the vault.
-const store = require('./lib/store')({ VAULT, META_DIR, HttpError, cleanPageName, writeAtomic, onChange: announce });
+const store = require('./lib/store')({ VAULT, META_DIR, HttpError, cleanPageName, clip, writeAtomic, onChange: announce });
 
 // App settings live in the vault, so they survive a change of port or browser.
 // Each one: its default, and the test a new value must pass.

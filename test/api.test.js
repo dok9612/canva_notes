@@ -84,13 +84,16 @@ after(async () => {
   for (const s of servers) fs.rmSync(s.home, { recursive: true, force: true });
 });
 
-// Every file under a directory with its contents, to prove nothing changed.
+// Every file under a directory with its contents, to prove nothing changed. A link is
+// noted as a link, not followed.
 function snapshot(dir) {
   const out = {};
   const walk = (d) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const full = path.join(d, e.name);
-      if (e.isDirectory()) { out[`${path.relative(dir, full)}/`] = ''; walk(full); } else out[path.relative(dir, full)] = fs.readFileSync(full, 'utf8');
+      const rel = path.relative(dir, full);
+      if (e.isDirectory()) { out[`${rel}/`] = ''; walk(full); }
+      else out[rel] = e.isSymbolicLink() ? `-> ${fs.readlinkSync(full)}` : fs.readFileSync(full, 'utf8');
     }
   };
   walk(dir);
@@ -127,6 +130,15 @@ function events(server) {
 }
 
 const BOX = (id, text) => `<!-- box id=${id} x=80 y=120 w=480 -->\n${text}\n`;
+
+const DEFAULTS = {
+  theme: 'dark', embedTheme: true, snap: true, boxBorder: 'none',
+  codeLang: 'python', closeBrackets: true, autocomplete: true, lineNumbers: true,
+};
+// The settings are the defaults, apart from these. Keys added later do not break this.
+function hasSettings(json, changed = {}) {
+  for (const [key, value] of Object.entries({ ...DEFAULTS, ...changed })) assert.equal(json[key], value, key);
+}
 
 // ---------------------------------------------------------------------------
 describe('folders, tree and order', () => {
@@ -536,7 +548,7 @@ describe('path safety', () => {
   test('new names are cleaned, so they can only ever land inside the vault', async () => {
     const homeBefore = fs.readdirSync(s.home).sort();
     const made = [];
-    for (const name of ['../escape', '..\\escape', '.dotted', '/abs/olute', 'a\u0000b', '....', 'x/../../y']) {
+    for (const name of ['../escape', '..\\escape', '.dotted', '/abs/olute', 'a\u0000b', '....', 'x/../../y', '. .spaced', '. . . dots', '.. .trash', '?.\u0000.canvas-notes']) {
       for (const [url, body] of [
         ['/api/page', { name, folder: '' }], ['/api/folder', { name }],
         ['/api/page/rename', { from: 'Real/Page', to: `Real/${name.replace(/\//g, '\\')}` }],
@@ -795,7 +807,8 @@ describe('trash', () => {
     const back = await s.post('/api/trash/restore', { id: folder.id });
     assert.equal(back.json.name, 'Work 2');
     assert.equal(s.read('Work 2', 'C.md'), 'page C');
-    assert.deepEqual(s.order().order['Work 2'], ['a', 'A 2', 'B', 'C', 'Inner/']);
+    // Its order too: "A" had gone back to the first place, and "a" was made after it.
+    assert.deepEqual(s.order().order['Work 2'], ['A 2', 'B', 'C', 'a', 'Inner/']);
   });
 
   test('an old-version entry restores to the top level', async () => {
@@ -959,8 +972,9 @@ describe('notes folders from the old version, or damaged ones', () => {
       },
     });
     assert.deepEqual((await s.pages()).pages, ['A', 'b', 'c9', 'c10']);
-    assert.deepEqual((await s.get('/api/settings')).json, { theme: 'dark', embedTheme: true });
-    assert.deepEqual((await s.put('/api/settings', { theme: 'light' })).json, { theme: 'light', embedTheme: true });
+    hasSettings((await s.get('/api/settings')).json);
+    hasSettings((await s.put('/api/settings', { theme: 'light' })).json, { theme: 'light' });
+    hasSettings((await s.get('/api/settings')).json, { theme: 'light' });
     assert.equal((await s.get('/')).status, 200);
     assert.equal((await s.put('/api/order', { order: ['c10', 'A'] })).status, 200);
     assert.deepEqual(s.order().order[''], ['c10', 'A']);
@@ -1060,14 +1074,63 @@ describe('names', () => {
     // The app's own names stay clean: characters that break links or paths become spaces.
     const renamed = await s.post('/api/page/rename', { from: 'Weird #1 [draft]', to: 'Tidy: #2 [final]?' });
     assert.equal(renamed.json.name, 'Tidy 2 final');
-    // An old client that asks for a name with such characters still finds the cleaned page.
+    // A [[link]] typed with such characters still opens the cleaned page, or one in a folder.
     assert.equal((await s.page('Tidy: 2 final?')).json.name, 'Tidy 2 final');
+    assert.equal((await s.post('/api/page', { name: 'Notes & More?/What is DSA?' })).json.name, 'Notes & More/What is DSA');
+    assert.equal((await s.page('Notes & More?/What is DSA?')).json.name, 'Notes & More/What is DSA');
     const long = await s.post('/api/page', { name: 'x'.repeat(300) });
     assert.equal(long.json.name, 'x'.repeat(120));
-    const longKorean = await s.post('/api/page', { name: '가'.repeat(120) });
-    assert.equal(longKorean.status, 400, 'too long for a file name: a clear error, not a crash');
     assert.equal((await s.post('/api/page', { name: '   ' })).json.name, 'Untitled');
     assert.equal((await s.post('/api/page', { name: '...' })).status, 400);
+  });
+
+  test('a page that is gone is never mistaken for one with a similar name', async () => {
+    const q = encodeURIComponent;
+    fs.writeFileSync(s.file('C#.md'), 'about C sharp');
+    fs.writeFileSync(s.file('C.md'), 'about C');
+    fs.mkdirSync(s.file('D#'));
+    fs.mkdirSync(s.file('D'));
+    fs.writeFileSync(s.file('D', 'Page.md'), 'in D');
+    assert.equal((await s.page('C#')).json.content, 'about C sharp');
+    assert.equal((await s.save('C#', 'more about C sharp')).status, 200);
+    // One device deletes "C#" and "D#"; another, a moment behind, still has them open.
+    assert.equal((await s.del(`/api/page?name=${q('C#')}`)).status, 200);
+    assert.equal((await s.del(`/api/folder?name=${q('D#')}`)).json.pages, 0);
+    for (const [method, url, body] of [
+      ['PUT', `/api/page?name=${q('C#')}`, { content: 'late' }], ['DELETE', `/api/page?name=${q('C#')}`],
+      ['POST', '/api/page/rename', { from: 'C#', to: 'E' }], ['POST', '/api/page/move', { name: 'C#', folder: 'D' }],
+      ['POST', '/api/page/move', { name: 'C', folder: 'D#' }], ['POST', '/api/page/duplicate', { name: 'C#' }],
+      ['DELETE', `/api/folder?name=${q('D#')}`], ['POST', '/api/folder/rename', { from: 'D#', to: 'E' }],
+      ['PUT', '/api/order', { parent: 'D#', order: [] }],
+    ]) assert.equal((await s.call(method, url, body)).status, 404, `${method} ${url}`);
+    assert.equal(s.read('C.md'), 'about C');
+    assert.equal(s.read('D', 'Page.md'), 'in D');
+    for (const name of ['C']) await s.del(`/api/page?name=${name}`);
+    await s.del('/api/folder?name=D');
+  });
+
+  test('a long name is cut to fit any disk, and never through a character', async () => {
+    // A Mac allows 255 characters in a file name, Linux 255 bytes: the shorter one counts.
+    for (const name of ['가'.repeat(120), '🔍'.repeat(100), `a${'🔍'.repeat(100)}`, `${'é'.repeat(200)}`]) {
+      const ids = [(await s.post('/api/page', { name, content: 'long' })).json.name];
+      ids.push((await s.post('/api/page', { name })).json.name);
+      ids.push((await s.post('/api/page/duplicate', { name: ids[0] })).json.name);
+      ids.push((await s.post('/api/page/duplicate', { name: ids[0] })).json.name);
+      assert.ok(ids[1].endsWith(' 2') && ids[2].endsWith(' copy') && ids[3].endsWith(' copy 2'), ids.join());
+      for (const id of ids) {
+        assert.ok(name.startsWith(id.replace(/( copy)?( 2)?$/, '')), id);
+        assert.ok(Buffer.byteLength(`${id}.md`) <= 255, id);
+        assert.ok(!/\p{Cs}/u.test(id), 'half a character');
+        assert.ok(fs.readdirSync(s.vault).includes(`${id}.md`), id);
+        assert.equal((await s.page(id)).status, 200);
+      }
+      assert.equal((await s.page(ids[2])).json.content, 'long');
+      for (const id of ids) assert.equal((await s.del(`/api/page?name=${encodeURIComponent(id)}`)).status, 200);
+      assert.ok(fs.readdirSync(s.file('.trash')).every((f) => Buffer.byteLength(f) <= 255));
+      assert.equal((await s.post('/api/trash/restore', { id: (await s.get('/api/trash')).json.items.find((i) => i.from === ids[0]).id })).json.name, ids[0]);
+    }
+    // Half a character, sent by a confused client, is cleaned away.
+    assert.equal((await s.post('/api/page', { name: 'half \ud83d here' })).json.name, 'half here');
   });
 });
 
@@ -1245,10 +1308,58 @@ describe('the rest of the API still works', () => {
     assert.deepEqual((await s.pages()).pages, ['Welcome']);
   });
 
-  test('settings and uploads are unchanged', async () => {
-    assert.deepEqual((await s.get('/api/settings')).json, { theme: 'dark', embedTheme: true });
-    assert.equal((await s.put('/api/settings', { theme: 'neon' })).status, 400);
-    assert.deepEqual((await s.put('/api/settings', { embedTheme: false })).json, { theme: 'dark', embedTheme: false });
+  test('settings: defaults, a partial change, and a bad value that changes nothing', async () => {
+    hasSettings((await s.get('/api/settings')).json);
+    hasSettings((await s.put('/api/settings', { embedTheme: false })).json, { embedTheme: false });
+    const changed = {
+      theme: 'system', embedTheme: false, snap: false, boxBorder: 'dashed', codeLang: 'c++',
+      closeBrackets: false, autocomplete: false, lineNumbers: false,
+    };
+    hasSettings((await s.put('/api/settings', changed)).json, changed);
+    hasSettings((await s.put('/api/settings', { codeLang: '' })).json, { ...changed, codeLang: '' });
+    await s.put('/api/settings', { codeLang: 'c++' });
+
+    const bad = {
+      theme: ['neon', null, 1], embedTheme: ['yes', 0, null], snap: ['true', 1], boxBorder: ['wavy', '', true, null],
+      codeLang: ['two words', '<b>', 'x'.repeat(31), 5, null, ['js']], closeBrackets: ['on'], autocomplete: [1], lineNumbers: [{}],
+    };
+    for (const [key, values] of Object.entries(bad)) {
+      for (const value of values) {
+        // A good value beside a bad one is not saved either.
+        const r = await s.put('/api/settings', { theme: 'light', [key]: value });
+        assert.equal(r.status, 400, `${key}: ${JSON.stringify(value)}`);
+        assert.ok(r.json.error.includes(key), r.json.error);
+      }
+    }
+    // Keys the server does not know are ignored, not stored.
+    const r = await s.put('/api/settings', { zoom: 3, __proto__x: 1, constructor: 'x' });
+    assert.equal(r.status, 200);
+    assert.ok(!('zoom' in r.json) && !Object.hasOwn(r.json, 'constructor'));
+    hasSettings((await s.get('/api/settings')).json, changed);
+    assert.ok(!s.read('.canvas-notes', 'settings.json').includes('zoom'));
+    for (const body of [null, [], 'dark']) assert.equal((await s.put('/api/settings', body)).status, 400);
+  });
+
+  test('a damaged setting falls back to its default, and only that one', async () => {
+    const t = await start({
+      prepare: (vault) => {
+        fs.writeFileSync(path.join(vault, 'Page.md'), 'p');
+        fs.mkdirSync(path.join(vault, '.canvas-notes'));
+        fs.writeFileSync(path.join(vault, '.canvas-notes', 'settings.json'),
+          JSON.stringify({ theme: 'neon', embedTheme: 'no', snap: false, boxBorder: 7, codeLang: 'js', lineNumbers: false }));
+      },
+    });
+    hasSettings((await t.get('/api/settings')).json, { snap: false, codeLang: 'js', lineNumbers: false });
+    assert.ok((await t.get('/')).text.includes('data-theme="dark"'));
+    for (const odd of ['null', '[]', '"dark"', '7', '']) {
+      fs.writeFileSync(t.file('.canvas-notes', 'settings.json'), odd);
+      hasSettings((await t.get('/api/settings')).json);
+    }
+    assert.equal(t.stderr(), '');
+    await t.stop();
+  });
+
+  test('uploads are unchanged', async () => {
     const up = await s.call('POST', `/api/asset?name=${encodeURIComponent('../../evil name.PNG')}`, Buffer.from('png'));
     assert.deepEqual(up.json, { path: 'assets/evil name.png', name: 'evil name.png' });
     assert.equal((await s.get('/files/assets/evil%20name.png')).text, 'png');
