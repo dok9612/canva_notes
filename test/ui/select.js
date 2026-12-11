@@ -1174,7 +1174,7 @@ async function onAPhone(t) {
   await p.open('Board');
   await page.evaluate(async () => {
     const { selectionParts } = await import('/js/boxes.js');
-    selectionParts.splice(0, Infinity, () => [{ label: 'Put them together', action: () => { window.did = true; } }]);
+    selectionParts.splice(0, Infinity, () => [{ label: 'Put all of these boxes together', action: () => { window.did = true; } }]);
     (await import('/js/select.js')).setSelection(['a', 'b']);
   });
   const row = await page.evaluate(() => [...document.querySelectorAll('.selection-bar > button')].map((b) => {
@@ -1185,7 +1185,7 @@ async function onAPhone(t) {
     row.every((b) => b.left >= 0 && b.right <= 393 && near(b.middle, row[0].middle, 3)) && !(await h.bar()).text.includes('together'), JSON.stringify(row));
   await p.shot('phone-bar');
   await page.locator('.selection-bar .menu-trigger').tap();
-  await p.choose('Put them together');
+  await p.choose('Put all of these boxes together');
   t.check('…with what does not fit in its menu', await page.evaluate(() => window.did) === true);
   await page.context().close();
 }
