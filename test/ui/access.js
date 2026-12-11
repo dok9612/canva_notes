@@ -208,6 +208,16 @@ run('access', options, async (t) => {
   await second.close();
 
   // ---------- the session ends while the app is open ----------
+  const idle = await page.context().newPage(); // this one does get live updates
+  await idle.goto(`${t.url}#/page/Folder%2FThree`);
+  await onPage('Three', idle);
+  await endSession();
+  await onSignIn(idle);
+  check('a window that nobody touches leaves the notes by itself', !(await idle.content()).includes('Third page') && idle.url().includes('#/page/Folder'), idle.url());
+  await signIn(PASSWORD, idle);
+  await onPage('Three', idle);
+  await idle.close();
+
   await t.open('Two');
   await write('half a sentence');
   await endSession();
@@ -230,13 +240,12 @@ run('access', options, async (t) => {
   await endSession();
   await page.keyboard.type(' yet');
   await onSignIn();
-  const theirs = '<!-- box id=b x=100 y=100 w=300 -->\n# Second page, as another device left it\n';
-  t.write('Two', theirs);
+  t.write('Two', '<!-- box id=b x=100 y=100 w=300 -->\n# Second page, as another device left it\n');
   await signIn();
   await onPage('Two');
-  check('a page that was changed elsewhere meanwhile keeps that change', t.read('Two') === theirs, t.read('Two'));
-  check('and what was typed here is in a page beside it', await until(() => t.read('Two (your changes)').includes('mine, not saved yet')));
-  check('which a message says', await until(async () => (await page.locator('#toast').innerText()).includes('What you wrote is in “Two (your changes)”')), await page.locator('#toast').innerText());
+  check('a page that was changed elsewhere meanwhile gets what was typed here', await until(() => t.read('Two').includes('mine, not saved yet')), t.read('Two'));
+  check('and keeps that change', t.read('Two').includes('as another device left it'), t.read('Two'));
+  check('in one page, not two', fs.readdirSync(t.vault).filter((name) => name.startsWith('Two')).join() === 'Two.md', fs.readdirSync(t.vault).join());
   await t.shot('changed-elsewhere');
 
   await page.goto(`${t.url}#/page/Folder%2FThree`);
@@ -247,15 +256,14 @@ run('access', options, async (t) => {
   await onSignIn();
   fs.rmSync(path.join(t.vault, 'Folder'), { recursive: true });
   await signIn();
-  check('a page that was deleted with its folder: the text has a page again', await until(() => t.read('Three').includes('this page is about to go away')));
-  check('and a message says which', await until(async () => (await page.locator('#toast').innerText()).includes('was deleted somewhere else meanwhile. What you wrote is in “Three”')), await page.locator('#toast').innerText());
+  check('a page that was deleted with its folder is made again', await until(() => t.read('Folder/Three').includes('this page is about to go away')));
 
   // ---------- too much to keep ----------
   await t.open('One');
   await page.evaluate(() => {
     const { setItem } = Storage.prototype;
     Storage.prototype.setItem = function (...item) {
-      if (this === sessionStorage) throw new DOMException('full', 'QuotaExceededError');
+      if (this === localStorage) throw new DOMException('full', 'QuotaExceededError');
       setItem.apply(this, item);
     };
   });
