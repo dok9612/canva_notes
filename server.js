@@ -90,13 +90,13 @@ async function exists(p) {
   try { await fsp.access(p); return true; } catch { return false; }
 }
 
+const bytesOf = (file) => { try { return fs.readFileSync(file); } catch { return null; } };
+
 // Replace a file in one step: readers see the old bytes or the new, never half of each.
 // The data is flushed to disk before the swap, so a power cut cannot leave an empty file.
-async function writeAtomic(file, data) {
-  // Another program may write to the file while this one gets ready. That must not be lost, so
-  // look once more right before the swap (Sync, so that nothing else has its turn in between).
-  const bytes = () => { try { return fs.readFileSync(file); } catch { return null; } };
-  const before = bytes();
+// `before` is what the file had when the new data was made. Another program may write to it
+// until the swap, and that must not be lost: so there is a last look.
+async function writeAtomic(file, data, before = bytesOf(file)) {
   const dir = path.dirname(file);
   // The hidden temp name is kept short, so a long page name still fits beside its suffix.
   const tmp = path.join(dir, `.${path.basename(file).slice(0, 60)}.${crypto.randomBytes(4).toString('hex')}.tmp`);
@@ -106,7 +106,7 @@ async function writeAtomic(file, data) {
       await fh.writeFile(data);
       await fh.sync();
     } finally { await fh.close(); }
-    const now = bytes();
+    const now = bytesOf(file);
     if (now && !before?.equals(now)) throw Object.assign(new HttpError(409, 'Another program is changing this file right now.'), { code: 'CHANGED' });
     await fsp.rename(tmp, file);
   } catch (err) {

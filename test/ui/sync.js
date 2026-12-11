@@ -565,7 +565,13 @@ async function serverAway(t) {
 async function crash(t) {
   const [laptop] = await devices(t, 'Crash', 1);
   const context = laptop.page.context();
-  const crashed = async (d) => { await d.page.close(); };
+  // A window that crashes has no time for a last request, unlike one that is closed.
+  const crashed = async (d) => {
+    const gone = d.page.waitForEvent('crash');
+    d.page.goto('chrome://crash').catch(() => {});
+    await gone;
+    await d.page.close();
+  };
   await laptop.offline(true);
   await laptop.write('a', ' before the crash');
   await t.until(async () => (await keptCopies(laptop)).length === 1);
