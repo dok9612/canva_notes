@@ -113,11 +113,9 @@ run('mobile', { pages, files }, async (t) => {
   }
 
   // ---------- pinching ----------
-  for (const [engine, before] of [
-    ['', null],
-    // iPhones have no CSS zoom worth the name; the app scales the canvas there (see zoom.js).
-    [' (as on an iPhone)', (page) => page.addInitScript(() => { window.GestureEvent = class extends UIEvent {}; })],
-  ]) {
+  // iPhones have no CSS zoom worth the name; the app scales the canvas there (see zoom.js).
+  const asOnIphone = (page) => page.addInitScript(() => { window.GestureEvent = class extends UIEvent {}; });
+  for (const [engine, before] of [['', null], [' (as on an iPhone)', asOnIphone]]) {
     const p = await on(IPHONE, 'One', { before });
     await p.scrollTo(30, 400);
     const mid = { x: 190, y: 430 };
@@ -207,11 +205,44 @@ run('mobile', { pages, files }, async (t) => {
     check('…the next one is', await until(async () => (await inFile(() => b.textContent)) === '1'));
     await p.swipe({ x: spot.x, y: spot.y + 60 }, { x: spot.x, y: spot.y - 60 });
     check('…and a finger scrolls the file', await until(() => inFile(() => scrollY > 40)));
+    const asWide = await inFile(() => innerWidth);
+    await p.pinch(around(spot, 40), around(spot, 60), { steps: 16 });
+    const fileZoom = () => Number(/ zoom=([\d.]+)/.exec(t.read('One'))?.[1]);
+    check('two fingers zoom the file that is in use', await until(() => Math.abs(fileZoom() - 1.5) < 0.1), `${fileZoom()}`);
+    check('…which is laid out anew', Math.abs(await inFile(() => innerWidth) - asWide / fileZoom()) < 2, `${await inFile(() => innerWidth)} of ${asWide}`);
+    check('…and neither the canvas nor the page', await p.zoom() === 100 && await p.inPage(() => visualViewport.scale) === 1);
+    await p.tapOn('.box[data-id="e"] .menu-trigger');
+    await p.choose('Actual size');
+    check('…and its menu takes it back', await until(async () => !fileZoom() && await inFile(() => innerWidth) === asWide), `${fileZoom()}`);
     await p.tapOn('.embed-exit');
     check('“Done” is the way out', !(await p.is('.embed-exit')) && !(await p.inPage(() => document.querySelector('.embed-live, .touch-active'))));
     await p.swipe({ x: spot.x, y: spot.y + 60 }, { x: spot.x, y: spot.y - 60 });
     await t.sleep(200);
     check('…and a finger over the file scrolls the canvas again', (await p.scroll())[1] > 380, String(await p.scroll()));
+    await p.close();
+  }
+
+  // ---------- the zoom of an embedded file on an iPhone ----------
+  {
+    const p = await on(IPHONE, 'One', { before: asOnIphone });
+    await p.scrollTo(0, 300);
+    const inFile = (what, arg) => p.page.frames().at(-1).evaluate(what, arg);
+    const asWide = await inFile(() => innerWidth);
+    await p.tap(await p.centre('.box[data-id="e"] .box-body'));
+    await p.tapOn('.box[data-id="e"] .menu-trigger');
+    await p.choose('Zoom in');
+    const rects = () => p.inPage(() => ['.box-body', 'iframe'].map((sel) => { const r = document.querySelector(`.box[data-id="e"] ${sel}`).getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(); }));
+    check('an iPhone zooms an embedded file too', await until(async () => Math.abs(await inFile(() => innerWidth) - asWide / 1.1) < 2), `${await inFile(() => innerWidth)} of ${asWide}`);
+    check('…which fills its box as before', new Set(await rects()).size === 1, JSON.stringify(await rects()));
+    // Safari's own report of a pinch, as with the trackpad of an iPad.
+    const gesture = (type, scale) => inFile(([type, scale]) => !window.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { scale })), [type, scale]);
+    const kept = [await gesture('gesturestart', 1), await gesture('gesturechange', 1.2), await gesture('gesturechange', 1.5)];
+    check('…and never the whole app', kept.every(Boolean), String(kept));
+    check('…with a pinch on a trackpad as well', await until(async () => Math.abs(await inFile(() => innerWidth) - asWide / 1.65) < 3), `${await inFile(() => innerWidth)} of ${asWide}`);
+    await p.tapOn('.box[data-id="e"] .menu-trigger');
+    await p.choose('Actual size');
+    check('…and back', await until(async () => await inFile(() => innerWidth) === asWide) && new Set(await rects()).size === 1, JSON.stringify(await rects()));
+    await until(() => !/zoom=/.test(t.read('One')));
     await p.close();
   }
 

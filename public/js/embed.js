@@ -1,6 +1,6 @@
 // Embedded HTML files: the frame they run in, their zoom, and their part of the box menu.
 import {
-  ZOOM_MAX, ZOOM_MIN, announce, baseName, clamp, nextZoomStep, on, state, wheelChange, zoomLevel,
+  ZOOM_MAX, ZOOM_MIN, announce, baseName, clamp, nextZoomStep, on, state, surface, wheelChange, zoomLevel,
 } from './core.js';
 import { embedUrl } from './api.js';
 import { settings } from './settings.js';
@@ -60,9 +60,18 @@ on('settings', () => {
 // ---------- zoom ----------
 // Pinch, Cmd+scroll or Cmd+plus/minus/0 over an embedded file zooms that file the
 // way Chrome zooms a page. Its zoom is saved with the page (zoom=1.25).
+/** Safari leaves what is in a frame as large as it was, whatever the CSS zoom. Where the canvas
+ *  is scaled for that reason (see zoom.js), the frame gets that much less room and is drawn
+ *  larger, which comes to the same. */
+function drawZoom({ style }, z) {
+  if (!surface.classList.contains('scaled')) { style.zoom = z === 1 ? '' : String(z); return; }
+  style.width = style.height = z === 1 ? '' : `${100 / z}%`;
+  style.scale = z === 1 ? '' : String(z);
+}
+
 function applyZoom(record) {
   const z = record.box.zoom || 1;
-  if (record.frame) record.frame.style.zoom = z === 1 ? '' : String(z);
+  if (record.frame) drawZoom(record.frame, z);
   if (record.badge) {
     record.badge.hidden = z === 1;
     record.badge.textContent = `${Math.round(z * 100)}%`;
@@ -121,6 +130,8 @@ window.addEventListener('message', (e) => {
     // The embed measures in its own, zoomed pixels (its zoom times the canvas zoom);
     // bring that back to screen pixels.
     wheelZoom(record.box, (Number(d.dy) || 0) * (record.box.zoom || 1) * state.zoom);
+  } else if (d.zoom === 'pinch') {
+    setZoom(record.box, (record.zoomRaw ?? record.box.zoom ?? 1) * (Number(d.by) || 1));
   } else {
     zoomStep(record.box, { in: 1, out: -1, reset: 0 }[d.zoom] ?? 0);
   }

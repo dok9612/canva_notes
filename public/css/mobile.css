@@ -26,9 +26,9 @@
   padding-inline-end: calc(14px + env(safe-area-inset-right, 0px));
 }
 
-/* Where the canvas is scaled with a transform (js/zoom.js), only what is seen counts as its
-   size. */
-.surface { transform-origin: 0 0; }
+/* Where the canvas is scaled with a transform (js/zoom.js), and the files in it (js/embed.js),
+   only what is seen counts as its size. */
+.surface, .box-html iframe { transform-origin: 0 0; }
 .surface.scaled { position: absolute; top: 0; left: 0; }
 .surface.pinching { will-change: transform; }
 
@@ -96,8 +96,10 @@
 /* ---------- fingers instead of a mouse ---------- */
 @media (pointer: coarse) {
   /* The canvas has its own zoom, so pinching and double-tapping never zoom the whole page.
-     Scrolling with one finger stays the browser's own. */
-  html { touch-action: pan-x pan-y; -webkit-tap-highlight-color: transparent; }
+     Scrolling with one finger stays the browser's own. (Said of everything, because Safari
+     forgets it in each part of the page that scrolls.) */
+  :where(html, html *) { touch-action: pan-x pan-y; }
+  html { -webkit-tap-highlight-color: transparent; }
   html, body { overscroll-behavior: none; }
   #live { top: 0; } /* at the end of the page it would make that a pixel too high */
   .sidebar nav, .scroller, .keys-strip, .menu-pop, .tools[popover] { overscroll-behavior: contain; }

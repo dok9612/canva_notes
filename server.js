@@ -162,6 +162,24 @@ const EMBED_HELPER = `<script>(() => {
     e.preventDefault();
     send({ zoom: 'wheel', dy: e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY });
   }, { passive: false, capture: true });
+  // Two fingers on a touch screen, unless the file does something with them itself. They are
+  // measured on the screen: the file grows or shrinks under them meanwhile.
+  let fingers = 0;
+  let apart = 0;
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) addEventListener(type, (e) => {
+    const [a, b] = e.touches;
+    const now = b && !e.defaultPrevented ? Math.hypot(a.screenX - b.screenX, a.screenY - b.screenY) : 0;
+    if (now && apart) send({ zoom: 'pinch', by: now / apart });
+    apart = now;
+    fingers = e.touches.length;
+  }, { passive: true });
+  // Safari would zoom the whole app with them, and has no other report of a trackpad's pinch.
+  let scale = 1;
+  for (const type of ['gesturestart', 'gesturechange']) addEventListener(type, (e) => {
+    e.preventDefault();
+    if (type === 'gesturechange' && !fingers) send({ zoom: 'pinch', by: e.scale / scale });
+    scale = e.scale;
+  }, { passive: false, capture: true });
   addEventListener('keydown', (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
     const act = { '=': 'in', '+': 'in', '-': 'out', '_': 'out', '0': 'reset' }[e.key];
