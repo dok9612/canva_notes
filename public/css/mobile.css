@@ -77,7 +77,7 @@
 /* ---------- small screens: messages and dialogs ---------- */
 @media (max-width: 520px) {
   .toast { left: 12px; right: 12px; width: fit-content; max-width: none; margin-inline: auto; translate: none; }
-  dialog { max-width: calc(100vw - 24px); padding: 18px 16px; }
+  dialog { --pad-y: 18px; --pad-x: 16px; max-width: calc(100vw - 24px); padding: var(--pad-y) var(--pad-x); }
   dialog form:not(.settings-form) { flex-wrap: wrap; }
   .trash-item { flex-wrap: wrap; justify-content: flex-end; }
   .trash-about { flex-basis: 100%; }
@@ -118,11 +118,17 @@
   /* Clear of the round button, and of the row of keys. */
   .toast { bottom: calc(86px + env(safe-area-inset-bottom, 0px) + 100dvh - var(--app-height, 100dvh)); }
 }
-/* The way out of a long dialog stays in view on a phone held sideways. */
-@media (pointer: coarse) and (max-height: 540px) {
+/* The way out of a long dialog stays in view: of the settings, and of all on a phone held
+   sideways. */
+@media (pointer: coarse) {
+  #settings .dialog-actions { position: sticky; border-top: 1px solid var(--line); }
   dialog .dialog-actions {
-    position: sticky; bottom: -20px; margin: 0 -22px -20px; padding: 10px 22px; background: var(--bg); border-top: 1px solid var(--line);
+    bottom: calc(-1 * var(--pad-y, 20px)); margin: 0 calc(-1 * var(--pad-x, 22px)) calc(-1 * var(--pad-y, 20px));
+    padding: 10px var(--pad-x, 22px) var(--pad-y, 20px); background: var(--bg);
   }
+}
+@media (pointer: coarse) and (max-height: 540px) {
+  dialog .dialog-actions { position: sticky; padding-bottom: 10px; border-top: 1px solid var(--line); }
 }
 
 /* ---------- boxes under a finger ---------- */

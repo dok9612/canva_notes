@@ -617,6 +617,16 @@ run('mobile', { pages, files }, async (t) => {
     await look('the page list');
     await p.tapOn('#open-settings');
     await look('the settings');
+    const done = await p.inPage(() => {
+      const dialog = document.querySelector('#settings');
+      const bar = dialog.querySelector('.dialog-actions');
+      const inView = () => { const r = bar.querySelector('button').getBoundingClientRect(); return r.top > 0 && r.bottom <= innerHeight; };
+      const atStart = inView();
+      dialog.scrollTo(0, dialog.scrollHeight);
+      const last = Math.max(...[...dialog.querySelectorAll('label')].map((el) => el.getBoundingClientRect().bottom));
+      return { atStart, atEnd: inView(), coversNothing: last <= bar.getBoundingClientRect().top + 1 };
+    });
+    check('…and their “Done” is in view all the time', done.atStart && done.atEnd && done.coversNothing, JSON.stringify(done));
     await p.page.keyboard.press('Escape');
     await p.tapOn('li .menu-trigger');
     await p.choose('Delete');
