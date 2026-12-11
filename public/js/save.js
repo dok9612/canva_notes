@@ -88,6 +88,12 @@ export function markDirty() {
   report();
 }
 
+// The box that a finger or a mouse button is down on. A drag, a click or a selection may come
+// of it, so the box has to be there still when it does.
+let pressed = '';
+window.addEventListener('pointerdown', (e) => { pressed = e.target.closest('.box')?.dataset.id; }, true);
+for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { pressed = ''; }, true);
+
 /** The boxes somebody has in hand: the one they write in, and the ones they are dragging. */
 function inHand() {
   const dragged = new Set();
@@ -96,6 +102,7 @@ function inHand() {
     for (const other of state.boxes.has(id) ? movingWith(id) : state.boxes.keys()) dragged.add(other);
   }
   const held = new Set(dragged);
+  if (state.boxes.has(pressed)) for (const id of movingWith(pressed)) held.add(id);
   if (state.editing) held.add(state.editing);
   const field = document.activeElement?.closest('.box :is(textarea, [contenteditable="true"], input:not([type="checkbox"]))');
   if (field) held.add(field.closest('.box').dataset.id);
@@ -104,8 +111,15 @@ function inHand() {
 
 function absorb() {
   if (!touched || !open) return;
-  touched = false;
-  elsewhere.conflicts(open, take(open, boxesNow(), inHand().dragged));
+  const { dragged } = inHand();
+  elsewhere.conflicts(open, take(open, boxesNow(), dragged));
+  // Where something is put counts once the drag is over. If it is called off nobody says so,
+  // so look again.
+  touched = dragged.size > 0;
+  if (touched) {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, PAUSE);
+  }
   secure(open);
 }
 

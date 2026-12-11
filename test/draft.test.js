@@ -163,6 +163,20 @@ describe('a box in somebody\'s hand', () => {
     assert.deepEqual([byId(draft.next).b.x, byId(draft.next).b.text], [777, 'Two, theirs']);
   });
 
+  it('what was written right before a drag counts during it', () => {
+    const draft = open(PAGE);
+    const live = [...change(PAGE, 'b', { x: 777, group: 'g', h: 90, text: 'Two, and more' }), note('n', 'New')];
+    d.take(draft, live, new Set(['b', 'n']));
+    assert.deepEqual(byId(draft.next).b, { ...PAGE[1], text: 'Two, and more' }, 'the text, but not the place');
+    assert.equal(byId(draft.next).n.text, 'New', 'a new box counts where it is');
+    const { boxes } = d.toShow(draft, live, new Set(['b', 'n']));
+    d.wasShown(draft, boxes, new Set(['b', 'n']));
+    assert.deepEqual(d.take(draft, boxes, new Set(['b', 'n'])), []);
+    assert.equal(byId(draft.next).b.x, 500, 'still not the place');
+    d.take(draft, boxes);
+    assert.deepEqual(byId(draft.next).b, { ...PAGE[1], x: 777, h: 90, text: 'Two, and more' });
+  });
+
   it('a new box with nothing in it yet is not in the file, and not taken away', () => {
     const draft = open(PAGE);
     const live = [PAGE[0], note('n', ''), PAGE[1]];
@@ -228,19 +242,21 @@ describe('thousands of sessions over a bad connection', () => {
 
   /** A window: the canvas, what it holds, and its one save at a time. */
   function createWindow(server, record) {
-    const w = { held: new Set(), request: null, reply: null };
+    const w = { held: new Set(), dragged: new Map(), request: null, reply: null };
     const load = () => { const page = server.get(); w.draft = d.createDraft({ id: 'P', ...page }); w.live = parsePage(page.content); };
     load();
 
+    const take = () => d.take(w.draft, w.live, w.dragged);
     const show = () => {
-      const { boxes, waiting } = d.toShow(w.draft, w.live, w.held);
+      const { boxes, waiting } = d.toShow(w.draft, w.live, new Set([...w.held, ...w.dragged.keys()]));
       w.live = boxes;
       w.waiting = waiting;
-      d.wasShown(w.draft, boxes);
+      d.wasShown(w.draft, boxes, w.dragged);
     };
-    const bring = () => { d.take(w.draft, w.live); show(); };
+    const bring = () => { take(); show(); };
 
     w.edit = (r, count) => {
+      if (w.dragged.size) return;
       for (let i = r.upTo(count) + 1; i > 0; i -= 1) {
         const before = allWords(w.live);
         person(w, r);
@@ -250,11 +266,24 @@ describe('thousands of sessions over a bad connection', () => {
       }
     };
     w.hold = (r) => { w.letGo(); const box = r.one(w.live.filter((b) => b.type === 'text')); if (box) w.held.add(box.id); };
-    w.letGo = () => {
-      // What the editor does when it closes: an empty box goes.
+    // What the editor does when it closes: an empty box goes.
+    const close = () => {
       for (const id of w.held) w.live = w.live.filter((b) => b.id !== id || b.text.trim());
       w.held.clear();
-      bring();
+    };
+    w.letGo = () => { close(); w.dragged.clear(); bring(); };
+    /** A drag begins or goes on. What was written before may not have been taken in yet. */
+    w.drag = (r) => {
+      close();
+      const box = w.live.find((b) => w.dragged.has(b.id)) || r.one(w.live);
+      if (!box) return;
+      if (!w.dragged.size) w.dragged.set(box.id, { x: box.x, y: box.y });
+      Object.assign(box, { x: r.upTo(900), y: 30 + r.upTo(900) });
+    };
+    /** It is called off: the box goes back to where it was. */
+    w.callOff = () => {
+      for (const [id, place] of w.dragged) Object.assign(w.live.find((b) => b.id === id), place);
+      w.dragged.clear();
     };
     w.send = () => {
       if (w.request) return;
@@ -270,18 +299,19 @@ describe('thousands of sessions over a bad connection', () => {
       if (!w.reply) return;
       const { request, reply } = w;
       w.request = w.reply = null;
-      if (reply.conflict) { d.take(w.draft, w.live); d.learn(w.draft, reply); show(); } else d.arrived(w.draft, request.version, reply.rev);
+      if (reply.conflict) { take(); d.learn(w.draft, reply); show(); } else d.arrived(w.draft, request.version, reply.rev);
     };
     /** The window gives up waiting. The request may still reach the server later. */
     w.giveUp = () => { const late = w.request; const arrived = Boolean(w.reply); w.request = w.reply = null; return late && !arrived ? late : null; };
     /** The window asks for the page, as it does when something changed. */
-    w.look = () => { if (w.request) return; const page = server.get(); if (page.rev === w.draft.rev) return; d.take(w.draft, w.live); d.learn(w.draft, page); show(); };
+    w.look = () => { if (w.request) return; const page = server.get(); if (page.rev === w.draft.rev) return; take(); d.learn(w.draft, page); show(); };
     /** The browser crashed. What was kept is merged into the page when it opens again. */
     w.crash = (r) => {
-      d.take(w.draft, w.live);
+      take();
       const kept = JSON.parse(JSON.stringify(d.pack(w.draft)));
       w.request = w.reply = null;
       w.held.clear();
+      w.dragged.clear();
       load();
       if (r.chance(0.5)) { w.draft = d.unpack(kept); d.learn(w.draft, server.get()); w.live = parsePage(server.get().content); w.draft.shown = d.createDraft({ id: 'P', ...server.get() }).file; show(); return; }
       // Or in the background, while the person already works on the page again.
@@ -332,8 +362,10 @@ describe('thousands of sessions over a bad connection', () => {
     for (let i = 0; i < 80; i += 1) {
       const w = r.one(windows);
       const what = r.upTo(100);
-      if (what < 30) w.edit(r, 3);
-      else if (what < 38) w.hold(r);
+      if (what < 28) w.edit(r, 3);
+      else if (what < 34) w.hold(r);
+      else if (what < 38) w.drag(r);
+      else if (what < 40) w.callOff();
       else if (what < 46) w.letGo();
       else if (what < 62) w.send();
       else if (what < 76) w.reach();

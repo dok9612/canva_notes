@@ -312,6 +312,37 @@ async function inHand(t) {
   t.check('after the drag it has its new place and the new text', await t.until(() => /id=b x=130 y=250 w=300 -->\nSecond was changed again/.test(t.read('Hand'))) && await laptop.text('b') === 'Second was changed again', t.read('Hand'));
   t.check('on both devices', await t.until(async () => (await phone.box('b')).x === 130 && await phone.text('b') === 'Second was changed again'));
 
+  // Pressed, but not moved yet, when the other device deletes it.
+  const id = await phone.app(({ boxes }) => { const { id } = boxes.addTextBox(700, 600, 'To be deleted'); boxes.changed(); return id; });
+  await t.until(async () => (await laptop.boxIds()).includes(id));
+  await laptop.page.locator(laptop.boxSel(id)).hover();
+  const handle = await laptop.page.locator(`${laptop.boxSel(id)} .box-handle`).boundingBox();
+  await laptop.page.mouse.move(handle.x + 10, handle.y + 5);
+  await laptop.page.mouse.down();
+  await phone.boxMenu(id, 'Delete');
+  await t.until(() => !t.read('Hand').includes('To be deleted'));
+  await t.sleep(500);
+  t.check('a note that is pressed stays, though it was deleted elsewhere', (await laptop.boxIds()).includes(id));
+  await laptop.page.mouse.move(handle.x + 60, handle.y + 45, { steps: 5 });
+  await laptop.page.mouse.up();
+  t.check('and goes after the drag', await t.until(async () => !(await laptop.boxIds()).includes(id)) && !(await laptop.app(({ state }) => state.busy)));
+
+  // Written in, and then dragged or selected before that was saved. Neither has to end in a change.
+  const places = () => laptop.box('b');
+  const place = await places();
+  await laptop.edit('b');
+  await laptop.page.keyboard.type(' typed');
+  await laptop.dragBox('b', 200, 60, { hold: async () => {
+    t.check('what was written right before a drag is saved during it', await t.until(() => t.read('Hand').includes('again typed')), t.read('Hand'));
+    t.check('but not where the note is held', t.read('Hand').includes(`id=b x=${place.x} y=${place.y} `), t.read('Hand'));
+  } });
+  await laptop.dragBox('b', -200, -60);
+  await laptop.edit('b');
+  await laptop.page.keyboard.type(' more');
+  await laptop.app(({ state }) => { document.activeElement.blur(); state.busy = true; setTimeout(() => { state.busy = false; }, 1200); });
+  t.check('what was written right before a selection rectangle is saved, too', await t.until(() => t.read('Hand').includes('again typed more')), t.read('Hand'));
+  t.check('a page that was touched during a drag does not stay unsaved', await laptop.saved() && t.read('Hand').includes(`id=b x=${place.x} y=${place.y} `), t.read('Hand'));
+
   const at = await laptop.page.evaluate(() => { const s = document.getElementById('scroller'); return [s.scrollLeft, s.scrollTop]; });
   t.check('the view has not moved', at.join() === '60,90', at.join());
   t.check('an embedded file has kept running', await frame.evaluate(() => window.started).catch(() => 'gone') === started);
@@ -784,7 +815,8 @@ async function soak(t) {
     }
   }));
   await t.sleep(3000);
-  await Promise.all(both.map((d) => d.offline(false)));
+  // What is in hand waits. A drag over the text of a note ends in writing there, for one.
+  await Promise.all(both.map(async (d) => { await d.offline(false); await d.page.keyboard.press('Escape'); }));
 
   const shown = () => Promise.all(both.map((d) => d.app(({ save }) => save.pageText())));
   const isQuiet = async () => {

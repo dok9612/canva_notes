@@ -30,18 +30,31 @@ export const isSaved = (draft) => draft.next === draft.file || textOf(draft) ===
 
 // ---------- what happens to a page ----------
 /**
- * Take in what is on the canvas now. Boxes that are being dragged count as where they were
- * before: the drag may still be called off.
+ * Take in what is on the canvas now. A box that is being dragged counts with all that is in it,
+ * but at the place where it was before: the drag may still be called off.
  * @returns the conflicts this made, as mergePages reports them
  */
 export function take(draft, live, dragged = new Set()) {
-  const before = byId(draft.shown);
-  const mine = asInFile(live.map((box) => (dragged.has(box.id) ? before.get(box.id) : box)).filter(Boolean));
+  const mine = asInFile(beforeDrag(draft, live, dragged));
   if (same(mine, draft.shown)) return [];
   const { boxes, conflicts } = mergePages(draft.shown, mine, draft.next);
   draft.next = asInFile(boxes);
   draft.shown = mine;
   return conflicts;
+}
+
+const PLACE = ['x', 'y', 'w', 'h', 'group'];
+function beforeDrag(draft, live, dragged) {
+  const before = byId(draft.shown);
+  return live.map((box) => {
+    const was = dragged.has(box.id) && before.get(box.id);
+    if (!was) return box;
+    const there = { ...box };
+    for (const key of PLACE) {
+      if (was[key] === undefined) delete there[key]; else there[key] = was[key];
+    }
+    return there;
+  });
 }
 
 /** The file turns out to say something else than this window thought. Returns the conflicts. */
@@ -172,7 +185,7 @@ export function toShow(draft, live, held = new Set()) {
 export function wasShown(draft, live, dragged = new Set()) {
   const next = byId(draft.next);
   const before = byId(draft.shown);
-  draft.shown = asInFile(live.map((box) => (dragged.has(box.id) ? before.get(box.id) : box)).filter((box) => box && (next.has(box.id) || before.has(box.id))));
+  draft.shown = asInFile(beforeDrag(draft, live, dragged).filter((box) => next.has(box.id) || before.has(box.id)));
 }
 
 // ---------- keeping it ----------
