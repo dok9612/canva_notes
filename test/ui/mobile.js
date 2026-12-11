@@ -232,11 +232,14 @@ run('mobile', { pages, files }, async (t) => {
     await p.scrollTo(0, 0);
     check('…and comes back with it', await until(async () => Math.abs((await barAt()).y - beside.y) < 1), JSON.stringify([beside, await barAt()]));
     await t.sleep(450); // not a double tap
+    const asRead = await p.box('a');
     await p.tap(text);
     check('a second tap edits it', await until(async () => (await p.editing()) === 'a'));
-    if (await p.page.locator('.cm-content').count()) { // the new editor is told where the tap was
+    if (await p.page.locator('.cm-content').count()) { // this editor looks like the note
       const cursor = await p.page.locator('.editor').evaluate((el) => el.selectionStart);
       check('…with the cursor where the finger is', cursor >= 2 && cursor <= '# Hello'.length, String(cursor));
+      const asWritten = await p.box('a');
+      check('…and nothing moves', Math.abs(asWritten.h - asRead.h) < 1 && asWritten.w === asRead.w, JSON.stringify([asRead, asWritten]));
     }
     check('the keyboard row and “Done” are there', await p.is('.keys') && await p.is('.edit-done'));
     await p.shot('editing');

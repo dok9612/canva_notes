@@ -11,6 +11,9 @@
    and left, for js/touch/hold.js. */
 :root { --safe: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
 
+/* The size of the text in a note, for the editor (see below). */
+@property --note-size { syntax: '<length>'; inherits: true; initial-value: 15px; }
+
 /* Phones make text in wide blocks larger by themselves. A note keeps the size it has. */
 :root { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
@@ -102,6 +105,18 @@
   /* At least 44px to tap, and 16px in every text field, or an iPhone zooms in on it. */
   input, textarea, select { font-size: max(16px, 1em); }
   .box > .box-body .editor { font-size: 16px; }
+  /* It looks at the editor itself. The lines in it keep the size they have in the note, so that
+     nothing moves when you begin to write. */
+  .cm-editor { --note-size: 1em; }
+  .cm-editor .cm-line:where(:not(.h1, .h2, .h3, .h4)) { font-size: var(--note-size); }
+  .cm-editor .h1 { font-size: calc(1.7 * var(--note-size)); }
+  .cm-editor .h2 { font-size: calc(1.4 * var(--note-size)); }
+  .cm-editor .h3 { font-size: calc(1.2 * var(--note-size)); }
+  .cm-editor .h4 { font-size: calc(1.05 * var(--note-size)); }
+  /* And a block of code is no higher than on other devices, here and in the note: the boxes
+     below it stay where they are. Its buttons take a thumb all the same (see ".code-lang"). */
+  .box .cm-editor .code-head { line-height: 32px; }
+  .cm-editor .code-room[data-marker]::before { line-height: 33px; }
   .sidebar, .menu-pop, .tools[popover], dialog { font-size: 16px; }
   .btn, .filter, .page-title, .page-link, .menu-pop button, dialog select { min-height: 44px; }
   .btn { padding-inline: 14px; }
