@@ -55,7 +55,9 @@ const listen = net.Server.prototype.listen;
 net.Server.prototype.listen = function (port, host, ...rest) { return listen.call(this, port, host === '0.0.0.0' ? '127.0.0.1' : host, ...rest); };
 `);
 
-const ports = Array.from({ length: 10 }, (_, i) => FIRST_PORT + i);
+// The ports that no server of ours has, the one given back longest ago first.
+const ports = new Set(Array.from({ length: 10 }, (_, i) => FIRST_PORT + i));
+const takePort = () => { const [port] = ports; ports.delete(port); return port; };
 const running = new Set();
 let count = 0;
 
@@ -73,9 +75,9 @@ function newVault() {
 }
 
 /** Run server.js and wait until it listens. With a test's `t`, it is stopped when that test ends. */
-async function start(t, { args = [], env = {}, vault = newVault(), port = ports.shift(), host = '127.0.0.1', strict = true } = {}) {
+async function start(t, { args = [], env = {}, vault = newVault(), port = takePort(), host = '127.0.0.1' } = {}) {
   const clock = path.join(home, `clock ${count += 1}`);
-  const child = spawn(process.execPath, ['--require', PRELOAD, SERVER, '--vault', vault, '--port', String(port), ...(strict ? ['--strict-port'] : []), ...args],
+  const child = spawn(process.execPath, ['--require', PRELOAD, SERVER, '--vault', vault, '--port', String(port), ...args],
     { stdio: ['ignore', 'pipe', 'pipe'], env: cleanEnv({ TEST_CLOCK: clock, ...env }) });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
@@ -92,7 +94,7 @@ async function start(t, { args = [], env = {}, vault = newVault(), port = ports.
       if (!running.delete(s)) return;
       child.kill('SIGKILL');
       await gone;
-      ports.push(s.port);
+      ports.add(s.port);
     },
     ask: (method, where, options) => ask(s, method, where, options),
     page: (where, options) => ask(s, 'GET', where, { ...options, headers: { ...PAGE_VIEW, ...options?.headers } }),
@@ -105,7 +107,10 @@ async function start(t, { args = [], env = {}, vault = newVault(), port = ports.
     return /Press Ctrl\+C to stop/.test(out);
   }, 10000);
   if (!up) { await s.stop(); throw new Error(`the server did not start: ${out}`); }
+  // If another program has that port, the server took the next free one.
+  ports.add(port);
   s.port = Number(/running at http:\/\/\S+:(\d+)\//.exec(out)[1]);
+  ports.delete(s.port);
   return s;
 }
 
@@ -1294,17 +1299,23 @@ describe('/healthz', () => {
 describe('starting and stopping', () => {
   test('--strict-port and STRICT_PORT: that port or none; without them the next free one', async (t) => {
     const taken = net.createServer();
-    ports.sort();
-    const [port, next] = ports.splice(ports.findIndex((p, i) => ports[i + 1] === p + 1), 2);
-    await new Promise((r) => { taken.listen(port, '127.0.0.1', r); });
-    t.after(() => { taken.close(); ports.push(port); });
+    const port = await new Promise((resolve) => {
+      const hold = () => taken.listen(takePort(), '127.0.0.1');
+      taken.on('error', hold); // another program has it
+      taken.once('listening', () => resolve(taken.address().port));
+      hold();
+    });
+    t.after(() => { taken.close(); ports.add(port); });
     for (const strict of [{ args: ['--strict-port'] }, { env: { STRICT_PORT: '1' } }]) {
       const r = await command(['--vault', newVault(), '--port', String(port), ...(strict.args || [])], { env: strict.env });
       assert.equal(r.code, 1);
       assert.match(r.out, new RegExp(`Port ${port} is already in use`));
     }
-    const s = await start(t, { port, strict: false });
-    assert.equal(s.port, next);
+    const s = await start(t, { port });
+    ports.delete(port);
+    const isTaken = (p) => new Promise((resolve) => { const c = net.connect(p, '127.0.0.1', () => { c.destroy(); resolve(true); }).on('error', () => resolve(false)); });
+    assert.ok(s.port > port);
+    for (let p = port + 1; p < s.port; p += 1) assert.ok(await isTaken(p), `${p} was free, and it took ${s.port}`);
     assert.equal(s.out().split('running at').length, 2, 'it says so once');
   });
 
