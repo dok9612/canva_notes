@@ -1,0 +1,2 @@
+# Scripts must keep Unix line endings, also in a copy made on Windows.
+*.sh text eol=lf

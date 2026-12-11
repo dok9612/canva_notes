@@ -1,0 +1,46 @@
+# Canvas Notes in Docker. The guide is docs/docker.md. In short:
+#
+#   docker compose up -d      start it, then open http://localhost:4747
+#   docker compose down       stop it (the notes stay in the notes folder)
+#
+# To change the folder, the port or the password, copy .env.example to .env and edit that.
+
+name: canvas-notes
+
+services:
+  app:
+    # Downloads the ready-made image, or builds it from this folder if there is none.
+    image: ghcr.io/dok9612/canva_notes:latest
+    build: .
+
+    ports:
+      # Only this computer can open the app.
+      - "127.0.0.1:${NOTES_PORT:-4747}:4747"
+      # To open it to every device on your home network: set NOTES_PASSWORD in .env, then
+      # put a # in front of the line above and take the one off this line.
+      # - "${NOTES_PORT:-4747}:4747"
+
+    volumes:
+      - type: bind
+        source: ${NOTES_DIR:-./notes}
+        target: /notes
+        bind:
+          create_host_path: true
+
+    environment:
+      NOTES_PASSWORD: ${NOTES_PASSWORD:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+
+    # On Linux, the notes folder must belong to this user. See .env.example.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    restart: unless-stopped
+
+    # The app needs to write to the notes folder and to /tmp (while it unpacks an import),
+    # and needs no special rights at all.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

@@ -1,0 +1,3 @@
+# Your notes live here when you run Canvas Notes in Docker. They never go into git.
+*
+!.gitignore
