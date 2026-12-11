@@ -73,10 +73,10 @@ function tools(h) {
 const near = (a, b, by) => Math.abs(a - b) <= by;
 
 run('style', {
-  pages: { Styles: PAGE, Frames: FRAMES },
+  pages: { Styles: PAGE },
   files: { 'assets/demo.html': '<!doctype html><title>demo</title><p>An embedded page</p>' },
 }, async (t) => {
-  const { page, check, until, read, boxSel } = t;
+  const { page, check, until, read, write, boxSel } = t;
   const { edge, tint, content, menuOf, openMenu, choice, pick, marked, focused, setStyle, zoomTo, rect } = tools(t);
   const saved = (id, ...parts) => until(() => {
     const line = read('Styles').split('\n').find((l) => l.startsWith(`<!-- box id=${id} `));
@@ -300,6 +300,8 @@ run('style', {
 
   // ---- a group (js/groups.js): its panel has a thin line, which a chosen one replaces ----
   if (await page.evaluate(() => import('/js/boxes.js').then(({ kinds }) => Boolean(kinds.group)))) {
+    write('Frames', FRAMES);
+    await page.reload();
     await t.open('Frames');
     const panel = () => page.locator(`${boxSel('g')} > .box-body`).evaluate((el) => {
       const { borderTopStyle, borderTopColor } = getComputedStyle(el);
