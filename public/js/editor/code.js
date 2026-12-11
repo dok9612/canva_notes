@@ -134,6 +134,7 @@ export function tab(view) {
     return { insert: unit === '\t' ? unit : ' '.repeat(unit.length - (column % unit.length)) };
   });
 }
+export const indent = (view) => shift(view, true);
 export const shiftTab = (view) => shift(view, false);
 
 // Holding Backspace down clears the code, but stops at the fence.

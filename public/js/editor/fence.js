@@ -6,6 +6,7 @@ import {
 import { codeLines, codeRange } from './blocks.js';
 import { findLanguage } from './languages.js';
 import { composing, cursorOf, followUp, lineEdit, noteOf, placeOf, startOf } from './note.js';
+import { announce } from '../core.js';
 import { settings } from '../settings.js';
 
 const opened = Annotation.define();
@@ -26,6 +27,7 @@ const madeBlock = StateField.define({
 const chosen = new Map();
 const rememberLanguage = (boxId, word) => chosen.set(boxId, word);
 const nextLanguage = (boxId) => chosen.get(boxId) ?? settings.codeLang;
+const announceBlock = (word) => announce(`${findLanguage(word)?.label || word} code block`.trim());
 
 // A name typed by hand on the first line of a block counts as chosen, too.
 const noteLanguage = (boxId) => EditorView.updateListener.of(({ docChanged, state, transactions }) => {
@@ -76,6 +78,7 @@ function onBacktick(view, boxId, from, to, insert) {
     // Only as the first thing on the line, after a list marker or a quote mark at most.
     if (ch - 2 !== start) return false;
     followUp(view, insert(), (now) => openBlock(now, boxId, line));
+    announceBlock(nextLanguage(boxId));
     return true;
   }
   if (block.kind !== 'code' || block.fence !== '```' || line === block.open || lead.slice(start).trim()) return false;
@@ -135,6 +138,7 @@ function wrapInBackticks(view, boxId) {
   };
   if (!third) { view.dispatch(wrapped); return true; }
   followUp(view, wrapped, (now) => wrapBlock(now, boxId));
+  announceBlock(nextLanguage(boxId));
   return true;
 }
 
@@ -184,6 +188,7 @@ export function enterAtFence(view, boxId) {
         return lineEdit(now, { lines: next, line: block.open + 1, ch: block.prefix.length });
       });
       rememberLanguage(boxId, word);
+      announceBlock(word);
       return true;
     }
   }

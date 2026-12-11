@@ -16,6 +16,7 @@ const each = (command) => either(command.code, command.prose);
 const no = () => false;
 
 // Keys the browser or the rest of the app has plans for too: in here they are the editor's.
+// Cmd+Z never undoes something else on the page, even when there is nothing left to undo here.
 const mine = (bindings) => bindings.map((binding) => ({ ...binding, preventDefault: true, stopPropagation: true }));
 
 export function keys({ boxId, finish }) {
@@ -40,6 +41,8 @@ export function keys({ boxId, finish }) {
       ...mine([
         { key: 'Mod-Enter', run: done },
         { key: 'Escape', run: escape },
+        { key: 'Mod-]', run: either(code.indent, prose.tab) },
+        { key: 'Mod-[', run: either(code.shiftTab, prose.shiftTab) },
         { key: 'Mod-/', run: either(lines.commentCode, lines.commentProse) },
         { key: 'Alt-ArrowUp', run: each(lines.moveUp) },
         { key: 'Alt-ArrowDown', run: each(lines.moveDown) },
@@ -56,6 +59,6 @@ export function keys({ boxId, finish }) {
         { key: 'Mod-k', run: prose.link },
       ]),
     ])),
-    keymap.of([...historyKeymap, ...defaultKeymap]),
+    keymap.of([...mine(historyKeymap), ...defaultKeymap]),
   ];
 }

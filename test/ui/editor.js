@@ -91,6 +91,8 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await run1('a selection inside an item', '- |a\n  b|', '```', '- ```python\n  |a\n  b|\n  ```');
 
     await run1('in an open block they close it', '```python\nx = 1\n|', '```', '```python\nx = 1\n```|');
+    await run1('also in a language where backticks close themselves', '```js\nx\n|', '```', '```js\nx\n```|');
+    await run1('behind a checkbox Markdown knows no blocks', '- [ ] |', '```', '- [ ] ```|');
     await run1('an indented closing fence is moved back', '```python\nif x:\n    y\n    |', '```', '```python\nif x:\n    y\n```|');
     await run1('on the last, empty line they step out of the block', '```python\nx = 1\n|\n```', '```', '```python\nx = 1\n```\n|');
     await play('<Meta+z>');
@@ -176,6 +178,7 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await inPython('Backspace takes one level away', '        |x', '<Backspace>', '    |x');
     await inPython('also when the blanks are uneven', '      |x', '<Backspace>', '    |x');
     await inPython('but one character within the line', 'x  |', '<Backspace>', 'x |');
+    await inPython('Cmd+] moves the line in, Cmd+[ out', 'a = 1|', '<Meta+]><Meta+]><Meta+[>', '    a = 1|');
     await inPython('Shift+Tab takes one level away from anywhere', '        x = 1|', '<Shift+Tab>', '    x = 1|');
     await inPython('Tab moves all selected lines in', '|a\n\nb|', '<Tab>', '    |a\n\n    b|');
     await inPython('and Shift+Tab out', '|    a\n        b|\n    c', '<Shift+Tab>', '|a\n    b|\n    c');
@@ -749,6 +752,50 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await fresh('> ```python\n> |\n> ```');
     await paste({ text: 'a = 1\n\nb = 2' });
     await is('and gets the marks of a quote', '> ```python\n> a = 1\n>\n> b = 2|\n> ```');
+  });
+
+  await part('undo', async () => {
+    // Cmd+Z takes back what the editor did by itself; where somebody typed something that set
+    // it off, the typed text stays.
+    const back = async (label, start, script, after, before = start) => {
+      await fresh(start);
+      await play(script);
+      const first = await now();
+      await play('<Meta+z>');
+      const second = await now();
+      check(`undo: ${label}`, first === after && second === before, `${JSON.stringify(first)}, then ${JSON.stringify(second)}`);
+    };
+    await back('the next item of a list', '1. a|\n2. b', '<Enter>', '1. a\n2. |\n3. b');
+    await back('the end of a list', '- a\n- |', '<Enter>', '- a\n\n|');
+    await back('an item moved in', '- a\n- b|', '<Tab>', '- a\n  - b|');
+    await back('and out', '- a\n  - b|', '<Shift+Tab>', '- a\n- b|');
+    await back('a marker taken away', '- a\n- |b', '<Backspace>', '- a\n|b');
+    await back('a new block', '|', '```', '```python\n|\n```', '```|');
+    await back('a wrapped one', '|a|', '```', '```python\n|a|\n```', '```|a|```');
+    await back('a closing fence moved back', '```python\nif x:\n    |', '```', '```python\nif x:\n```|', '```python\nif x:\n    ```|');
+    await back('a formula closed', '$$|', '<Enter>', '$$\n|\n$$', '$$\n|');
+    await back('a bracket that closed itself', py('f|'), '(', py('f(|)'));
+    await back('brackets around a selection', py('|a|'), '(', py('(|a|)'));
+    await back('the line between brackets', py('x = [|]'), '<Enter>', py('x = [\n    |\n]'));
+    await back('else: moved out', py('if a:\n    b\n    |'), 'else:', py('if a:\n    b\nelse:|'), py('if a:\n    b\n    else:|'));
+    await back('fi moved out', '```bash\nif a; then\n  b\n  |\n```', 'fi<Enter>', '```bash\nif a; then\n  b\nfi\n|\n```', '```bash\nif a; then\n  b\n  fi\n  |\n```');
+    await back('a comment', py('a|'), '<Meta+/>', py('# a|'));
+    await back('a moved line', py('a|\nb'), '<Alt+ArrowDown>', py('b\na|'));
+    await back('a deleted one', py('a|\nb'), '<Meta+Shift+k>', py('b|'));
+    await back('a link', 'see |that|', '<Meta+k>', 'see [that](|)');
+    await fresh(py('a|'));
+    await page.locator('.code-lang').click();
+    await play('rust<Enter><Meta+z>');
+    await is('undo: another language', py('a|'));
+    // With nothing left to undo, the key must not reach the undo of the whole page.
+    const reached = await page.evaluate(async () => {
+      let seen = 0;
+      document.addEventListener('keydown', () => { seen += 1; }, { once: true });
+      await new Promise((done) => { setTimeout(done, 0); });
+      document.querySelector('.editor').dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', keyCode: 90, metaKey: true, bubbles: true, cancelable: true }));
+      return seen;
+    });
+    check('Cmd+Z stays in the editor', reached === 0);
   });
 
   await part('copying', async () => {
