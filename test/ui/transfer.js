@@ -100,7 +100,7 @@ run('transfer', { pages, files, allow }, async (t) => {
   // Saving takes a while, so an export that did not wait for it would miss the new text.
   await page.route('**/api/page?*', async (route) => {
     if (route.request().method() === 'PUT') await t.sleep(600);
-    await route.continue();
+    await route.continue().catch(() => { /* the test has moved on */ });
   });
   await page.mouse.click(1000, 500);
   await page.keyboard.type('Typed a moment ago');
