@@ -20,6 +20,9 @@ const SERVER = path.join(ROOT, 'server.js');
 const PASSWORD = 'correct horse battery';
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
+// Windows has no file modes, and ends a program without asking it to stop.
+const WINDOWS = process.platform === 'win32';
+const NO_SIGNALS = WINDOWS && 'Windows ends a program without asking it';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function until(fn, ms = 6000) {
@@ -57,7 +60,9 @@ const running = new Set();
 let count = 0;
 
 // Nothing of the person running the tests gets through: not their notes folder, not their settings.
-const cleanEnv = (env) => ({ PATH: process.env.PATH, HOME: home, TMPDIR: os.tmpdir(), ...env });
+const cleanEnv = (env) => ({
+  PATH: process.env.PATH, HOME: home, TMPDIR: os.tmpdir(), ...(WINDOWS && { SystemRoot: process.env.SystemRoot, TEMP: os.tmpdir() }), ...env,
+});
 
 function newVault() {
   const vault = path.join(home, `vault ${count += 1}`);
@@ -499,7 +504,7 @@ describe('the password', () => {
     const text = fs.readFileSync(file, 'utf8');
     assert.ok(!text.includes(PASSWORD));
     assert.equal(JSON.parse(text).password.algo, 'scrypt');
-    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    if (!WINDOWS) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
     assert.deepEqual(fs.readdirSync(path.dirname(file)), ['server.json']);
     // The same password twice gives a different hash (a salt of its own).
     await setPassword(vault, PASSWORD);
@@ -603,11 +608,13 @@ describe('the password', () => {
     const jar = await signedIn(s);
     const file = s.file('.canvas-notes', 'server.json');
     const text = fs.readFileSync(file, 'utf8');
-    fs.chmodSync(file, 0);
-    fs.utimesSync(file, 1, 1);
-    s.advance(5000);
-    assert.equal(await opens(s), 401);
-    assert.equal(await opens(s, jar), 401);
+    if (!WINDOWS && process.getuid() !== 0) { // "root" may read every file
+      fs.chmodSync(file, 0);
+      fs.utimesSync(file, 1, 1);
+      s.advance(5000);
+      assert.equal(await opens(s), 401);
+      assert.equal(await opens(s, jar), 401);
+    }
     fs.rmSync(file);
     s.advance(5000);
     assert.equal(await opens(s), 401);
@@ -620,6 +627,43 @@ describe('the password', () => {
     s.advance(5000);
     assert.equal(await opens(s), 401);
     assert.equal(await opens(s, jar), 200);
+  });
+
+  test('NOTES_PASSWORD wins over the saved password, and --set-password says so', async (t) => {
+    const vault = lockedVault('the saved password');
+    const s = await start(t, { vault, env: { NOTES_PASSWORD: `${PASSWORD}\n` } }); // with the line end of a secrets file
+    assert.equal((await signIn(s, 'the saved password')).status, 401);
+    assert.equal((await signIn(s, PASSWORD)).status, 200);
+    const r = await command(['--set-password', '--vault', vault], { input: 'another password\n', env: { NOTES_PASSWORD: PASSWORD } });
+    assert.match(r.out, /NOTES_PASSWORD is set here, and it wins/);
+    s.advance(5000);
+    assert.equal((await signIn(s, 'another password')).status, 401);
+    const empty = await start(t, { vault, env: { NOTES_PASSWORD: '' } }); // as compose passes one that is not set
+    assert.equal((await signIn(empty, 'another password')).status, 200);
+  });
+
+  test('the secret behind the sign-ins is made when it is needed, kept private, and replaced when it is damaged', async (t) => {
+    const s = await start(t);
+    const file = s.file('.canvas-notes', 'session-secret');
+    assert.equal((await s.page('/')).status, 200);
+    assert.equal((await s.page('/login')).status, 302);
+    assert.equal(fs.existsSync(file), false, 'without a password there is nothing to sign');
+    lock(s.vault);
+    s.advance(5000);
+    const jar = await signedIn(s);
+    const secret = fs.readFileSync(file, 'utf8');
+    assert.match(secret, /^[0-9a-f]{64}\n$/);
+
+    if (!WINDOWS) fs.chmodSync(file, 0o644); // as a sync program or a backup may leave it
+    const again = await start(t, { vault: s.vault });
+    assert.equal(await opens(again, jar), 200);
+    if (!WINDOWS) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+
+    fs.writeFileSync(file, 'not a secret');
+    const last = await start(t, { vault: s.vault });
+    assert.equal(await opens(last, jar), 401);
+    assert.equal(await opens(last, await signedIn(last)), 200);
+    assert.match(fs.readFileSync(file, 'utf8'), /^[0-9a-f]{64}\n$/);
   });
 
   test('letters typed in another way are the same password', async (t) => {
@@ -1197,7 +1241,7 @@ describe('what is never handed out', () => {
     const kept = fs.readdirSync(s.file('.canvas-notes')).filter((name) => !['settings.json', 'order.json'].includes(name));
     assert.ok(kept.includes('server.json') && kept.length >= 3, kept.join());
     for (const name of kept) {
-      assert.equal(fs.statSync(s.file('.canvas-notes', name)).mode & 0o777, 0o600, name);
+      if (!WINDOWS) assert.equal(fs.statSync(s.file('.canvas-notes', name)).mode & 0o777, 0o600, name);
       const ways = [
         `/files/.canvas-notes/${name}`, `/embed/.canvas-notes/${name}`, `/files/%2ecanvas-notes/${name}`, `/files/assets/../.canvas-notes/${name}`,
         `/files/assets/%2e%2e/.canvas-notes/${name}`, `/files/assets%2f..%2f.canvas-notes%2f${name}`, `/files//.canvas-notes/${name}`,
@@ -1300,7 +1344,7 @@ describe('starting and stopping', () => {
     assert.equal((await local.ask('GET', '/healthz')).status, 200);
   });
 
-  test('SIGTERM: a save that arrived is finished, also when the sender has gone', async (t) => {
+  test('SIGTERM: a save that arrived is finished, also when the sender has gone', { skip: NO_SIGNALS }, async (t) => {
     const s = await start(t, { env: { TEST_SLOW_WRITES: '1' } });
     const content = 'sent just before the connection was lost';
     const body = JSON.stringify({ content });
@@ -1321,7 +1365,7 @@ describe('starting and stopping', () => {
     assert.deepEqual(unfinished(), []);
   });
 
-  test('SIGTERM: a save under way is finished, and an open event stream does not hold it up', async (t) => {
+  test('SIGTERM: a save under way is finished, and an open event stream does not hold it up', { skip: NO_SIGNALS }, async (t) => {
     const s = await start(t);
     const stream = http.get({ host: s.host, port: s.port, path: '/api/events', agent: false });
     stream.on('error', () => {});
@@ -1348,7 +1392,7 @@ describe('starting and stopping', () => {
     await s.stop();
   });
 
-  test('SIGTERM with nothing to do but an open event stream: gone within a second', async (t) => {
+  test('SIGTERM with nothing to do but an open event stream: gone within a second', { skip: NO_SIGNALS }, async (t) => {
     const s = await start(t);
     const stream = http.get({ host: s.host, port: s.port, path: '/api/events', agent: false });
     stream.on('error', () => {});
