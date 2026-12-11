@@ -1,7 +1,10 @@
-// Markdown rendering: markdown-it + KaTeX + highlight.js, sanitized before it
+// Markdown rendering: markdown-it + KaTeX + highlighted code, sanitized before it
 // reaches the page. Raw HTML in notes is allowed, so the output is treated as
 // untrusted and goes through the browser's Sanitizer API (DOMPurify where missing).
 import { fileUrl } from './api.js';
+import { on } from './core.js';
+import { paintCode } from './editor/syntax.js';
+import { settings } from './settings.js';
 
 const ELEMENTS = [
   'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'code',
@@ -12,7 +15,7 @@ const ELEMENTS = [
 ];
 const ATTRIBUTES = [
   'class', 'href', 'src', 'alt', 'title', 'width', 'height', 'align', 'colspan', 'rowspan',
-  'start', 'open', 'controls', 'lang', 'dir', 'type',
+  'start', 'open', 'controls', 'lang', 'dir', 'type', 'data-line',
 ];
 const ALLOWED = new Set(ELEMENTS);
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg|bmp|heic)$/i;
@@ -41,7 +44,7 @@ function setSafeHTML(el, html) {
     el.innerHTML = purify.sanitize(html, {
       ALLOWED_TAGS: [...ELEMENTS, '#text'],
       ALLOWED_ATTR: ATTRIBUTES,
-      // Match the native Sanitizer: no aria-*/data-*, drop disallowed elements whole.
+      // Match the native Sanitizer: no aria-* or other data-*, drop disallowed elements whole.
       ALLOW_ARIA_ATTR: false,
       ALLOW_DATA_ATTR: false,
       KEEP_CONTENT: false,
@@ -185,6 +188,22 @@ function taskLists(state) {
   }
 }
 
+// Leave the number of its line in the note on every block and line break. A click then
+// knows where to put the cursor (editor/place.js).
+function sourceLines(state) {
+  for (const token of state.tokens) {
+    if (!token.map) continue;
+    let [line] = token.map;
+    if (token.type !== 'inline') { if (token.nesting >= 0) token.attrSet('data-line', String(line)); continue; }
+    for (const child of token.children) {
+      const isBreak = child.type === 'softbreak' || child.type === 'hardbreak';
+      if (isBreak) line += 1;
+      if (isBreak) child.attrSet('data-line', String(line));
+      else if (child.type === 'math' || child.type === 'html_inline') line += child.content.split('\n').length - 1;
+    }
+  }
+}
+
 // Show tags outside the allowlist (say "<T>" in prose) as text instead of letting
 // the sanitizer drop them together with everything inside.
 function escapeUnknownTags(html) {
@@ -201,12 +220,16 @@ function setup() {
   md.inline.ruler.before('emphasis', 'mark', highlightMark);
   md.block.ruler.before('fence', 'math_block', mathBlock, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
   md.core.ruler.after('inline', 'task_lists', taskLists);
+  md.core.ruler.push('source_lines', sourceLines);
 
   md.renderer.rules.math = (tokens, i) => {
     const { display, block } = tokens[i].meta;
     const tag = block ? 'div' : 'span';
-    return `<${tag} class="${display ? 'math-block' : 'math-inline'}">${esc(tokens[i].content)}</${tag}>${block ? '\n' : ''}`;
+    const line = block ? ` data-line="${tokens[i].map[0]}"` : '';
+    return `<${tag} class="${display ? 'math-block' : 'math-inline'}"${line}>${esc(tokens[i].content)}</${tag}>${block ? '\n' : ''}`;
   };
+  md.renderer.rules.softbreak = (tokens, i, options, env, self) => `<br${self.renderAttrs(tokens[i])}>\n`;
+  md.renderer.rules.hardbreak = md.renderer.rules.softbreak;
   md.renderer.rules.wikilink = (tokens, i) => {
     const { embed, target, alias } = tokens[i].meta;
     if (!embed) {
@@ -226,7 +249,80 @@ function setup() {
     return image(tokens, i, options, env, self);
   };
   md.renderer.rules.html_inline = (tokens, i) => escapeUnknownTags(tokens[i].content);
-  md.renderer.rules.html_block = (tokens, i) => escapeUnknownTags(tokens[i].content);
+  md.renderer.rules.html_block = (tokens, i) => escapeUnknownTags(tokens[i].content)
+    .replace(/^(\s*<[a-zA-Z][\w-]*)(?=[\s>])/, `$1 data-line="${tokens[i].map[0]}"`);
+}
+
+// ---------- code blocks ----------
+const numbers = () => document.documentElement.classList.toggle('numbered-code', settings.lineNumbers);
+on('settings', numbers);
+numbers();
+
+// Colour code the way the editor does. highlight.js knows some more languages than it.
+function colorCode(code, lang) {
+  const text = code.textContent;
+  try {
+    const lines = lang && paintCode(text, lang);
+    if (lines) {
+      code.replaceChildren(...lines.flatMap((pieces, n) => [...(n ? ['\n'] : []), ...pieces.map(([piece, classes]) => {
+        if (!classes) return piece;
+        const span = document.createElement('span');
+        span.className = classes;
+        span.textContent = piece;
+        return span;
+      })]));
+    } else if (lang && window.hljs?.getLanguage(lang)) {
+      // highlight.js escapes the code it is given; its output is markup we trust.
+      code.innerHTML = window.hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
+    }
+    code.classList.add('hljs');
+  } catch { code.textContent = text; /* plain, then */ }
+}
+
+// A code block: a bar with the language and a copy button, line numbers, and the code.
+function frameCode(code) {
+  const pre = code.parentElement;
+  const lang = (/(?:^|\s)language-([\w+#.-]+)/.exec(code.className) || [])[1] || '';
+  const text = code.textContent;
+  // Indented code has no fence above its first line.
+  const line = Number(code.dataset.line ?? pre.dataset.line);
+  const rows = text.replace(/\n$/, '').split('\n').length;
+  colorCode(code, lang);
+
+  const wrap = document.createElement('div');
+  wrap.className = 'codeblock';
+  wrap.dataset.line = line;
+  wrap.dataset.code = line + (code.dataset.line === undefined ? 0 : 1);
+  wrap.style.setProperty('--digits', Math.max(2, String(rows).length));
+  const head = document.createElement('div');
+  head.className = 'codeblock-head';
+  const label = document.createElement('span');
+  label.textContent = lang || 'text';
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'copy-btn';
+  copy.textContent = 'Copy';
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(text.replace(/\n$/, ''));
+      copy.textContent = 'Copied';
+    } catch {
+      copy.textContent = 'Copy failed';
+    }
+    setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+  });
+  head.append(label, copy);
+
+  const body = document.createElement('div');
+  body.className = 'codeblock-body';
+  const column = document.createElement('div');
+  column.className = 'code-numbers';
+  column.setAttribute('aria-hidden', 'true');
+  column.textContent = Array.from({ length: rows }, (_, i) => i + 1).join('\n');
+  for (const el of [code, pre]) el.removeAttribute('data-line');
+  pre.replaceWith(wrap);
+  body.append(column, pre);
+  wrap.append(head, body);
 }
 
 // ---------- after sanitizing: math, code, tasks, links ----------
@@ -240,40 +336,7 @@ function enhance(root, { onTask } = {}) {
     }
   }
 
-  for (const code of root.querySelectorAll('pre > code')) {
-    const pre = code.parentElement;
-    const lang = (/(?:^|\s)language-([\w+#.-]+)/.exec(code.className) || [])[1] || '';
-    const text = code.textContent;
-    if (lang && window.hljs?.getLanguage(lang)) {
-      try {
-        // highlight.js escapes the code it is given; its output is markup we trust.
-        code.innerHTML = window.hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
-        code.classList.add('hljs');
-      } catch { /* leave it plain */ }
-    }
-    const wrap = document.createElement('div');
-    wrap.className = 'codeblock';
-    const head = document.createElement('div');
-    head.className = 'codeblock-head';
-    const label = document.createElement('span');
-    label.textContent = lang || 'text';
-    const copy = document.createElement('button');
-    copy.type = 'button';
-    copy.className = 'copy-btn';
-    copy.textContent = 'Copy';
-    copy.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(text.replace(/\n$/, ''));
-        copy.textContent = 'Copied';
-      } catch {
-        copy.textContent = 'Copy failed';
-      }
-      setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
-    });
-    head.append(label, copy);
-    pre.replaceWith(wrap);
-    wrap.append(head, pre);
-  }
+  for (const code of root.querySelectorAll('pre > code')) frameCode(code);
 
   for (const table of root.querySelectorAll('table')) {
     const wrap = document.createElement('div');
