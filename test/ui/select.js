@@ -1018,6 +1018,8 @@ async function atRandom(t) {
   };
   const states = [BOARD]; // the page after each change
   const note = async () => {
+    // A group grows with its notes a moment after they did.
+    await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
     const now = await h.text();
     if (now === states.at(-1)) return false;
     states.push(now);

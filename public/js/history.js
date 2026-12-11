@@ -79,6 +79,19 @@ function record(label) {
   return isBack ? null : step;
 }
 
+/** What changes by itself right after a step belongs to that step: a group that grows with its
+ *  notes, say. Nobody should have to undo that by itself. */
+function absorb() {
+  if (!page || showing) return;
+  const now = writeDown(page.now);
+  if (isSame(page.now, now)) return;
+  const [last, next] = [page.past.at(-1), page.future.at(-1)];
+  if (last) last.size = sizeOf(Object.assign(last, { after: now }));
+  if (next) next.size = sizeOf(Object.assign(next, { before: now }));
+  page.now = now;
+}
+on('adjust', absorb);
+
 // The oldest steps go first, beginning with the page that was not opened for the longest time.
 function forget() {
   if (page.past.length > MAX_STEPS) page.past.shift();
@@ -96,6 +109,7 @@ on('change', (change) => {
   const step = record(change.label);
   const { name } = page;
   nudged = false;
+  queueMicrotask(absorb); // when the other modules are done with this change, too
   if (!step) return;
   // For a message with an Undo button (see deleteBoxes), which can be taken away again.
   change.undo = () => { if (page?.name === name) takeBack(step); };
