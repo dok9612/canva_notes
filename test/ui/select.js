@@ -79,11 +79,10 @@ function tools(t) {
       await page.keyboard.press('Escape');
       for (const id of list) await h.click(await h.spot(id), 'Shift');
     },
-    /** A spot in a box with nothing to click on: near its bottom right corner. */
+    /** A spot in a box with nothing to click on: right of the text, away from the edges. */
     async spot(id) {
       const r = await page.locator(t.boxSel(id)).boundingBox();
-      const z = parseInt(await page.locator('#zoom-level').innerText(), 10) / 100;
-      return { x: r.x + r.width - 14 * z, y: r.y + r.height - 6 * z };
+      return { x: r.x + r.width * 0.85, y: r.y + r.height / 2 };
     },
     /** The open page as it would be saved now. */
     text: () => page.evaluate(async () => (await import('/js/save.js')).pageText()),
@@ -794,6 +793,7 @@ async function steps(t) {
   const first = await t.editorText();
   await page.keyboard.press('Escape');
   await page.locator('.box[data-id="c"] .md').click();
+  await page.keyboard.press('End');
   await page.keyboard.type(' four');
   await page.keyboard.press('Escape');
   const twice = await h.text();
@@ -1045,6 +1045,9 @@ async function atRandom(t) {
   const at = `seed ${seed}: ${log.join(', ')}`;
   check(`60 random actions changed the page ${states.length - 1} times`, states.length > 30, at);
   await t.shot('random-end');
+
+  // The last press may have been in an embedded file, which then has the keyboard.
+  await page.locator('#scroller').focus();
 
   // Back through the page as it was after each change. (Some quick ones are one step together.)
   const walk = async (combo, button, list) => {
