@@ -613,15 +613,35 @@ describe('export', () => {
     assert.equal(s.has('Evil.md'), false);
   });
 
-  test('a download that is stopped half way does no harm', async () => {
+  test('a file that cannot be read is named before the download begins', { skip: !process.getuid?.() }, () => withServer({ 'A.md': '![](assets/locked.png)', 'B.md': 'b', 'assets/locked.png': 'x' }, async (other) => {
+    fs.chmodSync(path.join(other.vault, 'assets/locked.png'), 0);
+    for (const query of ['', '?page=A']) {
+      const res = await other.fetch(`/api/export${query}`);
+      assert.equal(res.status, 500);
+      assert.match((await res.json()).error, /“assets\/locked\.png” cannot be read/);
+    }
+    assert.deepEqual(Object.keys(await unzip(await other.export('?page=B'))), ['B.md']);
+  }));
+
+  test('a download that is stopped half way ends there, and lets go of the file', () => withServer({ 'A.md': 'a', 'assets/big.bin': noise(12 * 1024 * 1024) }, async (other) => {
     for (let i = 0; i < 5; i++) {
       await new Promise((resolve, reject) => {
-        http.get(`${s.base}/api/export`, (res) => { res.once('data', () => { res.destroy(); resolve(); }); res.on('error', () => {}); }).on('error', reject);
+        http.get(`${other.base}/api/export`, (res) => {
+          let got = 0;
+          res.on('data', (chunk) => { got += chunk.length; if (got > 1e6) { res.destroy(); resolve(); } });
+          res.on('error', () => {});
+        }).on('error', reject);
       });
     }
-    assert.equal((await unzip(await s.export()))['assets/big.bin'].length, 5 * 1024 * 1024);
-    assert.ok(!/Export failed|Error/.test(s.output()), s.output());
-  });
+    const count = (words) => other.output().split(words).length - 1;
+    for (const end = Date.now() + 5000; count('let go') < 5 && Date.now() < end;) await sleep(20);
+    assert.deepEqual([count('took up'), count('let go')], [5, 5]);
+    assert.ok(!/Export failed|Error/.test(other.output()), other.output());
+    assert.equal((await unzip(await other.export()))['assets/big.bin'].length, 12 * 1024 * 1024);
+  }, inside(`
+    const fs = require('node:fs');
+    const { createReadStream } = fs;
+    fs.createReadStream = (...args) => { console.log('took up'); return createReadStream(...args).on('close', () => console.log('let go')); };`)));
 });
 
 // ---------------------------------------------------------------------------
