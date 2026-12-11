@@ -30,6 +30,7 @@ export const state = {
 // 'unmount'  record     a box was taken off the canvas
 // 'adjust'              the page changed by itself (a group grew with a note): no step for undo
 // 'page'     { name }   a page was opened (its boxes are mounted)
+// 'renamed'  { from, to }  the open page has a new id: it was renamed or moved (state.current is the new one)
 // 'external'            the open page's boxes were brought in line with a change made elsewhere
 // 'settings' settings   settings were loaded or changed
 // 'zoom'     z          the canvas zoom changed
