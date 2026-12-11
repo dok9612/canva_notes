@@ -35,8 +35,8 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"
     restart: unless-stopped
 
-    # The app needs to write to the notes folder and to /tmp (while it unpacks an import),
-    # and needs no special rights at all.
+    # The app writes to the notes folder and nowhere else, and needs no special rights at
+    # all. (/tmp is only there because programs expect to have one.)
     read_only: true
     tmpfs:
       - /tmp

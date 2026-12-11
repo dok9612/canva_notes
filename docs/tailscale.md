@@ -118,7 +118,11 @@ scripts/phone.sh --port 4848
 
 ### "Forbidden host" (403)
 
-Names that end in `.ts.net` always work, unless Canvas Notes was started with `--no-tailscale`. To use a name of your own, start it with `--allow-host notes.example.com`, or in Docker put `ALLOWED_HOSTS=notes.example.com` in `.env`.
+Open the address exactly as `scripts/phone.sh status` shows it: it starts with `https://` and ends in `.ts.net`. If Canvas Notes was started with `--no-tailscale`, leave that out.
+
+If the page asks for an up-to-date browser, update the phone: an iPhone or iPad needs iOS 16.4 or newer. With a password set, older ones work too.
+
+To use a name of your own, start Canvas Notes with `--allow-host notes.example.com`, or in Docker put `ALLOWED_HOSTS=notes.example.com` in `.env`.
 
 ### Something else already uses the address
 

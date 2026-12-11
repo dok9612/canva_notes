@@ -117,7 +117,7 @@ Docker says "port is already allocated" or "address already in use". Choose anot
 
 ### "Forbidden host" (403)
 
-You opened the app under a name it does not know, such as `http://nas.local:4747`. Add the name to `.env`, without the port: `ALLOWED_HOSTS=nas.local`. Then run `docker compose up -d`. This check keeps other websites from reaching your notes through your browser. Plain addresses such as `192.168.1.20`, and names that end in `.ts.net`, always work.
+You opened the app under a name it does not know, such as `http://nas.local:4747`. Add the name to `.env`, without the port: `ALLOWED_HOSTS=nas.local`. Then run `docker compose up -d`. This check keeps other websites from reaching your notes through your browser. Plain addresses such as `192.168.1.20` always work, and so does the `https://` address that Tailscale gives you.
 
 ### Changes made in another program do not show up
 
