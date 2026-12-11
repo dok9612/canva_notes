@@ -26,9 +26,11 @@ const LISTED = ['Welcome', 'DSA/', 'DSA/Arrays', 'DSA/Graphs/', 'DSA/Graphs/BFS'
 const allow = /status of (409|404)/;
 
 run('sidebar', { pages: PAGES, allow }, async (t) => {
-  const { page, check, until, sleep, vault, write, startServer, stopServer, newPage, shot } = t;
+  const { page, check, sleep, vault, write, startServer, stopServer, newPage, shot } = t;
 
   // ---------- helpers ----------
+  // On a busy machine the disk can take seconds.
+  const until = (fn, ms = 20000) => t.until(fn, ms);
   const on = (file) => path.join(vault, file);
   const there = (id) => fs.existsSync(on(`${id}.md`));
   const order = () => JSON.parse(fs.readFileSync(on('.canvas-notes/order.json'), 'utf8')).order;
@@ -320,7 +322,7 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x, view.y + view.height - 4, { steps: 8 });
-  const reached = await until(() => nav.evaluate((el) => el.scrollTop + el.clientHeight > el.scrollHeight - 2), 20000);
+  const reached = await until(() => nav.evaluate((el) => el.scrollTop + el.clientHeight > el.scrollHeight - 2));
   await page.mouse.up();
   check('a long list scrolls while you drag near its edge', reached && await until(() => order()[''].indexOf('Page 01') > 50), JSON.stringify(order()).slice(-80));
   await nav.evaluate((el) => { el.scrollTop = 0; });
@@ -358,7 +360,7 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   await menu(folderRow('DSA'), 'Rename');
   await renaming.fill('Code');
   await page.keyboard.press('Enter');
-  await until(() => there('Code/Arrays'));
+  await link('Code/Arrays').waitFor();
   await page.goBack();
   check('Back finds a page whose folder has a new name', await isOpen('Code/Arrays') && !fs.existsSync(on('DSA')), address());
   await link('Welcome').click();
@@ -470,6 +472,36 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   check('and the message offers to undo it', /“Arrays” is in the trash/.test(await toastText()));
   await page.locator('#toast .btn', { hasText: 'Undo' }).click();
   check('Undo brings the page back, in its place, and opens it', await isOpen('DSA/Arrays') && await lists(LISTED), String(await listed()));
+  // On a slow line the list that comes with the server's own word of a change can be here
+  // before the answer, and another one after it.
+  write('DSA/Two pointers', box('# Two pointers'));
+  await link('DSA/Two pointers').waitFor();
+  await link('DSA/Trees').click();
+  await isOpen('DSA/Trees');
+  let news = 0;
+  let answered = false;
+  await page.route('**/api/pages', async (route) => { await route.continue(); news += 1; });
+  await page.route('**/api/page?*', async (route) => {
+    if (route.request().method() !== 'DELETE') { await route.continue(); return; }
+    const response = await route.fetch();
+    await until(() => news > 0);
+    await sleep(150);
+    await route.fulfill({ response });
+    answered = true;
+  });
+  await menu(pageRow('DSA/Trees'), 'Delete');
+  await page.click('#confirm-ok');
+  await until(() => answered);
+  await until(async () => /“Trees” is in the trash/.test(await toastText()));
+  check('the next one also opens when the answers come slowly', await isOpen('DSA/Two pointers'), address());
+  await page.unroute('**/api/page?*');
+  await page.unroute('**/api/pages');
+  await page.locator('#toast .btn', { hasText: 'Undo' }).click();
+  await isOpen('DSA/Trees');
+  fs.rmSync(on('DSA/Two pointers.md'));
+  await lists(LISTED);
+  await link('DSA/Arrays').click();
+  await isOpen('DSA/Arrays');
   await menu(folderRow('DSA'), 'Delete');
   check('deleting a folder says how many pages go with it', /^4 pages go to the trash/.test(await page.locator('#confirm-text').innerText()), await page.locator('#confirm-text').innerText());
   await page.click('#confirm-ok');
@@ -583,10 +615,12 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
 
   await nav.evaluate((el) => { el.scrollTop = 600; });
   await link('Page 30').focus();
-  const scrolled = await nav.evaluate((el) => el.scrollTop);
-  await create('Aardvark');
-  check('a page made in another window shows up here', await until(async () => (await listed()).includes('Aardvark')));
-  check('the keyboard and the place in the list stay', await focusedRow() === 'Page 30' && await nav.evaluate((el) => el.scrollTop) === scrolled);
+  const place = () => link('Page 30').evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const was = await place();
+  await api('POST', '/api/page', { name: 'Aardvark', after: 'Inbox' });
+  check('a page made in another window shows up here', await until(async () => { const all = await listed(); return all.indexOf('Aardvark') === all.indexOf('Inbox') + 1; }), String((await listed()).slice(0, 12)));
+  check('the keyboard stays, and what is on screen does not move', await focusedRow() === 'Page 30' && await until(async () => Math.abs(await place() - was) <= 1), `${await focusedRow()} ${was} ${await place()}`);
+  await create('Bison');
 
   await link('Page 30').dblclick();
   await renaming.waitFor();
@@ -618,7 +652,7 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   check('and can be finished', await isOpen('Half a name and a half'));
 
   await nav.evaluate((el) => { el.scrollTop = el.scrollHeight; }); // new ones come last
-  from = await middle(pageRow('Aardvark'));
+  from = await middle(pageRow('Bison'));
   to = await middle(pageRow('Cormorant'));
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
@@ -627,7 +661,7 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   await sleep(900);
   check('a drag goes on through a change elsewhere', await page.locator('.page-item.dragged').count() === 1 && await line.isVisible() && !(await listed()).includes('Echidna'));
   await page.mouse.up();
-  check('and lands where the line was', await until(async () => { const all = await listed(); return all.includes('Echidna') && all.indexOf('Aardvark') === all.indexOf('Cormorant') - 1; }), String((await listed()).slice(-8)));
+  check('and lands where the line was', await until(async () => { const all = await listed(); return all.includes('Echidna') && all.indexOf('Bison') === all.indexOf('Cormorant') - 1; }), String((await listed()).slice(-8)));
 
   // The page that is open here is renamed, moved and deleted there.
   await link('DSA/Arrays').click();

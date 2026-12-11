@@ -73,9 +73,12 @@ export function enableTrash({ restore }) {
     (next?.querySelectorAll('button')[which] || done).focus();
   }
 
+  // Drawn anew only if something in it changed: a button must not go away under the pointer
+  // because somebody is writing on another device.
   async function refresh() {
+    const was = JSON.stringify(items);
     ({ items } = await api.trash());
-    show();
+    if (JSON.stringify(items) !== was) show();
   }
 
   // Afterwards the list is shown as it is then, whatever came of it.

@@ -47,8 +47,10 @@ async function takeList(ticket, list) {
   if (open && !times.has(open)) {
     const to = await findAgain(open, times);
     if (ticket < taken) return;
-    if (!to) nextUp = neighbourOf(tree, { type: 'page', id: open }, (id) => times.has(id));
-    else if (state.current === open) follow({ kind: 'page', from: open, to });
+    if (to && state.current === open) follow({ kind: 'page', from: open, to });
+    // Two lists can come one after the other before the next page opens. Only the tree from
+    // before them still says what was beside this one.
+    if (!to && written.has(open)) nextUp = neighbourOf(tree, { type: 'page', id: open }, (id) => times.has(id));
   }
   taken = Math.max(taken, ticket);
   ({ tree, folders, pages: state.pages } = list);
