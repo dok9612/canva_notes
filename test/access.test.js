@@ -373,6 +373,19 @@ describe('other websites', () => {
     });
   }
 
+  // Pictures, films and frames in a note are asked for by the app's own page. A few that lead
+  // to the stream of events would take every connection the browser has for the app.
+  test('nor a picture, a film or a frame in a note', async () => {
+    for (const dest of ['image', 'audio', 'video', 'track', 'script', 'style', 'iframe', 'embed', 'object']) {
+      for (const where of ['/api/events', '/api/export', '/api/pages']) {
+        const r = await s.ask('GET', where, { headers: { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Dest': dest } });
+        assert.equal(r.status, 403, `${where} as ${dest}`);
+      }
+    }
+    const link = await s.ask('GET', '/api/export', { headers: { ...PAGE_VIEW, 'Sec-Fetch-Site': 'same-origin' } });
+    assert.equal(link.status, 200, 'a link to a download still works');
+  });
+
   test('a change with nothing to say where it comes from is refused', async () => {
     const r = await s.ask('PUT', '/api/page?name=Secret', { body: { content: 'x' } });
     assert.equal(r.status, 403);

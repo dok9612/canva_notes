@@ -85,4 +85,6 @@ export const api = {
 };
 
 export const fileUrl = (rel) => `/files/${rel.split('/').map(encodeURIComponent).join('/')}`;
-export const embedUrl = (rel) => `/embed/${rel.split('/').map(encodeURIComponent).join('/')}`;
+// A frame shows files of the notes only: ".." may not lead out of them, to the app's own addresses.
+export const embedUrl = (rel) => `/embed/${rel.split('/')
+  .reduce((way, part) => (part === '..' ? way.slice(0, -1) : [...way, encodeURIComponent(part)]), []).join('/')}`;

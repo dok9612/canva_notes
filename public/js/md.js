@@ -302,6 +302,8 @@ function enhance(root, { onTask } = {}) {
   for (const el of root.querySelectorAll('img[src], video[src], audio[src], source[src]')) {
     const src = el.getAttribute('src');
     if (isRelative(src)) el.setAttribute('src', `/files/${src}`);
+    // Nothing of the app's own: a few of these would hold the connections that saving needs.
+    if (el.src.startsWith(`${location.origin}/api/`)) el.removeAttribute('src');
     if (el.tagName === 'IMG') { el.loading = 'lazy'; el.draggable = false; }
   }
 }
