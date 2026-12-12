@@ -58,7 +58,7 @@
 .cm-editor .md-url { color: var(--muted); text-decoration: none; }
 .cm-editor .md-code, .cm-editor .md-math { font-family: var(--mono); font-size: .88em; }
 .cm-editor .md-code { border-radius: 4px; background: var(--code); box-shadow: 0 0 0 1px var(--line); }
-.cm-editor .md-highlight:not(.md-mark) { background: var(--mark); color: var(--text); }
+.cm-editor .md-highlight:not(.md-mark) { background: var(--marker); color: var(--text); }
 .cm-editor .md-mark { color: var(--muted); font-weight: 400; text-decoration: none; }
 .tok-escape { color: var(--tok-number); }
 

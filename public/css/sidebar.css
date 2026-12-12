@@ -127,12 +127,14 @@
 }
 .search-hit:hover { background: var(--hover); }
 .search-hit:focus-visible, .more-hits:focus-visible { outline-offset: -2px; color: var(--text); }
-.search-hit mark { background: var(--mark); color: var(--text); border-radius: 3px; }
+.search-hit mark { background: var(--marker); color: var(--text); border-radius: 3px; }
 .more-hits {
   padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--accent); font-size: .867rem; cursor: pointer;
 }
 .more-hits:hover { text-decoration: underline; }
-::highlight(found) { background-color: var(--mark); color: var(--text); }
+/* (The same colours, written out: with a var() here, the browser would style all that is in a
+   box again each time it styles the box.) */
+::highlight(found) { background-color: light-dark(#ffe794, #706028); color: light-dark(#1f2328, #ececea); }
 
 /* ---------- the folders and the name of the open page ---------- */
 .page-name { flex: 1; display: flex; flex-wrap: wrap; align-items: center; min-width: 0; container: page-name / inline-size; }

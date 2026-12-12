@@ -19,7 +19,7 @@
   --soft-l: #ecebfb;      --soft-d: #302d44;
   --code-l: #f4f4f6;      --code-d: #181817;
   --danger-l: #b92828;    --danger-d: #ff8a80;
-  --mark-l: #ffe794;      --mark-d: #706028;
+  --marker-l: #ffe794;    --marker-d: #706028;
   --tok-keyword-l: #7440d0; --tok-keyword-d: #d2a8ff;
   --tok-string-l: #0a6e3d;  --tok-string-d: #7ee787;
   --tok-number-l: #0550ae;  --tok-number-d: #79c0ff;
@@ -50,14 +50,14 @@
 :root {
   --bg: var(--bg-d); --panel: var(--panel-d); --text: var(--text-d); --muted: var(--muted-d);
   --line: var(--line-d); --dot: var(--dot-d); --accent: var(--accent-d); --on-accent: var(--on-accent-d);
-  --soft: var(--soft-d); --code: var(--code-d); --danger: var(--danger-d); --field: var(--field-d); --mark: var(--mark-d);
+  --soft: var(--soft-d); --code: var(--code-d); --danger: var(--danger-d); --field: var(--field-d); --marker: var(--marker-d);
   --tok-keyword: var(--tok-keyword-d); --tok-string: var(--tok-string-d); --tok-number: var(--tok-number-d);
   --tok-comment: var(--tok-comment-d); --tok-title: var(--tok-title-d); --tok-attr: var(--tok-attr-d);
 }
 :root[data-theme="light"] {
   --bg: var(--bg-l); --panel: var(--panel-l); --text: var(--text-l); --muted: var(--muted-l);
   --line: var(--line-l); --dot: var(--dot-l); --accent: var(--accent-l); --on-accent: var(--on-accent-l);
-  --soft: var(--soft-l); --code: var(--code-l); --danger: var(--danger-l); --field: var(--field-l); --mark: var(--mark-l);
+  --soft: var(--soft-l); --code: var(--code-l); --danger: var(--danger-l); --field: var(--field-l); --marker: var(--marker-l);
   --tok-keyword: var(--tok-keyword-l); --tok-string: var(--tok-string-l); --tok-number: var(--tok-number-l);
   --tok-comment: var(--tok-comment-l); --tok-title: var(--tok-title-l); --tok-attr: var(--tok-attr-l);
 }
@@ -65,7 +65,7 @@
   :root[data-theme="system"] {
     --bg: var(--bg-l); --panel: var(--panel-l); --text: var(--text-l); --muted: var(--muted-l);
     --line: var(--line-l); --dot: var(--dot-l); --accent: var(--accent-l); --on-accent: var(--on-accent-l);
-    --soft: var(--soft-l); --code: var(--code-l); --danger: var(--danger-l); --field: var(--field-l); --mark: var(--mark-l);
+    --soft: var(--soft-l); --code: var(--code-l); --danger: var(--danger-l); --field: var(--field-l); --marker: var(--marker-l);
     --tok-keyword: var(--tok-keyword-l); --tok-string: var(--tok-string-l); --tok-number: var(--tok-number-l);
     --tok-comment: var(--tok-comment-l); --tok-title: var(--tok-title-l); --tok-attr: var(--tok-attr-l);
   }
@@ -86,7 +86,7 @@
     --code: light-dark(var(--code-l), var(--code-d));
     --danger: light-dark(var(--danger-l), var(--danger-d));
     --field: light-dark(var(--field-l), var(--field-d));
-    --mark: light-dark(var(--mark-l), var(--mark-d));
+    --marker: light-dark(var(--marker-l), var(--marker-d));
     --tok-keyword: light-dark(var(--tok-keyword-l), var(--tok-keyword-d));
     --tok-string: light-dark(var(--tok-string-l), var(--tok-string-d));
     --tok-number: light-dark(var(--tok-number-l), var(--tok-number-d));
@@ -314,7 +314,7 @@ select { padding: 5px 8px; border: 1px solid var(--field); border-radius: 8px; b
 .md blockquote { padding: .1em 0 .1em 1em; border-inline-start: 3px solid var(--line); color: var(--muted); }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
 .md img, .md video { max-width: 100%; height: auto; border-radius: 6px; vertical-align: middle; }
-.md mark { background: var(--mark); color: var(--text); border-radius: 3px; padding: 0 .15em; }
+.md mark { background: var(--marker); color: var(--text); border-radius: 3px; padding: 0 .15em; }
 .md mark a { color: inherit; }
 .md kbd {
   font: .85em ui-monospace, Menlo, monospace; padding: .1em .4em; border: 1px solid var(--line);

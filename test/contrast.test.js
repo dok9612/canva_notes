@@ -47,7 +47,7 @@ for (const [theme, letter, css] of [['light', 'l', plain], ['dark', 'd', plain],
     need(4.5, ['text', 'muted', ...Object.keys(c).filter((name) => name.startsWith('tok-'))], { ...pick('code'), 'the line of the cursor': activeLine });
     need(4.5, Object.keys(c).filter((name) => name.startsWith('tok-')), { 'the same word elsewhere': sameWord });
     for (const name of ['accent', 'danger']) need(4.5, [name], { 'its button, pointed at': mix(c[name], hover, c.bg), 'its button on a label, pointed at': mix(c[name], hover, c.soft) });
-    need(4.5, ['text'], pick('mark'));
+    need(4.5, ['text'], pick('marker'));
     need(4.5, ['on-accent'], pick('accent'));
     need(4.5, ['bg'], pick('text')); // messages
 
@@ -73,6 +73,11 @@ test('more contrast is more', () => {
       assert.ok(contrast(color, usual.bg) > 1.4 * contrast(usual[name], usual.bg), `${name}-${letter}`);
     }
   }
+});
+
+test('words that were found have the colours of marked text', () => {
+  const both = (name) => ['l', 'd'].map((letter) => new RegExp(`--${name}-${letter}: (#[0-9a-f]{6});`).exec(plain)[1]).join(', ');
+  assert.ok(read('css/sidebar.css').includes(`::highlight(found) { background-color: light-dark(${both('marker')}); color: light-dark(${both('text')}); }`));
 });
 
 // It loads nothing that is behind the password, so it has its own copy.
