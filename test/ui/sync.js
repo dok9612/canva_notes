@@ -193,6 +193,45 @@ async function ownMoves(t) {
 }
 
 // ---------- two devices ----------
+// Several files are added, and all but the first take a while to upload.
+async function slowFiles(t) {
+  const [laptop, phone] = await devices(t, 'Album');
+  let arrive; // lets the uploads that wait go on
+  let sent = 0;
+  await laptop.page.route('**/api/asset?*', async (route) => {
+    sent += 1;
+    if (sent % 3 !== 1) await new Promise((resolve) => { const before = arrive; arrive = () => { before?.(); resolve(); }; });
+    await route.continue();
+  });
+  const add = (...names) => laptop.page.evaluate(`(async () => {
+    const { addFiles } = await import('/js/files.js');
+    window.adding = addFiles(${JSON.stringify(names)}.map((name) => new File([name], name)));
+  })()`);
+  const everythingArrives = async () => {
+    for (let i = 0; i < 2; i += 1) { await t.until(() => arrive); const go = arrive; arrive = null; go(); }
+    await laptop.page.evaluate(() => window.adding);
+  };
+  const linksOn = (d) => d.texts().then((texts) => texts.flatMap((text) => text.match(/\w+(?=\.zip\))/g) || []).join());
+
+  await add('one.zip', 'two.zip', 'three.zip');
+  await t.until(async () => await linksOn(laptop) === 'one');
+  t.check('a file that was added is saved while the next ones are on their way', await t.until(() => /one\.zip/.test(t.read('Album')), 4000), t.read('Album'));
+  await phone.write('a', ' from the phone');
+  await t.until(async () => (await laptop.text('a')).includes('from the phone'));
+  t.check('it stays when something changes elsewhere meanwhile', await linksOn(laptop) === 'one', await linksOn(laptop));
+  await everythingArrives();
+  t.check('then all of them are there, on both devices', await t.until(async () => await linksOn(laptop) === 'one,two,three' && await linksOn(phone) === 'one,two,three'), t.read('Album'));
+
+  await add('four.zip', 'five.zip', 'six.zip');
+  await t.until(async () => await linksOn(laptop) === 'one,two,three,four');
+  await laptop.page.evaluate(() => { location.hash = '#/page/Elsewhere'; });
+  await laptop.isOn('Elsewhere');
+  await everythingArrives();
+  t.check('files go to the page they were added to, also when another one is open by then', await t.until(() => /one[^]*two[^]*three[^]*four[^]*five[^]*six/.test(t.read('Album'))), t.read('Album'));
+  t.check('and not to the one that is open', !(await linksOn(laptop)) && !/zip/.test(t.read('Elsewhere')), t.read('Elsewhere'));
+  await Promise.all([laptop.close(), phone.close()]);
+}
+
 async function merging(t) {
   const [laptop, phone] = await devices(t, 'Shared');
   await laptop.write('a', ' from the laptop');
@@ -1033,7 +1072,7 @@ async function soak(t) {
 }
 
 // ---------- running them ----------
-const scenarios = { saves, switching, ownMoves, merging, conflicts, deletions, inHand, onDisk, movedElsewhere, deletedElsewhere, offline, serverAway, crash, closing, putAway, deadLine, manyTabs, status, soak };
+const scenarios = { saves, switching, ownMoves, slowFiles, merging, conflicts, deletions, inHand, onDisk, movedElsewhere, deletedElsewhere, offline, serverAway, crash, closing, putAway, deadLine, manyTabs, status, soak };
 const only = process.env.ONLY?.split(',');
 
 const three = (a, b, c) => [box('a', 100, 100, a), box('b', 100, 200, b), ...(c ? [box('c', 100, 400, c)] : [])].join('\n');
@@ -1047,6 +1086,7 @@ run('sync', {
     Here: box('h', 100, 100, 'Here'),
     There: box('t', 100, 100, 'There'),
     Draft: box('a', 100, 100, 'Draft'),
+    Album: box('a', 100, 100, 'Pictures'),
     Shared: three('Apples', 'Bread', 'Corn'),
     Conflict: [box('a', 100, 100, 'Meet'), box('b', 100, 300, 'Other')].join('\n'),
     Deletions: three('First', 'Second', 'Third'),

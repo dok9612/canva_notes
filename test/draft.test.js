@@ -222,6 +222,31 @@ describe('a box in somebody\'s hand', () => {
   });
 });
 
+describe('a box that was just added', () => {
+  it('stays on the canvas, even if nobody has said yet that it is there', () => {
+    const draft = open(PAGE);
+    const live = [...structuredClone(PAGE), note('n', 'New', { y: 600 })];
+    d.learn(draft, theyHave(change(PAGE, 'b', { text: 'Two from elsewhere' })));
+    const { boxes, changed, waiting } = d.toShow(draft, live);
+    assert.deepEqual([boxes.map((b) => b.text), changed, waiting], [['One', 'Two from elsewhere', 'New'], true, false]);
+    assert.equal(boxes[2], live[2]);
+    d.wasShown(draft, boxes);
+    assert.equal(d.isSaved(draft), true, 'it is not taken in behind anybody\'s back');
+    d.take(draft, boxes); // now they have
+    assert.deepEqual(draft.next.map((b) => b.id), ['a', 'b', 'n']);
+    d.learn(draft, theyHave(PAGE));
+    assert.deepEqual(d.toShow(draft, boxes).boxes.map((b) => b.id), ['a', 'b', 'n']);
+  });
+
+  it('goes to a page that is not open any more, whatever happened to that', () => {
+    const draft = open(PAGE);
+    d.add(draft, note('n', 'New', { y: 600 }));
+    assert.equal(d.isSaved(draft), false);
+    d.learn(draft, theyHave([PAGE[1]]));
+    assert.deepEqual(draft.next.map((b) => b.id), ['b', 'n']);
+  });
+});
+
 describe('keeping a draft', () => {
   it('comes back as it was', () => {
     const draft = open(PAGE);
