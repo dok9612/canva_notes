@@ -144,4 +144,9 @@ run('security', {
   let read = '';
   await quick('thousands of empty lines are turned into Markdown at once', async () => { read = await toMarkdown(`<b>Bold</b><pre>a${lines}b${lines}</pre>`); });
   check('…and the right one', read === `**Bold**\n\n\`\`\`\na${lines}b\n\`\`\``, JSON.stringify(read.slice(0, 40)));
+
+  const boxesIn = (end) => page.evaluate(async (text) => (await import('/js/select.js')).boxesIn(text).length, `<!-- box id=a x=1 y=1 w=1${' a="b"'.repeat(30)}${end}\ntext`);
+  let boxes = null;
+  await quick('a text that is almost that of copied boxes is read at once', async () => { boxes = await boxesIn(' x'); });
+  check('…and is none, but the one without a mistake is', boxes === 0 && await boxesIn(' -->') === 1);
 });
