@@ -62,7 +62,7 @@ const APP_CSP = [
 // opaque origin: its scripts run, but it cannot read the app or call the notes API.
 const EMBED_SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads';
 const EMBED_CSP = `sandbox ${EMBED_SANDBOX}; frame-ancestors 'self'`;
-const FILE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src 'self'";
+const FILE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src 'self'; frame-ancestors 'self'";
 
 // ---------- helpers ----------
 class HttpError extends Error {

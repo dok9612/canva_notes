@@ -1177,7 +1177,7 @@ describe('embedded files behind a password', () => {
     const viewed = await other.page(address, { headers: { Host: owner.Host, 'X-Forwarded-For': '100.64.0.66', 'X-Forwarded-Proto': 'https' } });
     assert.equal(viewed.headers.location, '/login?next=%2Fembed%2Fassets%2Fdemo.html', 'the sign-in page, and no trace of the pass');
 
-    const changed = [address.replace(/~t./, '~tz'), address.replace('.1.', '.0.'), address.replace(/(~t[^/]{60})./, '$1_')];
+    const changed = [address.replace(/~t./, '~tz'), address.replace('.1.', '.0.'), address.replace(/(~t[^/]{60})(.)/, (_all, start, letter) => start + (letter === '_' ? '-' : '_'))];
     for (const bad of changed) assert.equal((await load(other, bad.replace('demo.html', 'app.js'), at('100.64.0.1'))).status, 401, bad);
 
     other.advance(13 * 60 * MINUTE);
@@ -1190,7 +1190,7 @@ describe('embedded files behind a password', () => {
     assert.equal((await load(other, again, at('100.64.0.1'))).status, 401, 'signed out');
   });
 
-  test('a new password ends the passes too, and without a password the address works as before', async (t) => {
+  test('a new password ends the passes too, and without a password an old address still leads to the file', async (t) => {
     const own = await start(t, { vault: embedVault() });
     const script = (await passFor(own, await signedIn(own))).replace('demo.html', 'app.js');
     assert.equal((await load(own, script)).status, 200);
@@ -1201,7 +1201,9 @@ describe('embedded files behind a password', () => {
     own.advance(5000);
     assert.equal((await load(own, script)).status, 200);
     assert.equal((await load(own, '/embed/assets/app.js')).status, 200);
-    assert.equal((await own.ask('GET', '/embed/assets/demo.html', { headers: frame(own) })).status, 200);
+    const page = await own.ask('GET', script.replace('app.js', 'demo.html'), { headers: frame(own) });
+    assert.match(page.headers.location, /^\/embed\/~o[\w-]{43}\/assets\/demo\.html$/);
+    assert.ok((await own.ask('GET', page.headers.location, { headers: frame(own) })).text.includes('hello'));
   });
 
   test('other files of the signed-in person open without a pass, deep folders too', async () => {
@@ -1223,15 +1225,62 @@ describe('embedded files behind a password', () => {
 describe('files of the notes in a page of another site', () => {
   // Sec-Fetch-Site is not sent to http://192.168.1.20, so there a browser has to be told
   // not to hand these to a foreign <img> or <script>.
-  test('browsers are told to keep them to this app, except what embedded files need', async (t) => {
-    const s = await start(t);
-    fs.writeFileSync(s.file('assets', 'data.js'), 'var x;');
-    const policy = async (where, options) => (await s.ask('GET', where, options)).headers['cross-origin-resource-policy'];
-    for (const where of ['/', '/js/app.js', '/files/assets/data.js', '/files/nothing.png', '/api/pages', '/api/page?name=Secret', '/login/status', '/healthz']) {
-      assert.equal(await policy(where), 'same-origin', where);
+  const policy = async (s, where, options) => (await s.ask('GET', where, options)).headers['cross-origin-resource-policy'];
+  function withFiles() {
+    const vault = newVault();
+    for (const [name, text] of Object.entries({ 'assets/demo.html': 'the embed', 'assets/data.js': 'var x;', 'assets/lib/x.css': 'b{}', 'Box/shared.js': 'var y;' })) {
+      fs.mkdirSync(path.dirname(path.join(vault, name)), { recursive: true });
+      fs.writeFileSync(path.join(vault, name), text);
     }
-    assert.equal(await policy('/embed/assets/data.js'), undefined);
+    return vault;
+  }
+
+  test('browsers are told to keep them to this app', async (t) => {
+    const s = await start(t, { vault: withFiles() });
+    for (const where of ['/', '/js/app.js', '/files/assets/data.js', '/files/nothing.png', '/embed/assets/data.js', '/embed/assets/demo.html', '/api/pages', '/api/page?name=Secret', '/login/status', '/healthz']) {
+      assert.equal(await policy(s, where), 'same-origin', where);
+    }
+    assert.match((await s.ask('GET', '/files/assets/demo.html')).headers['content-security-policy'], /frame-ancestors 'self'/, 'nor may another site show them in a frame');
     assert.equal((await s.ask('GET', '/api/page?name=Secret')).headers['cache-control'], 'no-store', 'notes are not kept in the browser cache');
+  });
+
+  // An embedded file is another site to the browser, like any website. What it asks for next
+  // to itself is told from the rest by a key in its address, which no website knows.
+  test('an embedded file gets a key, and what it loads with that key is let through', async (t) => {
+    const vault = withFiles();
+    let s = await start(t, { vault });
+    const opened = await s.ask('GET', '/embed/assets/demo.html?scheme=dark');
+    assert.equal(opened.status, 302);
+    assert.equal(opened.headers['cache-control'], 'no-store');
+    const address = opened.headers.location;
+    assert.match(address, /^\/embed\/~o[\w-]{43}\/assets\/demo\.html\?scheme=dark$/);
+    const beside = (name) => new URL(name, `http://x${address}`).pathname;
+    const works = async () => {
+      for (const [name, text] of Object.entries({ 'demo.html?scheme=dark': 'the embed', 'data.js': 'var x;', 'lib/x.css': 'b{}', '../Box/shared.js': 'var y;' })) {
+        const r = await s.ask('GET', beside(name));
+        assert.equal(r.status, 200, name);
+        assert.ok(r.text.includes(text), name);
+        assert.equal(r.headers['cross-origin-resource-policy'], undefined, name);
+        assert.equal(r.headers['access-control-allow-origin'], undefined, `${name} can be used, not read`);
+      }
+    };
+    await works();
+
+    const wrong = (name) => beside(name).replace(/(?<=~o)./, (c) => (c === 'A' ? 'B' : 'A'));
+    assert.equal(await policy(s, wrong('data.js')), 'same-origin', 'a made-up key is none');
+    assert.equal((await s.ask('GET', wrong('demo.html'))).headers.location, beside('demo.html'), 'and an embedded file is sent on to the right one');
+    for (const name of ['.canvas-notes/session-secret', '../.canvas-notes/session-secret', '%2e%2e/%2e%2e/%2e%2e/etc/hosts']) {
+      assert.equal((await s.ask('GET', beside(name))).status, 404, `${name} stays closed`);
+    }
+
+    // Pages that were open keep working when the app is started again.
+    await s.stop();
+    s = await start(t, { vault });
+    await works();
+    // With a password it takes a pass.
+    await setPassword(vault, PASSWORD);
+    s.advance(5000);
+    for (const name of ['demo.html', 'data.js']) assert.equal((await s.ask('GET', beside(name))).status, 401, name);
   });
 });
 
