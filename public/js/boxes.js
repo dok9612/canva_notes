@@ -182,7 +182,9 @@ export function duplicateBoxes(ids, { dx = 24, dy = 24 } = {}) {
     mountBox(copy);
   }
   changed('Duplicate');
-  return [...fresh.values()];
+  const copies = [...fresh.values()];
+  emit('copied', copies);
+  return copies;
 }
 
 /** Take a box off the canvas. Changes nothing else: call `changed()` if the person did it. */

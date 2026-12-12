@@ -1,12 +1,12 @@
 // Undo and redo. After every change the page is written down as it would be saved, one text per
 // box. A step is the page before a change and after it; texts that stay the same are shared, so
 // many steps take little room. Each page keeps its own steps for as long as the window is open.
-import { $, announce, on, state, surface } from './core.js';
+import { $, announce, letterOf, on, state, surface } from './core.js';
 import { arrange, boundsOf, rectOf } from './arrange.js';
 import { changed, showBoxes } from './boxes.js';
 import { activeEditor, commitEditing } from './editor.js';
 import { parsePage, serializeBoxes } from './format.js';
-import { inView, isTyping, letterOf, reveal } from './select.js';
+import { inView, isTyping, reveal } from './select.js';
 
 const MAX_STEPS = 200; // for one page
 const MAX_TEXT = 20_000_000; // characters, in the steps of all pages together
@@ -218,13 +218,16 @@ function showButton(button, word, keys, step) {
 function showButtons() {
   const focused = document.activeElement;
   showButton(undoButton, 'Undo', 'Cmd+Z', page.past.at(-1));
-  showButton(redoButton, 'Redo', 'Shift+Cmd+Z', page.future.at(-1));
+  showButton(redoButton, 'Redo', 'Shift+Cmd+Z', activeEditor()?.canRedo() ? { label: 'Typing' } : page.future.at(-1));
   // A button that goes out of use hands the focus to its neighbour.
   if (focused === undoButton && undoButton.disabled) redoButton.focus();
   else if (focused === redoButton && redoButton.disabled) undoButton.focus();
 }
-undoButton.addEventListener('click', undo);
-redoButton.addEventListener('click', redo);
+on('edited', () => { if (page) showButtons(); });
+// In an open note they do what the keys do there, a little at a time. When nothing is left to
+// take back in it, they go on with the page.
+undoButton.addEventListener('click', () => { if (!activeEditor()?.undo()) undo(); });
+redoButton.addEventListener('click', () => { if (!activeEditor()?.redo()) redo(); });
 // The focus stays where it is, so that keys go on working on the canvas.
 $('undo-redo').addEventListener('mousedown', (e) => e.preventDefault());
 

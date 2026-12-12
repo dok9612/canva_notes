@@ -6,7 +6,8 @@
 // All that shows is drawn from the data, in draw(), so undo, a reload and a change made on
 // another device need nothing of their own.
 import {
-  $, GROUP_HEAD as HEAD, GROUP_MAX, GROUP_MIN_W, GROUP_PAD as PAD, TOP_GAP, announce, emit, newId, on, scroller, state, surface,
+  $, GROUP_HEAD as HEAD, GROUP_MAX, GROUP_MIN_W, GROUP_PAD as PAD, TOP_GAP, announce, emit, letterOf, newId, on, scroller, state,
+  surface,
 } from './core.js';
 import { clientToSurface, fitSurface, place } from './canvas.js';
 import { arrange, beginMove, boundsOf, rectOf } from './arrange.js';
@@ -477,10 +478,7 @@ menuParts.push((box) => (box.type === 'group' ? [] : [{ label: 'Put in a new gro
 
 // Cmd+G (or Ctrl+G) groups the selected boxes, or else the one that has the focus.
 document.addEventListener('keydown', (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
-  // On a keyboard set to another alphabet the key is known by its place.
-  const letter = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : e.code.replace('Key', '').toLowerCase();
-  if (letter !== 'g') return;
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || letterOf(e) !== 'g') return;
   if (e.target.closest?.('input, textarea, [contenteditable], dialog')) return;
   const focused = document.activeElement?.closest?.('.box')?.dataset.id;
   const ids = state.selected.size ? [...state.selected] : focused ? [focused] : [];
@@ -529,6 +527,7 @@ function rename(box, click = null) {
     closeTitle(record);
     if (keepFocus) record.title.focus({ preventScroll: true });
     if (box.title !== before) changed('Rename');
+    emit('edited', { box, byKey: keepFocus });
   };
   // What is typed is saved as it is typed; undo takes the whole change back in one step.
   input.addEventListener('input', () => { box.title = naming.typed = cleanTitle(input.value); markDirty(); });

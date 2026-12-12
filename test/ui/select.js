@@ -477,10 +477,12 @@ async function keys(t) {
   check('…and in a dialog', await h.text() === BOARD && await h.selected() === 'a c');
   await page.keyboard.press('Escape');
   await page.locator('.page-link').first().focus();
-  for (const key of ['Backspace', 'ArrowLeft', 'Meta+a', 'Meta+d', 'Delete']) await h.key(key);
+  for (const key of ['Backspace', 'ArrowLeft', 'Meta+d', 'Delete']) await h.key(key);
   check('…and in the sidebar', await h.text() === BOARD && await h.selected() === 'a c', await h.selected());
   await page.locator('#confirm').waitFor(); // Delete asks whether to delete that page
   await page.keyboard.press('Escape');
+  await h.key('Meta+a');
+  check('…except the one that selects everything', await h.selected() === 'a b c d e', await h.selected());
   await page.locator('.box[data-id="c"] .md').click();
   await page.keyboard.press('Meta+a');
   await page.keyboard.press('Backspace');

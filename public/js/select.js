@@ -1,7 +1,7 @@
 // Selecting several boxes at once. With Shift, Cmd or Ctrl held, a drag draws a rectangle and a
 // click adds a box or takes it out. What is selected is moved, copied and deleted together,
 // with the keyboard or from a small bar next to it.
-import { STEP, TOP_GAP, announce, emit, newId, on, scroller, state, surface } from './core.js';
+import { STEP, TOP_GAP, announce, emit, letterOf, newId, on, scroller, state, surface } from './core.js';
 import { clientToSurface, endedDrag, fitNow, freeSpot } from './canvas.js';
 import { arrange, beginMove, boundsOf, edgeScroller, nudge, rectOf, settle } from './arrange.js';
 import { changed, deleteBoxes, duplicateBoxes, kinds, mountBox, removeBox, selectionParts } from './boxes.js';
@@ -33,10 +33,17 @@ function topmost(ids) {
 
 const isSelected = (id) => state.selected.has(id) || inGroupOf(id, state.selected);
 
+// Escape in a note leaves it selected, but only for the keys that follow: arrows, Delete, Cmd+D.
+// To the pointer it is like any other box: one can select words in it, and a click on empty
+// canvas starts the next note.
+let forKeys = false;
+
 /** Select exactly these boxes. */
-export function setSelection(ids) {
+export function setSelection(ids, onlyForKeys = false) {
   const next = topmost(ids);
-  if (next.length === state.selected.size && next.every((id) => state.selected.has(id))) return;
+  const same = next.length === state.selected.size && next.every((id) => state.selected.has(id));
+  if (same && onlyForKeys === forKeys) return;
+  forKeys = onlyForKeys;
   state.selected.clear();
   for (const id of next) state.selected.add(id);
   emit('select', state.selected);
@@ -80,7 +87,9 @@ on('unmount', ({ box }) => {
 });
 on('page', clearSelection);
 // A box that was dropped into a selected group is selected with it from now on.
-on('change', () => setSelection([...state.selected]));
+on('change', () => setSelection([...state.selected], forKeys));
+on('edited', ({ box, byKey }) => { if (byKey && state.boxes.has(box.id)) setSelection([box.id], true); });
+on('copied', (ids) => setSelection(ids));
 // Opening an editor, whichever way, ends the selection: from there on the keys type text.
 surface.addEventListener('focusin', (e) => { if (e.target.closest('.editor')) clearSelection(); });
 
@@ -88,7 +97,8 @@ surface.addEventListener('focusin', (e) => { if (e.target.closest('.editor')) cl
 function mark({ el, box }) {
   const is = state.selected.has(box.id);
   el.classList.toggle('selected', is);
-  el.classList.toggle('with-group', state.selected.has(box.group));
+  el.classList.toggle('for-keys', is && forKeys);
+  el.classList.toggle('with-group', !forKeys && state.selected.has(box.group));
   el.querySelector('.box-handle')?.setAttribute('aria-pressed', String(is));
 }
 on('paint', mark);
@@ -102,9 +112,6 @@ arrange.companions.push((ids) => {
 });
 
 // ---------- the keyboard, and whose it is ----------
-/** The letter of a key press, also while the keyboard is set to another alphabet. */
-export const letterOf = (e) => (/^[a-z]$/i.test(e.key) ? e.key : (e.code || '').replace(/^Key/, '')).toLowerCase();
-
 const FIELDS = 'textarea, select, input:not([type="checkbox"]), [contenteditable]:not([contenteditable="false"]), .editor';
 /** Whether the person is typing in a field or the editor, or a dialog is open. */
 export const isTyping = (target) => Boolean(target.closest?.(FIELDS) || document.querySelector('dialog[open]'));
@@ -190,8 +197,16 @@ function partOf(el, id) {
 }
 const isOurs = (el) => surface.contains(el) && !el.closest('.editor, [popover]');
 // A selected box can be dragged by its body, links and buttons included. (A finger scrolls.)
-const isGrab = ({ event, held, part, id }) => !held && event.pointerType !== 'touch'
+const isGrab = ({ event, held, part, id }) => !held && !forKeys && event.pointerType !== 'touch'
   && (part === 'body' || part === 'control') && isSelected(id);
+
+/** The boxes that Cmd+D, Cmd+C and Cmd+X are for: the selected ones. Without any, the one that
+ *  has the focus: it was just dragged by its handle, or its menu was open. */
+function meant(target) {
+  const id = boxAt(target);
+  const own = id && !isSelected(id) && (!state.selected.size || partOf(target, id) === 'handle');
+  return own ? [id] : [...state.selected];
+}
 
 scroller.addEventListener('pointerdown', (e) => {
   press = null;
@@ -255,7 +270,7 @@ scroller.addEventListener('click', (e) => {
   const { id, part, moved } = press;
   if (moved) return;
   if (part === 'canvas') {
-    if (!state.selected.size) return; // boxes.js starts a text box there
+    if (!state.selected.size || forKeys) return; // boxes.js starts a text box there
     e.stopPropagation();
     if (endedDrag()) return;
     clearSelection();
@@ -356,7 +371,7 @@ export const deleteSelection = () => { if (state.selected.size) removeSelection(
 export function duplicateSelection() {
   if (!state.selected.size) return;
   const said = describe(state.selected);
-  setSelection(duplicateBoxes(withMembers(state.selected)));
+  duplicateBoxes(withMembers(state.selected)); // and the copies are selected (see "copied")
   announce(`${said} duplicated`);
   focusCanvas();
 }
@@ -372,20 +387,24 @@ function nudgeSelection([dx, dy, way], step) {
 
 // This comes before a box's own keys: Delete on the handle of one selected box deletes them all.
 document.addEventListener('keydown', (e) => {
-  if (e.defaultPrevented || e.isComposing || !state.current || state.busy) return;
-  if (isTaken(e.target) || e.target.closest?.('.sidebar')) return;
+  if (e.defaultPrevented || e.isComposing || !state.current || state.busy || isTaken(e.target)) return;
   const mod = e.metaKey || e.ctrlKey;
   const letter = mod && !e.altKey && !e.shiftKey ? letterOf(e) : '';
   const take = (action) => { e.preventDefault(); e.stopPropagation(); action(); };
+  // Also right after a click on a page in the list. The other keys are for the list there.
   if (letter === 'a') { take(selectAll); return; }
-  if (!state.selected.size) return;
+  if (e.target.closest?.('.sidebar')) return;
+  if (letter === 'd') {
+    const ids = meant(e.target);
+    if (ids.length) take(() => { setSelection(ids); duplicateSelection(); });
+    return;
+  }
+  if (!state.selected.size || mod || e.altKey) return;
 
   const id = boxAt(e.target);
   const part = partOf(e.target, id);
   // The handle of a box that is not selected keeps its keys, for moving just that box.
   if (part === 'handle' && !isSelected(id)) return;
-  if (letter === 'd') { take(duplicateSelection); return; }
-  if (mod || e.altKey) return;
   if (e.key in ARROWS && part !== 'grip') take(() => nudgeSelection(ARROWS[e.key], e.shiftKey ? 1 : STEP));
   else if (e.key === 'Delete' || e.key === 'Backspace') take(deleteSelection);
   else if (e.key === 'Escape') { clearSelection(); saySelection(); }
@@ -398,17 +417,19 @@ document.addEventListener('keydown', (e) => {
 // ---------- copy, cut and paste ----------
 // Boxes are copied as the text a page file has for them: readable Markdown for other programs,
 // and the same boxes again on any page of this one.
-const copies = (e) => state.selected.size && !isTaken(e.target) && document.getSelection().isCollapsed;
+const copied = (e) => (isTaken(e.target) || !document.getSelection().isCollapsed ? [] : meant(e.target));
 for (const type of ['copy', 'cut']) {
   document.addEventListener(type, (e) => {
-    if (!copies(e)) return;
+    const ids = copied(e);
+    if (!ids.length) return;
     e.preventDefault();
-    e.clipboardData.setData('text/plain', serializeBoxes(withMembers(state.selected).map(boxOf)));
-    if (type === 'cut') removeSelection('cut', 'Cut');
-    else announce(`${describe(state.selected)} copied`);
+    e.clipboardData.setData('text/plain', serializeBoxes(withMembers(ids).map(boxOf)));
+    if (type === 'copy') { announce(`${describe(ids)} copied`); return; }
+    setSelection(ids);
+    removeSelection('cut', 'Cut');
   });
   // Safari only sends copy and cut when the page says that there is something to copy.
-  document.addEventListener(`before${type}`, (e) => { if (copies(e)) e.preventDefault(); });
+  document.addEventListener(`before${type}`, (e) => { if (copied(e).length) e.preventDefault(); });
 }
 
 // The line that copied boxes start with, as this app writes it. Text that only looks a little

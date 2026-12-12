@@ -1,11 +1,11 @@
 // Editing a text box's Markdown in place. This file opens and closes the editor and ties it
 // to the app; what it does while you type is in editor/, built on CodeMirror.
-import { on, scroller, state } from './core.js';
+import { emit, on, scroller, state } from './core.js';
 import { fitSurface } from './canvas.js';
 import { changed, removeBox, renderText } from './boxes.js';
 import { addFiles, htmlPageFile, isHtml } from './files.js';
 import { clipboardToMarkdown, contentsOf, htmlFileFromClipboard } from './clip.js';
-import { EditorSelection, EditorState, EditorView, forceParsing } from '../vendor/codemirror.mjs';
+import { EditorSelection, EditorState, EditorView, forceParsing, historyKeymap, undo } from '../vendor/codemirror.mjs';
 import { pasteCode } from './editor/code.js';
 import { codeBlockAt } from './editor/note.js';
 import { sourceOffset } from './editor/place.js';
@@ -15,6 +15,7 @@ import { applySettings, extensions } from './editor/setup.js';
 // The box being edited and its editor.
 let open = null;
 const isOpen = () => open && state.editing === open.box.id && open.view.dom.isConnected;
+const redo = historyKeymap.find(({ key }) => key === 'Mod-y').run;
 
 /** The text being edited, as other modules may use it (a file dropped into it, say). */
 export function activeEditor() {
@@ -43,6 +44,10 @@ export function activeEditor() {
       const pos = view.posAtCoords({ x, y });
       if (pos !== null) view.dispatch({ selection: { anchor: pos } });
     },
+    /** As Cmd+Z and Shift+Cmd+Z do. They return whether there was something. */
+    undo: () => undo(view),
+    redo: () => redo(view),
+    canRedo: () => redo({ state: view.state, dispatch() {} }),
   };
 }
 
@@ -211,16 +216,17 @@ export function finishEdit(box, keepFocus = false) {
     // A click on empty canvas and away again is no change. The file stays as it is.
     if (untouched) fitSurface();
     else changed('Typing');
-    return;
+  } else {
+    const view = renderText(box);
+    discard();
+    if (keepFocus) {
+      view.focus({ preventScroll: true });
+      scroller.scrollTop -= shifted;
+    }
+    if (box.text !== typed) changed('Typing');
+    else fitSurface();
   }
-  const view = renderText(box);
-  discard();
-  if (keepFocus) {
-    view.focus({ preventScroll: true });
-    scroller.scrollTop -= shifted;
-  }
-  if (box.text !== typed) changed('Typing');
-  else fitSurface();
+  emit('edited', { box, byKey: keepFocus });
 }
 
 export function commitEditing() {

@@ -28,6 +28,8 @@ export const state = {
 // 'mount'    record     a box was put on the canvas
 // 'paint'    record     a box's data changed: bring its look in line
 // 'unmount'  record     a box was taken off the canvas
+// 'edited'   { box, byKey }  a box's text or a group's title was closed; byKey: with Escape or Enter
+// 'copied'   ids        boxes were duplicated: these are the copies
 // 'adjust'              the page changed by itself (a group grew with a note): no step for undo
 // 'page'     { name }   a page was opened (its boxes are mounted)
 // 'renamed'  { from, to }  the open page has a new id: it was renamed or moved (state.current is the new one)

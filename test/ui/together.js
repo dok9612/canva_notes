@@ -53,9 +53,23 @@ const TABLE = '| Month | Sum |\n| --- | --- |\n| May | 12.5 |';
 const CODE = 'def first(nums):\n    # of them all\n    return nums[0]';
 const inVSCode = (mode) => ({ text: CODE, html: `<div style="font-family: Menlo, monospace; white-space: pre;"><div><span>${CODE}</span></div></div>`, data: JSON.stringify({ version: 1, mode }) });
 
+const BOARD = `<!-- box id=a x=96 y=96 w=360 -->
+Alpha has words to read
+
+<!-- box id=b x=96 y=300 w=360 -->
+Beta
+
+<!-- box id=g x=600 y=96 w=440 h=300 type=group title="Week" -->
+
+<!-- box id=m x=624 y=168 w=380 group=g -->
+Member
+`;
+
 run('together', {
   pages: {
     Tasks: TASKS,
+    Keys: BOARD,
+    Keys2: BOARD,
     Paste: '<!-- box id=a x=80 y=600 w=500 -->\nBefore after\n',
     Old: OLD,
     Windows: OLD.replace(/\n/g, '\r\n'),
@@ -166,4 +180,103 @@ run('together', {
   check('a picture pasted into a box lands in it, also if the box was closed by then',
     await until(() => /<!-- box id=a [^<]*\(assets\/second\.png\)/.test(t.read('Paste'))) && await page.locator(`${t.boxSel('a')} img[alt="second"]`).count() === 1, t.read('Paste'));
   await page.unroute('**/api/asset?**');
+
+  // ---------- closing something, and the key after that ----------
+  await t.open('Keys');
+  const at = async (id) => { const r = await t.box(id); return r && `${r.x},${r.y}`; };
+  const selected = () => page.evaluate(() => [...document.querySelectorAll('.box.selected')].map((el) => el.dataset.id).join(' '));
+  const edit = async (id) => { await page.locator(`${t.boxSel(id)} .md`).click(); await page.locator('.cm-editor').waitFor(); };
+  const editing = () => page.locator('.cm-editor').count();
+  const key = (k) => page.keyboard.press(k);
+
+  await edit('a');
+  await key('Escape');
+  await key('ArrowRight');
+  is('after Escape in a note the arrow keys move it', await at('a'), '111,96');
+  await key('ArrowLeft');
+  const words = await page.locator(`${t.boxSel('a')} .md`).boundingBox();
+  await t.drag({ x: words.x + 2, y: words.y + 12 }, { x: words.x + 120, y: words.y + 12 });
+  check('…and the mouse still selects words in it', /Alpha/.test(await page.evaluate(() => String(getSelection()))) && await at('a') === '96,96', await at('a'));
+  await edit('a');
+  await key('Escape');
+  await key('Escape');
+  await key('ArrowRight');
+  check('a second Escape lets go of it', await selected() === '' && await at('a') === '96,96', `${await selected()} ${await at('a')}`);
+  await edit('a');
+  await key('Escape');
+  await page.mouse.click(900, 700);
+  check('a click on empty canvas starts the next note at once', await editing() === 1 && await selected() === '');
+  await key('Escape');
+  await edit('b');
+  await key('Escape');
+  await key('Backspace');
+  check('Delete removes the note that Escape closed', !(await t.boxIds()).includes('b') && await editing() === 0);
+  await key('ControlOrMeta+z');
+  check('…and undo brings it back', (await t.boxIds()).includes('b'));
+
+  await page.locator(`${t.boxSel('g')} .group-title`).click();
+  await page.keyboard.type('Days');
+  await key('Enter');
+  await key('ArrowDown');
+  check('after Enter in the title of a group the arrow keys move the group', await at('g') === '600,111' && await at('m') === '624,183', `${await at('g')} ${await at('m')}`);
+  await key('ControlOrMeta+z');
+  await page.locator(t.boxSel('a')).click({ modifiers: ['Shift'] });
+  await page.locator(t.boxSel('b')).click({ modifiers: ['Shift'] });
+  await key('ControlOrMeta+g');
+  await page.locator('.group-name').waitFor();
+  await key('Enter');
+  const made = (await t.boxIds()).find((id) => !['a', 'b', 'g', 'm'].includes(id));
+  check('a group that was just made is what the keys are for, not the notes in it', await selected() === made, await selected());
+  await key('ControlOrMeta+z');
+
+  // The browser would make a bookmark.
+  await t.dragBox('a', 45, 30);
+  await key('ControlOrMeta+d');
+  const copyOfA = (await t.boxIds()).find((id) => !['a', 'b', 'g', 'm'].includes(id));
+  check('Cmd+D duplicates the box that was just dragged', copyOfA && await selected() === copyOfA, (await t.boxIds()).join());
+  await t.dragBox('b', 45, 30);
+  const onClipboard = await page.evaluate(() => {
+    const data = new DataTransfer();
+    document.activeElement.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+    return data.getData('text/plain');
+  });
+  check('…and Cmd+C copies another one after its drag', /^<!-- box id=b [^\n]*\nBeta\n$/.test(onClipboard), JSON.stringify(onClipboard));
+  await t.boxMenu('m', 'Duplicate');
+  const copyOfM = (await t.boxIds()).at(-1);
+  check('Duplicate in a menu selects the copy', !['a', 'b', 'g', 'm', copyOfA].includes(copyOfM) && await selected() === copyOfM, await selected());
+  await key('Escape');
+
+  await edit('b');
+  await key('Escape');
+  await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+    key: '\u3138', code: 'KeyE', metaKey: true, shiftKey: true, bubbles: true, cancelable: true,
+  })));
+  is('Shift+Cmd+E works with a Korean keyboard too', await page.locator(t.boxSel('b')).getAttribute('data-border'), 'solid');
+
+  await t.open('Keys2');
+  await page.locator('.page-link', { hasText: 'Keys2' }).click();
+  await key('ControlOrMeta+a');
+  is('Cmd+A right after a click in the list of pages selects the boxes', await selected(), 'a b g');
+
+  // ---------- the arrows in the top bar ----------
+  await key('Escape');
+  await t.dragBox('b', 45, 30);
+  const moved = await at('b');
+  await edit('a');
+  await key('End');
+  await page.keyboard.type(' one');
+  await sleep(700); // a pause: what follows is another step
+  await page.keyboard.type(' two');
+  const [undo, redo] = [page.locator('#undo'), page.locator('#redo')];
+  await undo.click();
+  is('in an open note Undo takes back a little, as Cmd+Z does', await editing() && await t.editorText(), 'Alpha has words to read one');
+  await redo.click();
+  is('…and Redo brings it back', await editing() && await t.editorText(), 'Alpha has words to read one two');
+  await undo.click();
+  await undo.click();
+  is('…until nothing is left to take back', await editing() && await t.editorText(), 'Alpha has words to read');
+  check('…with a button that says so', /Undo move/i.test(await undo.getAttribute('aria-label')) && await redo.isEnabled(), await undo.getAttribute('aria-label'));
+  await undo.click();
+  check('then it goes on with the page', await editing() === 0 && moved !== '96,300' && await at('b') === '96,300', await at('b'));
+  check('…and Redo no longer offers the typing', /Redo move/i.test(await redo.getAttribute('aria-label')), await redo.getAttribute('aria-label'));
 });
