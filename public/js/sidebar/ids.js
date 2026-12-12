@@ -32,14 +32,20 @@ export const pageHash = (id, box) => `#/page/${encodeURIComponent(id)}${box ? `&
 export function parseHash(hash) {
   const m = /^#\/page\/([^&]+)(?:&box=([^&]*))?/.exec(hash);
   if (!m) return null;
-  try { return { id: decodeURIComponent(m[1]), box: m[2] ? decodeURIComponent(m[2]) : null }; } catch { return null; }
+  try {
+    const id = decodeURIComponent(m[1]);
+    // No page has a name as long as this, and comparing it with the ones there are takes a while.
+    if (id.length > 5000) return null;
+    return { id, box: m[2] ? decodeURIComponent(m[2]) : null };
+  } catch { return null; }
 }
 
 // ---------- [[links]] ----------
 // Names are compared as files are on a Mac, without regard to case, and once cleaned as the
-// server cleans them: a link may hold characters a file name cannot ("What is DSA?").
+// server cleans them: a link may hold characters a file name cannot ("What is DSA?"). Dots at
+// the end are looked for from the first of a row only: a link may be 100,000 of them.
 const loose = (name) => name.normalize('NFC').replace(/[\\:*?"<>|#^[\]\u0000-\u001f]/g, ' ')
-  .replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').toLowerCase();
+  .replace(/\s+/g, ' ').replace(/^[. ]+|(?<![. ])[. ]+$/g, '').toLowerCase();
 const looseId = (id) => id.split('/').map(loose).join('/');
 
 /** How many folders up and down it is from one folder to another. */

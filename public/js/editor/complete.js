@@ -116,13 +116,17 @@ function languagesFor(context, boxId) {
 const NOISE = /(["'`])(?:\\.|(?!\1)[^\\])*\1|\/\*.*?\*\//g;
 const DASHED = new Set(['bash', 'css', 'html', 'scss', 'less', 'yaml', 'xml']);
 const quote = (text) => text.replace(/[^\w\s]/g, '\\$&');
+// A line longer than this was written by a program. Nobody needs suggestions from it, and
+// reading it again at every key takes a while.
+const LONGEST = 3000;
+const readable = (line) => (line.length > LONGEST ? '' : line);
 
 /** The words in lines of code, outside of strings and comments: [{ word, member, row }]. */
 function wordsIn(lines, lang, skip = {}) {
   const comment = lang.line && new RegExp(`(^|\\s)${quote(lang.line)}.*`);
   const pattern = DASHED.has(lang.id) ? /(\.)?([\p{L}_$][\p{L}\p{N}_$-]*)/gu : /(\.)?([\p{L}_$][\p{L}\p{N}_$]*)/gu;
   return lines.flatMap((text, row) => {
-    const plain = text.replace(NOISE, (all) => ' '.repeat(all.length)).replace(comment || /$^/, '$1');
+    const plain = readable(text).replace(NOISE, (all) => ' '.repeat(all.length)).replace(comment || /$^/, '$1');
     const found = [];
     for (const match of plain.matchAll(pattern)) {
       const start = match.index + (match[1] ? 1 : 0);
@@ -215,7 +219,7 @@ function pythonOptions(here, word, note) {
   // The other Python in the box counts too: a class defined in one block, used in the next.
   const others = note.blocks.filter((block) => block.kind === 'code' && block !== here.block && block.lang === here.lang);
   const lines = [...here.lines.slice(0, here.row), line, ...here.lines.slice(here.row + 1), ...others.flatMap((block) => codeLines(note, block))];
-  const model = analyse(lines);
+  const model = analyse(lines.map(readable));
   const { row } = here;
   const used = (member) => usedWords(here, note, here.boxId, member);
 
@@ -324,7 +328,7 @@ function codeFor(context, boxId) {
   const { state, pos, explicit } = context;
   if (!explicit && !settings.autocomplete) return null;
   const here = codeOf(state, pos);
-  if (!here || inText(state, pos, here)) return null;
+  if (!here || here.text.length > LONGEST || inText(state, pos, here)) return null;
   here.boxId = boxId;
   const { id } = here.lang;
   const before = here.text.slice(0, here.col);

@@ -29,7 +29,7 @@ export function activeEditor() {
      */
     insert(text, plain = text) {
       if (codeBlockAt(view.state, view.state.selection.main.head)) insertText(view, plain);
-      else insertText(view, trimmed(plain) === text ? plain.replace(/[\r\n]+$/, '') : text);
+      else insertText(view, trimmed(plain) === text ? plain.replace(/(?<![\r\n])[\r\n]+$/, '') : text);
     },
     /** The same, on a line of its own. */
     insertLine(text) {
@@ -47,7 +47,7 @@ export function activeEditor() {
 }
 
 // Text as it is when nothing in it had to be turned into Markdown (clip.js).
-const trimmed = (text) => text.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '');
+const trimmed = (text) => text.replace(/\r\n?/g, '\n').replace(/^\n+/, '').trimEnd();
 
 function insertText(view, text) {
   view.focus();
@@ -194,7 +194,7 @@ export function finishEdit(box, keepFocus = false) {
   if (!record) return;
   record.el.classList.remove('editing');
   const typed = box.text;
-  if (live) box.text = open.view.state.doc.toString().replace(/\s+$/, '');
+  if (live) box.text = open.view.state.doc.toString().trimEnd();
   if (!box.text.trim()) {
     removeBox(box.id);
     changed('Typing');

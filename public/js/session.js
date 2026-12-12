@@ -44,13 +44,23 @@ async function leave() {
 }
 
 // ---------- signing out ----------
+const ANYWAY = 'Sign out anyway';
 async function signOut(button, note) {
+  const sure = button.textContent === ANYWAY;
+  button.textContent = 'Sign out';
   button.disabled = true;
   note.textContent = '';
   try {
-    const { state, save } = await app();
+    const { state, save, unsavedPages } = await app();
     await save(); // once signed out, nothing can be saved
     if (state.dirty) throw new Error('Your last changes are not saved yet. Try again in a moment.');
+    // Another page may have some too, if the server refuses them. They are in this browser
+    // until the next sign-in, and somebody else who uses it could read them there.
+    const [id] = unsavedPages();
+    if (id && !sure) {
+      button.textContent = ANYWAY;
+      throw new Error(`“${id.split('/').pop()}” is not saved yet. Its changes stay in this browser until you sign in here again.`);
+    }
     leaving = true; // a call that fails from here on is no news
     const { ok } = await ask('POST', '/logout').catch(() => ({}));
     if (!ok) throw new Error('Could not sign out. Is Canvas Notes still running?');
