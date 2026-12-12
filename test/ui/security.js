@@ -32,6 +32,8 @@ run('security', {
     Stars: box('a', 80, `\`\`\`ts\n${'*'.repeat(40000)}\n\`\`\``),
     Quotes: box('a', 80, `\`\`\`ini\n${'\\"'.repeat(40000)}\n\`\`\``),
     Addresses: box('a', 80, `See http://notes.invalid/one and\n${'http://a.b/('.repeat(14000)}${'x'.repeat(2000)} www.example.org/two\nand www.example.org/three`),
+    // Each a little further to the right than the one before, at heights all over the window.
+    Crowd: Array.from({ length: 2000 }, (_, i) => `<!-- box id=c${i} x=${40 + i} y=${80 + ((i * 37) % 700)} w=80 -->\n${i}\n\n`).join(''),
     Clicks: Object.values(HARD).map((text, i) => box(`c${i}`, 80 + i * 150, text)).join(''),
     Links: box('a', 80, 'Go to [[A new idea]]'),
     Covers: box('a', 80, `A note
@@ -130,6 +132,12 @@ run('security', {
   await quick('a long word made of addresses opens like any note', () => t.open('Addresses'));
   const links = await page.locator(t.boxSel('a')).locator('.md a').evaluateAll((all) => all.map((a) => a.textContent));
   check('…with links for the others', links.join() === 'http://notes.invalid/one,www.example.org/three', links.join().slice(0, 200));
+
+  await t.open('Crowd');
+  await quick('two thousand boxes in view do not hold up a new one', async () => {
+    await page.locator('#add-text').click();
+    await page.locator('.cm-content').waitFor();
+  });
 
   // ---- notes that are hard to click into ----
   await t.open('Clicks');

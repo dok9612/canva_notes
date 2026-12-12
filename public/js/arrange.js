@@ -65,13 +65,15 @@ export function roomFor({ w, h }, own = []) {
   const view = viewNow();
   const [right, bottom] = [view.x + view.w - SPACE, view.y + view.h - SPACE];
   const others = [...state.boxes.values()].filter((r) => !r.el.hidden && !own.includes(r.box.id)).map(rectOf);
-  // The first spot without anything in the way, from this one on: to the right or down.
+  // The first spot without anything in the way, from this one on: to the right or down. Past a box,
+  // none that ends before it is in the way again, so one look at each in that order is enough. (On
+  // a page with a thousand boxes this is asked for a thousand heights.)
+  const byEnd = (axis, size) => [...others].sort((a, b) => (a[axis] + a[size]) - (b[axis] + b[size]));
+  const inOrder = { x: byEnd('x', 'w'), y: byEnd('y', 'h') };
   const next = (spot, axis, size) => {
-    for (let { [axis]: at } = spot; ;) {
-      const met = others.filter((r) => overlap(r, { ...spot, [axis]: at, w, h }, SPACE));
-      if (!met.length) return { ...spot, [axis]: at };
-      at = Math.min(...met.map((r) => r[axis] + r[size])) + SPACE;
-    }
+    const to = { ...spot, w, h };
+    for (const r of inOrder[axis]) if (overlap(r, to, SPACE)) to[axis] = r[axis] + r[size] + SPACE;
+    return { x: to.x, y: to.y };
   };
   const seen = others.filter((r) => overlap(r, view)).sort((a, b) => a.y - b.y);
   const inLine = seen.map((r) => r.x).filter((x) => x >= view.x && x + w <= right);
