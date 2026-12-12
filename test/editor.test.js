@@ -3,9 +3,8 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
 
-const load = (name) => import(path.join(__dirname, '..', 'public', 'js', 'editor', name));
+const load = (name) => import(`../public/js/editor/${name}`);
 
 // A note with "|" where the cursor is (or with two of them around a selection).
 function parse(marked) {

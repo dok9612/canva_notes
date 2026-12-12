@@ -3,7 +3,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { run, devices } = require('../harness');
+const { run, devices, MAC } = require('../harness');
 
 // Written exactly as the app writes it, so that a page can be compared with what it was.
 const pageOf = (...boxes) => boxes.map(([attrs, body]) => `<!-- box ${attrs} -->\n${body}${body ? '\n' : ''}`).join('\n');
@@ -58,6 +58,7 @@ arrange.companions.push((ids) => { for (const { box } of state.boxes.values()) i
 `;
 
 const MODS = ['Shift', 'Meta', 'Control'];
+const CMD = MAC ? 'Cmd' : 'Ctrl'; // as the app calls it
 const near = (a, b, by = 1.5) => Math.abs(a - b) <= by;
 
 /** What these checks need on top of the harness, for one page. */
@@ -888,10 +889,10 @@ async function steps(t) {
   await t.dragBox('e', 20, 20);
   const moved = await h.text();
   const undo = page.locator('#undo');
-  check('the Undo button says what it would undo', await undo.getAttribute('title') === 'Undo move (Cmd+Z)' && await undo.isEnabled() && await page.locator('#redo').isDisabled(), await undo.getAttribute('title'));
+  check('the Undo button says what it would undo', await undo.getAttribute('title') === `Undo move (${CMD}+Z)` && await undo.isEnabled() && await page.locator('#redo').isDisabled(), await undo.getAttribute('title'));
   await undo.click();
   const back = await h.text();
-  check('…and does it', back === BOARD && await undo.isDisabled() && await page.locator('#redo').getAttribute('title') === 'Redo move (Shift+Cmd+Z)');
+  check('…and does it', back === BOARD && await undo.isDisabled() && await page.locator('#redo').getAttribute('title') === `Redo move (Shift+${CMD}+Z)`);
   await page.locator('#redo').click();
   check('the Redo button does it again', await h.text() === moved);
   await undo.click();

@@ -128,6 +128,9 @@ run('groups', options, async (t) => {
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   };
   const pull = async (locator, dx, dy, opts) => {
+    // Go there first, then aim, as a person does: the buttons of a group come with the pointer.
+    const near = await centre(locator);
+    await win.mouse.move(near.x, near.y);
     const from = await centre(locator);
     await t.drag(from, { x: from.x + dx, y: from.y + dy }, opts);
   };

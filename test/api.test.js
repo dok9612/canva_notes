@@ -9,6 +9,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 
+const WINDOWS = process.platform === 'win32';
 const FIRST_PORT = Number(process.env.TEST_PORT) || 4801;
 const SERVER = path.join(__dirname, '..', 'server.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1317,15 +1318,16 @@ describe('trash', () => {
 
   test('things go back under the exact name they had, and only into the notes folder', async () => {
     // Made in another app: the app itself gives no such names, but does not take them away.
+    const odd = WINDOWS ? 'What is #1!' : 'What is #1?'; // Windows has no "?" in names
     fs.mkdirSync(s.file('C# [old]'));
-    fs.writeFileSync(s.file('C# [old]', 'What is #1?.md'), 'odd');
-    await s.del(`/api/page?name=${encodeURIComponent('C# [old]/What is #1?')}`);
+    fs.writeFileSync(s.file('C# [old]', `${odd}.md`), 'odd');
+    await s.del(`/api/page?name=${encodeURIComponent(`C# [old]/${odd}`)}`);
     await s.del(`/api/folder?name=${encodeURIComponent('C# [old]')}`);
-    let item = (await trash()).find((i) => i.kind === 'page' && i.from === 'C# [old]/What is #1?');
-    assert.equal((await s.post('/api/trash/restore', { id: item.id })).json.name, 'C# [old]/What is #1?');
-    assert.equal(s.read('C# [old]', 'What is #1?.md'), 'odd');
+    let item = (await trash()).find((i) => i.kind === 'page' && i.from === `C# [old]/${odd}`);
+    assert.equal((await s.post('/api/trash/restore', { id: item.id })).json.name, `C# [old]/${odd}`);
+    assert.equal(s.read('C# [old]', `${odd}.md`), 'odd');
     // A move keeps such a name too.
-    assert.equal((await s.post('/api/page/move', { name: 'C# [old]/What is #1?', folder: 'Work' })).json.name, 'Work/What is #1?');
+    assert.equal((await s.post('/api/page/move', { name: `C# [old]/${odd}`, folder: 'Work' })).json.name, `Work/${odd}`);
 
     // The index is only a file: whatever it says, nothing lands outside or out of sight.
     const homeBefore = fs.readdirSync(s.home).sort();
@@ -1936,8 +1938,9 @@ describe('change events', () => {
     await s.stop();
   });
 
-  // Both ways of watching, side by side.
-  const ways = [['the whole tree', {}], ['folder by folder', { NOTES_WATCH: 'folders' }]];
+  // Both ways of watching, side by side. (Windows keeps a folder that is watched on its own from
+  // being renamed, and has no need of it.)
+  const ways = [['the whole tree', {}], ...(WINDOWS ? [] : [['folder by folder', { NOTES_WATCH: 'folders' }]])];
   test('one change is one event, sent when it is complete', () => Promise.all(ways.map(async ([way, env]) => {
     const s = await start({
       env,
@@ -1971,7 +1974,12 @@ describe('change events', () => {
       assert.ok(ev.count() - seen <= 2, `${way}: ${what} made ${ev.count() - seen} events`);
     }
 
-    // What changes nothing in the notes is not worth a word.
+    // What changes nothing in the notes is not worth a word. Windows tells of a file once more
+    // when it has really written it, so let that pass first.
+    for (let i = 0; WINDOWS && i < 8 && await ev.next(1500); i++);
+    const names = [];
+    const own = way === 'the whole tree' && process.platform !== 'linux'
+      && fs.watch(s.vault, { recursive: true }, (type, name) => names.push(`${type} ${name}`));
     const wait = ev.next(700);
     await s.save('Center', 'changed');
     await s.put('/api/settings', { theme: 'light' });
@@ -1979,12 +1987,13 @@ describe('change events', () => {
     await s.post('/api/page/rename', { from: 'Center', to: 'Center' });
     await s.post('/api/page/rename', { from: 'Nowhere', to: 'Center' });
     await s.pages();
-    assert.equal(await wait, false, `${way}: nothing happened`);
+    assert.equal(await wait, false, `${way}: nothing happened, but it heard of ${names.join(', ')}`);
+    if (own) own.close();
     ev.close();
     await s.stop();
   })));
 
-  test('watching folder by folder, as on Linux, hears the same changes', async () => {
+  test('watching folder by folder, as on Linux, hears the same changes', { skip: WINDOWS }, async () => {
     const s = await start({
       // With a disk that takes its time, so that a new folder is not watched at once.
       env: (home) => {

@@ -30,6 +30,21 @@ const free = (port) => new Promise((resolve, reject) => {
 });
 
 /**
+ * The tests press the keys of a Mac. On other systems the app listens for Ctrl in place of Cmd,
+ * and there the letter pressed with Shift arrives as a capital.
+ */
+const MAC = process.platform === 'darwin';
+function ownKeys(page) {
+  for (const name of MAC ? [] : ['press', 'down', 'up']) {
+    const send = page.keyboard[name].bind(page.keyboard);
+    page.keyboard[name] = (key, ...rest) => send(
+      (key.includes('Shift+') ? key.replace(/\b[a-z]$/, (letter) => letter.toUpperCase()) : key).replace(/\bMeta\b/, 'Control'), ...rest,
+    );
+  }
+  return page;
+}
+
+/**
  * Opens pages patiently. A computer that is busy, with a virus scanner for example, leaves a new
  * connection without an answer now and then, also one to itself. Then ask again. Anything the
  * server does answer, however wrong, stays as it is.
@@ -103,7 +118,7 @@ async function run(name, options, fn) {
   async function newPage(extra = {}) {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...contextOptions, ...extra });
     if (!contextOptions.isMobile) await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
-    const page = patient(await context.newPage());
+    const page = ownKeys(patient(await context.newPage()));
     page.on('console', (m) => { if (m.type() === 'error' && !allow?.test(`${m.text()} ${m.location().url}`)) errors.push(`${m.text()} [${m.location().url}]`); });
     page.on('pageerror', (e) => errors.push(String(e)));
     return page;
@@ -186,4 +201,4 @@ async function run(name, options, fn) {
   }
 }
 
-module.exports = { run, until, sleep, devices, patient, free };
+module.exports = { run, until, sleep, devices, MAC, ownKeys, patient, free };

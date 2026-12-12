@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { patient, free } = require('./harness');
+const { ownKeys, patient, free } = require('./harness');
 
 const PORT = Number(process.env.TEST_PORT) || 4790;
 const URL = `http://127.0.0.1:${PORT}/`;
@@ -136,7 +136,7 @@ async function main() {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: shots ? 2 : 1 });
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const page = patient(await context.newPage());
+  const page = ownKeys(patient(await context.newPage()));
   // Expected noise from this test's own attacks: the hostile note (blocked handler,
   // missing image "x") and the embedded file probing the notes API (blocked).
   const expected = (m) => /inline event handler|origin 'null'|ERR_FAILED/.test(m.text()) || m.location().url.endsWith('/files/x');

@@ -288,7 +288,8 @@ describe('Host names', () => {
 
   test('a request with no Host is refused', async (t) => {
     const s = await start(t);
-    assert.match(await raw(s, 'GET /api/pages HTTP/1.1\r\nConnection: close\r\n\r\n'), /^HTTP\/1\.1 400 /);
+    // Newer versions of Node answer this one by themselves, with 400.
+    assert.match(await raw(s, 'GET /api/pages HTTP/1.1\r\nConnection: close\r\n\r\n'), /^HTTP\/1\.1 40[03] /);
     const old = await raw(s, 'GET /api/pages HTTP/1.0\r\n\r\n');
     assert.match(old, /^HTTP\/1\.1 403 /);
     assert.ok(!old.includes('Secret'));

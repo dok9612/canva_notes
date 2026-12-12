@@ -2,7 +2,7 @@
 // comes out of it and the place of the cursor.
 //   ONLY=lists node test/ui/editor.js   runs the parts whose name matches
 'use strict';
-const { devices, run } = require('../harness.js');
+const { MAC, devices, run } = require('../harness.js');
 
 run('editor', { pages: { Work: '' } }, async (t) => {
   const { page, check } = t;
@@ -118,7 +118,7 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await play('<Meta+z>');
     await is('undo', '$$\n|');
     await run1('in a list item', '', '- $$<Enter>', '- $$\n  |\n  $$');
-    await run1('not at the end of a formula', '', '$$<Enter>x<Meta+ArrowDown><Enter>', '$$\nx\n$$\n|');
+    await run1('not at the end of a formula', '', '$$<Enter>x<Meta+End><Enter>', '$$\nx\n$$\n|');
     await run1('not in one that is closed', '$$|\nx\n$$', '<Enter>', '$$\n|\nx\n$$');
     await run1('above another formula', '$$|\n\n$$\nx\n$$', '<Enter>', '$$\n|\n$$\n\n$$\nx\n$$');
   });
@@ -194,7 +194,7 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await run1('in an empty block it takes the block away', `text\n${py('|')}\nmore`, '<Backspace>', 'text\n|\nmore');
     await inPython('Delete before the closing fence does nothing', 'a|', '<Delete>', 'a|');
     await inPython('Delete joins the next line', 'a|\nb', '<Delete>', 'a|b');
-    await inPython('Cmd+Backspace clears the line up to the cursor', '    a = 1|2', '<Meta+Backspace>', '|2');
+    if (MAC) await inPython('Cmd+Backspace clears the line up to the cursor', '    a = 1|2', '<Meta+Backspace>', '|2');
     await inPython('a block with two blanks keeps to two', 'if a:\n  if b:|', '<Enter>c<Enter><Tab>d', 'if a:\n  if b:\n    c\n      d|');
     await inLang('js', 'two blanks, and } goes back', 'function f() |', '{<Enter>if (a) {<Enter>b();', 'function f() {\n  if (a) {\n    b();|\n  }\n}');
     await inLang('java', 'case and break', 'switch (x) {|}', '<Enter>case 1:<Enter>f();<Enter>break;<Enter>case 2:', 'switch (x) {\n    case 1:\n        f();\n        break;\n    case 2:|\n}');
@@ -345,7 +345,7 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await is('Home again', py('|    a = 1'));
     await play('<Home>');
     await is('and once more', py('    |a = 1'));
-    await inPython('Cmd+Left does the same', '    a = 1|', '<Meta+ArrowLeft>', '    |a = 1');
+    if (MAC) await inPython('Cmd+Left does the same', '    a = 1|', '<Meta+ArrowLeft>', '    |a = 1');
     await run1('in a list after the marker', '- [ ] some text|', '<Home>', '- [ ] |some text');
     await play('<Home>');
     await is('then before it', '|- [ ] some text');
@@ -935,13 +935,13 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await play('rust<Enter><Meta+z>');
     await is('undo: another language', py('a|'));
     // With nothing left to undo, the key must not reach the undo of the whole page.
-    const reached = await page.evaluate(async () => {
+    const reached = await page.evaluate(async (cmd) => {
       let seen = 0;
       document.addEventListener('keydown', () => { seen += 1; }, { once: true });
       await new Promise((done) => { setTimeout(done, 0); });
-      document.querySelector('.editor').dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', keyCode: 90, metaKey: true, bubbles: true, cancelable: true }));
+      document.querySelector('.editor').dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', keyCode: 90, [cmd]: true, bubbles: true, cancelable: true }));
       return seen;
-    });
+    }, MAC ? 'metaKey' : 'ctrlKey');
     check('Cmd+Z stays in the editor', reached === 0);
   });
 
@@ -1301,7 +1301,7 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     check('the list of languages is at the top, above the keyboard', r.y >= 0 && r.y < 20 && r.y + r.height < 340 && r.x >= 0 && r.x + r.width <= 393, JSON.stringify(r));
     await tap(picker.locator('[role=option]', { hasText: 'Java' }).filter({ hasNotText: 'Script' }).first(), 0.3);
     check('and works by touch', (await text()).startsWith('Some words.\n\n```java\n') && await phone.locator('.box.editing').count() === 1, JSON.stringify(await text()));
-    await phone.keyboard.press('Meta+ArrowUp');
+    await phone.keyboard.press('Meta+Home');
     check('but it corrects words', await helps() === 'true on sentences', await helps());
     await phone.touchscreen.tap(200, 600);
     check('a tap elsewhere finishes', await t.until(async () => await phone.locator('.box:not(.editing) .md pre').count() === 1));
