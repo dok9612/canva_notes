@@ -28,8 +28,9 @@ run('security', {
     Sounds: box('a', 80, 'Start') + box('b', 200, eight((i) => `<audio controls src="/api/events?${i}"></audio><video controls><source src="/api/events?${i}"></video>`)),
     Frames: box('a', 80, 'Start') + eight((i) => box(`e${i}`, 200 + i * 200, '![[../api/export]]', ' h=150 type=html')),
     Formulas: box('a', 80, `\\(a\\) and ${'\\(b '.repeat(40000)}`) + box('b', 900, `$$\na\n$$\n\n${'$$b\n\n'.repeat(20000)}`) + box('c', 1800, `\\[a\\] and\n\n${'\\[b\n'.repeat(40000)}`),
-    Code: box('a', 80, `\`\`\`ini\nsize = 1\n\`\`\`\n\n\`\`\`ini\n${LONG}\n\`\`\`\n\n\`\`\`php\n$${LONG} = 1;\n\`\`\``),
+    Code: box('a', 80, `\`\`\`ini\nsize = 1\n\`\`\`\n\n\`\`\`ini\n${LONG}\n\`\`\`\n\n\`\`\`php\n$${LONG} = 1;\n\`\`\`\n\n\`\`\`ini\n${'size = 1\n'.repeat(4000)}\`\`\``),
     Stars: box('a', 80, `\`\`\`ts\n${'*'.repeat(40000)}\n\`\`\``),
+    Quotes: box('a', 80, `\`\`\`ini\n${'\\"'.repeat(40000)}\n\`\`\``),
     Clicks: Object.values(HARD).map((text, i) => box(`c${i}`, 80 + i * 150, text)).join(''),
     Links: box('a', 80, 'Go to [[A new idea]]'),
     Covers: box('a', 80, `A note
@@ -122,8 +123,9 @@ run('security', {
   check('…and the ones with an end are shown', await page.locator('.katex').count() === 3, String(await page.locator('.katex').count()));
   await quick('code with a very long word opens like any note', () => t.open('Code'));
   const colours = await page.locator('.md pre code').evaluateAll((all) => all.map((code) => code.querySelectorAll('[class^="hljs-"]').length > 0));
-  check('…without colours, which other code still has', colours.join() === 'true,false,false', colours.join());
+  check('…without colours, which other code still has', colours.join() === 'true,false,false,true', colours.join());
   await quick('code that is nothing but stars opens like any note', () => t.open('Stars'));
+  await quick('…and so does code that is nothing but quotes', () => t.open('Quotes'));
 
   // ---- notes that are hard to click into ----
   await t.open('Clicks');

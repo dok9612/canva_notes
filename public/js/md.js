@@ -52,13 +52,6 @@ function setSafeHTML(el, html) {
   }
 }
 
-// ---------- code ----------
-// Some patterns of highlight.js go over a long word again from each of its letters: a key of
-// 40,000 letters in an INI file stops the page for 13 seconds. So code with such a word gets
-// no colours, whoever asks for them.
-const LONG_WORD = /(?<![\p{L}\p{N}_$.-])[\p{L}\p{N}_$.-]{1000}/u;
-globalThis.hljs?.addPlugin({ 'before:highlight': (asked) => { if (LONG_WORD.test(asked.code)) asked.language = 'plaintext'; } });
-
 // ---------- markdown-it setup ----------
 let md = null;
 

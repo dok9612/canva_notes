@@ -51,10 +51,13 @@ const sheetColors = tagHighlighter([
 export const codeColors = [sheetColors, colors];
 
 // Some texts keep a parser busy: 40,000 stars, read as TypeScript, take it half a minute. What
-// takes longer than this stays without colours, so that its page opens. (Ordinary code is read
-// thirty times as fast, and the editor needs no limit: it reads code bit by bit.)
+// takes longer than this (in milliseconds) stays without colours, so that its page opens.
+// (Ordinary code is read thirty times as fast.)
+const patience = (code) => 200 + code.length / 50;
+
+// The editor needs no limit for these: it reads code bit by bit.
 function read(parser, code) {
-  const until = performance.now() + 200 + code.length / 50;
+  const until = performance.now() + patience(code);
   const parse = parser.startParse(code);
   for (;;) {
     const tree = parse.advance();
@@ -62,6 +65,22 @@ function read(parser, code) {
     if (performance.now() > until) return null;
   }
 }
+
+// highlight.js reads a text in one go, so with a long one it first has to show on each half of
+// it how long that takes. And some of its patterns go over a long word again from each letter.
+const PLAIN = 'plaintext';
+const LONG_WORD = /(?<![\p{L}\p{N}_$.-])[\p{L}\p{N}_$.-]{1000}/u;
+function isSlow({ code, language }) {
+  if (LONG_WORD.test(code)) return true;
+  if (code.length < 20000) return false;
+  const middle = Math.ceil(code.length / 2);
+  return [code.slice(0, middle), code.slice(middle)].some((half) => {
+    const from = performance.now();
+    const found = globalThis.hljs.highlight(half, { language, ignoreIllegals: true });
+    return found.language === PLAIN || performance.now() - from > patience(half);
+  });
+}
+globalThis.hljs?.addPlugin({ 'before:highlight': (asked) => { if (isSlow(asked)) asked.language = PLAIN; } });
 
 /** Code as lines of [text, classes] pieces; null when no parser here knows the language. */
 export function paintCode(code, word) {
