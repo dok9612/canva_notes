@@ -6,9 +6,6 @@ import { changed, selectionParts } from './boxes.js';
 import { settings } from './settings.js';
 import { aligned, snapMove, snapResize, spaced } from './snap-math.js';
 
-// Lines that stay one pixel wide at every zoom are calc(1px / var(--zoom)) in the CSS.
-on('zoom', (z) => surface.style.setProperty('--zoom', z));
-
 // ---------- the boxes that stand still ----------
 const membersOf = (id) => [...state.boxes.values()].filter((r) => r.box.group === id).map((r) => r.box.id);
 

@@ -68,6 +68,7 @@ input[type="password"], input[type="text"]:not(.visually-hidden) {
 }
 input[aria-invalid="true"] { border-color: var(--danger); }
 .check { display: flex; align-items: center; gap: 8px; font-weight: 400; color: var(--muted); cursor: pointer; }
+@media (pointer: coarse) { .check { min-height: 44px; } }
 .error { margin: 2px 0 0; color: var(--danger); }
 
 .btn {

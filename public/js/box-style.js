@@ -27,8 +27,6 @@ function show({ box, el }, style = {}) {
 
 on('paint', (record) => { show(record); refreshMenu(); });
 on('settings', () => { for (const record of state.boxes.values()) show(record); });
-// Lines that should not get too thin when the canvas is zoomed out are sized by this.
-on('zoom', (z) => surface.style.setProperty('--zoom', z));
 
 // ---------- changing ----------
 function restyle(ids, styleFor) {

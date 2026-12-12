@@ -117,6 +117,7 @@ async function vaultPath(rel) {
   return full;
 }
 
+const bytesOf = (file) => { try { return fs.readFileSync(file); } catch { return null; } };
 async function exists(p) {
   try { await fsp.access(p); return true; } catch { return false; }
 }
@@ -130,7 +131,9 @@ async function keepMarks(fh, was) {
 
 // Replace a file in one step: readers see the old bytes or the new, never half of each.
 // The data is flushed to disk before the swap, so a power cut cannot leave an empty file.
-async function writeAtomic(file, data) {
+// `before` is what the file had when the new data was made. Another program may write to it
+// until the swap, and that must not be lost: so there is a last look.
+async function writeAtomic(file, data, before = bytesOf(file)) {
   const dir = path.dirname(file);
   // The hidden temp name is kept short, so a long page name still fits beside its suffix.
   const tmp = path.join(dir, `.${path.basename(file).slice(0, 60)}.${crypto.randomBytes(4).toString('hex')}.tmp`);
@@ -142,6 +145,8 @@ async function writeAtomic(file, data) {
       await fh.writeFile(data);
       await fh.sync();
     } finally { await fh.close(); }
+    const now = bytesOf(file);
+    if (now && !before?.equals(now)) throw Object.assign(new HttpError(409, 'Another program is changing this file right now.'), { code: 'CHANGED' });
     await fsp.rename(tmp, file);
   } catch (err) {
     await fsp.rm(tmp, { force: true });
@@ -211,6 +216,24 @@ const EMBED_HELPER = `<script>(() => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     send({ zoom: 'wheel', dy: e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY });
+  }, { passive: false, capture: true });
+  // Two fingers on a touch screen, unless the file does something with them itself. They are
+  // measured on the screen: the file grows or shrinks under them meanwhile.
+  let fingers = 0;
+  let apart = 0;
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) addEventListener(type, (e) => {
+    const [a, b] = e.touches;
+    const now = b && !e.defaultPrevented ? Math.hypot(a.screenX - b.screenX, a.screenY - b.screenY) : 0;
+    if (now && apart) send({ zoom: 'pinch', by: now / apart });
+    apart = now;
+    fingers = e.touches.length;
+  }, { passive: true });
+  // Safari would zoom the whole app with them, and has no other report of a trackpad's pinch.
+  let scale = 1;
+  for (const type of ['gesturestart', 'gesturechange']) addEventListener(type, (e) => {
+    e.preventDefault();
+    if (type === 'gesturechange' && !fingers) send({ zoom: 'pinch', by: e.scale / scale });
+    scale = e.scale;
   }, { passive: false, capture: true });
   addEventListener('keydown', (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
@@ -453,7 +476,13 @@ async function api(req, res, url) {
   if (route === 'PUT /api/page') {
     const body = await readJson(req);
     if (typeof body.content !== 'string') throw new HttpError(400, 'Missing content');
-    const saved = await store.savePage(q.get('name'), body.content, body.baseRev);
+    const save = () => store.savePage(q.get('name'), body.content, body.baseRev);
+    // Another program wrote to it at that very moment. Once that is done, it is a conflict.
+    const saved = await save().catch(async (err) => {
+      if (err.code !== 'CHANGED') throw err;
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      return save();
+    });
     // Someone else changed the page first: hand back the file as it is now.
     if (saved.conflict) return sendJson(res, 409, { error: 'This page was changed somewhere else.', ...saved });
     return sendJson(res, 200, saved);

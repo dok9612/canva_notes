@@ -613,6 +613,3 @@ new MutationObserver(() => {
   bar.classList.toggle('away', surface.classList.contains('busy'));
   placeSoon();
 }).observe(surface, { attributes: true, attributeFilter: ['class'] });
-
-// Lines that keep their width on screen (select.css) need the canvas zoom.
-on('zoom', (z) => surface.style.setProperty('--zoom', z));

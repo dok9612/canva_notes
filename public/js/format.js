@@ -49,27 +49,28 @@ export function parsePage(content) {
       (current ? current.lines : loose).push(line[0] === '\\' && LOOKS_LIKE_BOX.test(line) ? line.slice(1) : line);
     }
   }
-  const boxes = [];
-  const seen = new Set(blocks.map(({ attrs }) => attrs.id)); // the ids in the file and those given out
-  // A box without an id of its own (another program made or copied it) gets one that is the same
-  // each time the file is read: then links to it work, and reading again finds the same box.
-  const give = (name) => {
+  // A box that has no id, or the id of a box before it (a copy made in another program), gets
+  // one that is the same every time the file is read, on every device: that is how a change
+  // made elsewhere, or a link, finds the box it belongs to.
+  const taken = new Set(blocks.map(({ attrs }) => attrs.id)); // in the file, or given out here
+  const idLike = (name) => {
     let id = name;
-    for (let n = 2; seen.has(id); n++) id = `${name}-${n}`;
-    seen.add(id);
+    for (let n = 2; taken.has(id); n += 1) id = `${name}-${n}`;
+    taken.add(id);
     return id;
   };
+  const boxes = [];
   const times = new Map();  // an id in the file -> how many boxes had it so far
   const groups = new Map(); // an id in the file -> the groups that have it
   const members = [];       // boxes that name a group
   const looseText = loose.join('\n').trim();
-  if (looseText) boxes.push({ id: give('text'), type: 'text', x: 72, y: 64, w: 560, text: looseText });
+  if (looseText) boxes.push({ id: idLike('note'), type: 'text', x: 72, y: 64, w: 560, text: looseText });
   for (const { attrs, extra, lines } of blocks) {
     const text = lines.join('\n').replace(/^\n+/, '').replace(/\s+$/, '');
     const nth = (attrs.id && times.get(attrs.id)) || 0; // 1 for the second box with its id
     times.set(attrs.id, nth + 1);
     const box = {
-      id: attrs.id && !nth ? attrs.id : give(attrs.id || 'box'),
+      id: attrs.id && !nth ? attrs.id : idLike(attrs.id || 'box'),
       type: 'text',
       x: num(attrs.x, 72, 0), y: num(attrs.y, 64, TOP_GAP), w: num(attrs.w, 480, MIN_W), text,
     };
@@ -104,12 +105,12 @@ export function parsePage(content) {
     const same = groups.get(named);
     if (same) box.group = (same[nth] || same[0]).id;
   }
-  return boxes.flatMap((box) => (box.type === 'group' ? [box, ...strayText(box, boxes, give)] : [box]));
+  return boxes.flatMap((box) => (box.type === 'group' ? [box, ...strayText(box, boxes, idLike)] : [box]));
 }
 
 // A group has no text of its own. Text under its line (another program put it there) is kept
 // as a note below the group's boxes, with the frame made taller to hold it.
-function strayText(group, boxes, give) {
+function strayText(group, boxes, idLike) {
   const { text } = group;
   group.text = '';
   if (!text) return [];
@@ -117,7 +118,7 @@ function strayText(group, boxes, give) {
   const lines = text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil((line.length * 8) / (w - 26))), 0);
   const top = boxes.some((b) => b.group === group.id) ? group.h + TOP_GAP - GROUP_PAD : GROUP_HEAD;
   group.h = Math.min(GROUP_MAX, Math.max(group.h, top + lines * 24 + 16 + GROUP_PAD));
-  return [{ id: give(`${group.id}-text`), type: 'text', x: group.x + GROUP_PAD, y: group.y + top, w, text, group: group.id }];
+  return [{ id: idLike(`${group.id}-text`), type: 'text', x: group.x + GROUP_PAD, y: group.y + top, w, text, group: group.id }];
 }
 
 // An id somebody wrote by hand may have a space in it.

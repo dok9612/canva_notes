@@ -1272,6 +1272,8 @@ run('editor', { pages: { Work: '' } }, async (t) => {
       }
       return null;
     });
+    await phone.touchscreen.tap(at.x, at.y); // picks the box
+    await phone.waitForTimeout(450); // not a double tap
     await phone.touchscreen.tap(at.x, at.y);
     const editor = phone.locator('.editor');
     await editor.waitFor();

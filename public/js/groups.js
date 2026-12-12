@@ -183,9 +183,6 @@ function orderTabs() {
   }
 }
 
-// groups.css sizes the header by the canvas zoom, so a title can be read from far away.
-on('zoom', (z) => surface.style.setProperty('--zoom', z));
-
 // The header shows its buttons while the pointer is anywhere in the frame. The frame itself
 // lets the pointer through to the canvas, so :hover cannot tell.
 let pointed = null;

@@ -8,6 +8,24 @@ import { wheelZoom, zoomStep } from './embed.js';
 export const CANVAS_MIN = 0.25;
 export const CANVAS_MAX = 3;
 let canvasRaw = 1;
+
+// Every browser on an iPhone, and Safari on a Mac. Under CSS zoom it keeps text at 9px or
+// more and leaves embedded files as large as they were, so on a page zoomed out far the boxes
+// would grow over each other. There the canvas is scaled with a transform instead: positions
+// on screen are the same, and nothing on the page changes shape.
+const scales = typeof GestureEvent !== 'undefined';
+surface.classList.toggle('scaled', scales);
+
+/** The CSS zoom the canvas carries: a length set on it comes out this many times larger. */
+export const cssZoom = () => (scales ? 1 : state.zoom);
+
+function drawZoom(z) {
+  state.zoom = z;
+  surface.style[scales ? 'scale' : 'zoom'] = z === 1 ? '' : String(z);
+  // For the CSS of things that keep their size on screen: calc(1px / var(--zoom)).
+  surface.style.setProperty('--zoom', z);
+}
+
 const zoomKey = (name) => `canvas-notes:zoom:${name}`;
 const zoomOutBtn = $('zoom-out');
 const zoomInBtn = $('zoom-in');
@@ -35,8 +53,8 @@ export function rememberCanvasZoom(name, z) {
 
 /** Set the zoom as a page opens (no scrolling). */
 export function applyCanvasZoom(z) {
-  state.zoom = canvasRaw = z;
-  surface.style.zoom = z === 1 ? '' : String(z);
+  canvasRaw = z;
+  drawZoom(z);
   showCanvasZoom();
   emit('zoom', z);
 }
@@ -44,20 +62,28 @@ export function applyCanvasZoom(z) {
 /** Zoom around a point on screen (the pointer), or the middle of the view. */
 export function setCanvasZoom(value, anchor = null) {
   if (!state.current) return;
-  canvasRaw = clamp(value, CANVAS_MIN, CANVAS_MAX);
   const z = zoomLevel(value, CANVAS_MIN, CANVAS_MAX);
-  if (z === state.zoom) return;
-  const view = scroller.getBoundingClientRect();
-  const ax = anchor ? anchor.x : view.left + scroller.clientWidth / 2;
-  const ay = anchor ? anchor.y : view.top + scroller.clientHeight / 2;
-  const spot = clientToSurface(ax, ay);
-  state.zoom = z;
-  surface.style.zoom = z === 1 ? '' : String(z);
-  // Keep that spot where it was on screen.
-  const left = Math.max(0, spot.x * z - (ax - view.left));
-  const top = Math.max(0, spot.y * z - (ay - view.top));
+  if (z !== state.zoom) {
+    const view = scroller.getBoundingClientRect();
+    const ax = anchor ? anchor.x : view.left + scroller.clientWidth / 2;
+    const ay = anchor ? anchor.y : view.top + scroller.clientHeight / 2;
+    const spot = clientToSurface(ax, ay);
+    // Keep that spot where it was on screen.
+    showCanvasAt(z, spot.x * z - (ax - view.left), spot.y * z - (ay - view.top));
+  }
+  canvasRaw = clamp(value, CANVAS_MIN, CANVAS_MAX);
+}
+
+/** Show the canvas at this zoom, scrolled to exactly here (in pixels on screen). */
+export function showCanvasAt(z, x, y) {
+  const was = state.zoom;
+  const left = Math.max(0, x);
+  const top = Math.max(0, y);
+  canvasRaw = z;
+  if (z !== was) drawZoom(z);
   fitNow(left, top);
   scroller.scrollTo(left, top);
+  if (z === was) return;
   showCanvasZoom();
   rememberCanvasZoom(state.current, z);
   emit('zoom', z);

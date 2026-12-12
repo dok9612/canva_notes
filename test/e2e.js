@@ -461,7 +461,7 @@ async function main() {
   await page.emulateMedia({ colorScheme: 'dark' });
   const followsDark = await until(async () => (await bg()) === 'rgb(31, 31, 30)');
   await page.emulateMedia({ colorScheme: 'light' });
-  check('"Match my Mac" follows the system both ways', followsDark && await until(async () => (await bg()) === 'rgb(255, 255, 255)'));
+  check('"Match this device" follows it both ways', followsDark && await until(async () => (await bg()) === 'rgb(255, 255, 255)'));
   await page.locator('#settings input[name="embedTheme"]').uncheck();
   await page.locator('#settings input[value="dark"]').check();
   check('embeds can be left in their own scheme', await until(async () => !(await page.locator(schemedSel).getAttribute('src')).includes('scheme=')) && await until(async () => (await frameBg()) === 'rgb(255, 255, 255)'));
