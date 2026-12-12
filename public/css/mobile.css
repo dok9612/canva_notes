@@ -54,10 +54,9 @@
   .app.drawer-open .drawer-backdrop { opacity: 1; pointer-events: auto; }
   .drawer-toggle, .drawer-close { display: inline-grid; }
   .sidebar-head { padding-inline-start: 6px; justify-content: flex-start; }
-  .sidebar-head > .drawer-close + * { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .sidebar-head .btn { padding-inline: 12px; }
   .topbar { gap: 4px; padding-inline: calc(6px + env(safe-area-inset-left, 0px)) calc(6px + env(safe-area-inset-right, 0px)); }
-  .page-title { font-size: 18px; }
+  .page-title { font-size: 1.2rem; }
   /* On a phone held sideways the camera takes a strip of the screen, and the canvas could not
      be scrolled out from under it. */
   .scroller { margin-left: env(safe-area-inset-left, 0px); }
@@ -68,27 +67,24 @@
 }
 
 /* ---------- tools in a panel ---------- */
-.topbar.compact .save-status { min-width: 0; font-size: 12px; white-space: nowrap; }
+.topbar.compact .save-status { min-width: 0; font-size: .8rem; white-space: nowrap; }
 .tools[popover] {
   position: fixed; inset: var(--bar-bottom, 56px) calc(8px + env(safe-area-inset-right, 0px)) auto auto;
   width: min(280px, calc(100vw - 16px)); max-height: calc(var(--app-height, 100dvh) - var(--bar-bottom, 56px) - 8px);
   margin: 4px 0 0; padding: 8px; overflow-y: auto; gap: 2px; flex-direction: column; align-items: stretch;
   border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--text);
-  box-shadow: 0 8px 28px rgb(0 0 0 / .25);
+  box-shadow: var(--shadow);
 }
 .tools[popover]:not(:popover-open) { display: none; }
 .tools[popover] .btn { text-align: start; border-color: transparent; padding: 8px 12px; }
 .tools[popover] .zoom-control { flex-shrink: 0; margin-bottom: 4px; }
 .tools[popover] .zoom-control > * { flex: 1; }
 .tools[popover] .fit-screen { display: block; }
-.tools[popover] #undo-redo { margin-bottom: 4px; }
-.tools[popover] #undo-redo > * { flex: 1; }
 
 /* ---------- small screens: messages and dialogs ---------- */
 @media (max-width: 520px) {
   .toast { left: 12px; right: 12px; width: fit-content; max-width: none; margin-inline: auto; translate: none; }
-  dialog { --pad-y: 18px; --pad-x: 16px; max-width: calc(100vw - 24px); padding: var(--pad-y) var(--pad-x); }
-  dialog form:not(.settings-form) { flex-wrap: wrap; }
+  dialog { --pad-y: 18px; --pad-x: 16px; max-width: calc(100vw - 24px); }
   .trash-item { flex-wrap: wrap; justify-content: flex-end; }
   .trash-about { flex-basis: 100%; }
 }
@@ -119,16 +115,17 @@
      below it stay where they are. Its buttons take a thumb all the same (see ".code-lang"). */
   .box .cm-editor .code-head { line-height: 32px; }
   .cm-editor .code-room[data-marker]::before { line-height: 33px; }
-  .sidebar, .menu-pop, .tools[popover], dialog { font-size: 16px; }
+  .sidebar, .menu-pop, .tools[popover], dialog { font-size: max(16px, 1rem); }
   .btn, .filter, .page-title, .page-link, .menu-pop button, dialog select { min-height: 44px; }
   .btn { padding-inline: 14px; }
   .icon-btn, .drawer-toggle, .drawer-close, .tools-toggle { width: 44px; height: 44px; border-radius: 10px; }
   .sidebar :is(button, a, summary, input:not([type="checkbox"], [type="radio"])) { min-height: 44px; }
   .sidebar .icon-btn { min-width: 44px; }
   .page-link { display: block; padding: 0 10px; line-height: 44px; }
-  .zoom-control { height: 46px; }
-  .zoom-step { width: 44px; }
-  .zoom-level { min-width: 4.2em; font-size: 15px !important; }
+  .page-name > .crumbs:not([hidden]) + .page-title { padding-bottom: 8px; margin-bottom: -8px; } /* more to tap: down to the edge of the bar */
+  .zoom-control { min-height: 46px; }
+  .zoom-control .zoom-step { width: 44px; }
+  .zoom-control .zoom-level { min-width: 4.2em; font-size: 1rem; }
   .btn:active, .icon-btn:active, .key:active, .menu-pop button:active, .page-list li:active { background: var(--soft); }
   .fit-screen { display: block; }
 
@@ -138,30 +135,22 @@
   }
   .menu-pop button { padding: 8px 14px; }
   .setting { gap: 0; }
-  .setting label, .setting-check { min-height: 44px; padding-block: 6px; align-items: center; }
-  .setting label:has(select) { flex-wrap: wrap; gap: 4px 12px; }
-  .setting input, .setting-check input { width: 22px; height: 22px; margin: 0; flex-shrink: 0; }
+  dialog label { padding-block: 9.2px; } /* 44px with one line of text */
+  dialog label:has(select) { flex-wrap: wrap; gap: 4px 12px; }
+  dialog label input { width: 22px; height: 22px; translate: 0 5px; }
 
   /* Clear of the round button, and of the row of keys. */
   .toast { bottom: calc(86px + env(safe-area-inset-bottom, 0px) + 100dvh - var(--app-height, 100dvh)); }
 }
-/* A dialog keeps clear of the clock, of the line at the bottom of an iPhone and of the keyboard.
-   The way out of a long one stays in view: of the settings, and of all on a phone held sideways. */
+/* A dialog keeps clear of the clock, of the line at the bottom of an iPhone and of the keyboard. */
 @media (pointer: coarse) {
   dialog:modal {
     top: calc(var(--app-top, 0px) + env(safe-area-inset-top, 0px));
     bottom: calc(100dvh - var(--app-top, 0px) - var(--app-height, 100dvh) + env(safe-area-inset-bottom, 0px));
     max-height: calc(var(--app-height, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 24px);
   }
-  #settings .dialog-actions { position: sticky; border-top: 1px solid var(--line); }
-  dialog .dialog-actions {
-    bottom: calc(-1 * var(--pad-y, 20px)); margin: 0 calc(-1 * var(--pad-x, 22px)) calc(-1 * var(--pad-y, 20px));
-    padding: 10px var(--pad-x, 22px) var(--pad-y, 20px); background: var(--bg);
-  }
 }
-@media (pointer: coarse) and (max-height: 540px) {
-  dialog .dialog-actions { position: sticky; padding-bottom: 10px; border-top: 1px solid var(--line); }
-}
+@media (pointer: coarse) and (max-height: 540px) { dialog { --pad-y: 12px; } }
 
 /* ---------- boxes under a finger ---------- */
 /* Holding a finger on something opens its menu (js/touch/hold.js) instead of selecting text.
@@ -171,7 +160,7 @@
 .touch .sidebar nav a { -webkit-user-drag: none; }
 
 /* Nothing hovers: a box shows its frame and its bar when it is picked, not all the time. */
-.touch .box { border-color: transparent; }
+.touch .box { --round: 10px; border-color: transparent; }
 .touch .box.box-html { border-color: var(--line); }
 .touch .box.touch-active:not(.box-group) { z-index: 3; }
 .touch .box.touch-active:not([data-edge], .selected) {
@@ -179,7 +168,6 @@
 }
 .touch .box.editing:not([data-edge]) { border-color: var(--accent); }
 /* An edge of its own (box-style.css) goes all around the box, not around its bar too. */
-.touch .surface > .box:is([data-edge], .in-group) { border-radius: 10px; }
 .touch .box > .box-bar::before { content: none; }
 
 /* The bar keeps its size on screen at any canvas zoom. js/touch/boxes.js says where it goes. */
@@ -202,22 +190,10 @@
   font: 600 15px/44px system-ui, -apple-system, sans-serif;
 }
 
-/* A grip to resize is there only for the box you picked, so it is never in the way of
-   scrolling, and it is large enough to grab. */
-.touch .box > .box-resize { pointer-events: none; opacity: 0; }
-/* (Where snap.js has put a grip on every side, those are the ones.) */
-.touch .box.touch-active:not(.editing, :has(> .box-side)) > .box-resize { pointer-events: auto; opacity: 1; }
-.touch .box-text > .box-resize { right: calc(-32px / var(--zoom, 1)); width: calc(44px / var(--zoom, 1)); }
-.touch .box-text > .box-resize::after {
-  opacity: 1; top: 20%; bottom: 20%; max-height: calc(120px / var(--zoom, 1)); margin-block: auto;
-  left: calc(9px / var(--zoom, 1)); width: calc(6px / var(--zoom, 1)); border-radius: calc(3px / var(--zoom, 1));
-}
-.touch .box:is(.box-html, .box-group) > .box-resize {
-  --dot: calc(8px / var(--zoom, 1));
-  right: calc(-22px / var(--zoom, 1)); bottom: calc(-22px / var(--zoom, 1));
-  width: calc(44px / var(--zoom, 1)); height: calc(44px / var(--zoom, 1)); border-radius: 50%;
-  background: radial-gradient(circle, var(--accent) var(--dot), var(--bg) calc(var(--dot) * 1.06), var(--bg) calc(var(--dot) * 1.3), transparent calc(var(--dot) * 1.36));
-}
+/* The grip that is there for the keyboard is never in the way of a finger, which has the sides
+   and corners of the box that was picked (snap.css). */
+.touch .box > .box-resize { pointer-events: none; }
+.touch .box > .box-resize:not(:focus-visible) { opacity: 0; }
 
 /* An embedded file takes no touches until you tap it, so a finger that passes over it
    scrolls the canvas. */
@@ -245,7 +221,7 @@
 .touch .group-bar > .box-handle { min-width: var(--icon, 44px); }
 /* What groups.js tells a mouse. */
 .touch .group-hint { font-size: 0; }
-.touch .group-hint::after { content: "Double-tap here to write, or drag notes in."; font-size: calc(14px * var(--far, 1)); }
+.touch .group-hint::after { content: "Double-tap here to write, or drag boxes in."; font-size: calc(14px * var(--far, 1)); }
 
 /* With several boxes selected a finger moves them instead of scrolling. */
 .touch .many-selected > .box:is(.selected, .with-group) { touch-action: none; }
@@ -328,4 +304,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .sidebar, .app.drawer-open .sidebar, .drawer-backdrop, .touch .box > .box-bar, .zoom-bubble { transition: none; }
+  .hold-ring { animation: none; }
 }

@@ -11,12 +11,32 @@ export function clientToSurface(clientX, clientY) {
   return { x: (clientX - rect.left) / state.zoom, y: (clientY - rect.top) / state.zoom };
 }
 
-/** A spot near the top left of what is in view, in canvas units. */
-export function viewCorner() {
-  return { x: Math.round((scroller.scrollLeft + 80) / state.zoom), y: Math.round((scroller.scrollTop + 80) / state.zoom) };
+/** What is in view, in canvas units. */
+export const viewNow = () => ({
+  x: scroller.scrollLeft / state.zoom,
+  y: scroller.scrollTop / state.zoom,
+  w: scroller.clientWidth / state.zoom,
+  h: scroller.clientHeight / state.zoom,
+});
+
+/** Scroll just far enough to show this rectangle (canvas units). */
+export function reveal(rect) {
+  const view = viewNow();
+  const pad = 40 / state.zoom;
+  const along = (from, size, start, length) => {
+    const end = start + length;
+    // Too large to show: some of it in view is enough.
+    if (length + 2 * pad > size) return start + pad > from + size || end - pad < from ? start - pad : from;
+    if (start - pad < from) return start - pad;
+    return end + pad > from + size ? end + pad - size : from;
+  };
+  const left = Math.max(0, along(view.x, view.w, rect.x, rect.w) * state.zoom);
+  const top = Math.max(0, along(view.y, view.h, rect.y, rect.h) * state.zoom);
+  fitNow(left, top);
+  scroller.scrollTo(left, top);
 }
 
-/** That spot, or the first one down and to the right of it where no box starts yet. */
+/** This spot, or the first one down and to the right of it where no box starts yet. */
 export function freeSpot({ x, y }) {
   const taken = () => [...state.boxes.values()].some(({ box }) => Math.abs(box.x - x) < 8 && Math.abs(box.y - y) < 8);
   while (taken()) { x += 32; y += 32; }

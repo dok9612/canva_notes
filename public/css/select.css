@@ -1,4 +1,11 @@
-/* Selected boxes, the selection rectangle and the bar next to them; undo and redo. */
+/* Selected boxes, the selection rectangle and the bar next to them; undo and redo.
+
+   Three things would make a page with hundreds of boxes slow, whatever file they are in:
+   - :has() on .main or the canvas: after each letter typed, every box is styled again.
+   - "inherit" on a part of a box for what is not inherited anyway (outline, border-radius):
+     then everything in the box is styled again each time it moves a little.
+   - a class on the canvas, for a drag or a key that is down, that changes what is inherited
+     (cursor, user-select): then everything on the page is styled again. */
 
 /* ---------- selected boxes ----------
    The line runs outside the box's own edge, so a coloured edge stays visible, and it is as
@@ -8,14 +15,17 @@
 }
 
 /* A selected box is something to drag, not to read: its text is not selected and embedded
-   files in it do not take the pointer. A click goes back to both. */
-.box:is(.selected, .with-group) { -webkit-user-select: none; user-select: none; }
-.box:is(.selected, .with-group) > .box-body, .box:is(.selected, .with-group) > .box-body .md { cursor: move; }
-.box:is(.selected, .with-group) iframe, .surface.picking iframe { pointer-events: none; }
+   files in it do not take the pointer. A click goes back to both. (Not if it is selected only
+   for the keys, after Escape in it: see select.js.) */
+.box:is(.selected:not(.for-keys), .with-group) { -webkit-user-select: none; user-select: none; }
+.box:is(.selected:not(.for-keys), .with-group) > .box-body, .box:is(.selected:not(.for-keys), .with-group) > .box-body .md { cursor: move; }
+.box:is(.selected:not(.for-keys), .with-group) iframe, .surface.picking iframe { pointer-events: none; }
+/* Then this line also says where the focus is: no second one inside it. */
+.box.for-keys .md:focus-visible { outline: 0; }
 .box.dragging, .box.dragging * { cursor: grabbing !important; }
 
 /* Shift, Cmd or Ctrl is down: a drag would draw a rectangle. */
-.surface.picking, .surface.picking > .box > .box-body, .surface.picking > .box .md { cursor: crosshair; }
+.surface.picking, .surface.picking > .box:hover > .box-body, .surface.picking > .box:hover .md { cursor: crosshair; }
 
 /* Focused by the mouse, the canvas has no ring (see select.js). */
 .scroller.by-pointer { outline: 0; }
@@ -30,33 +40,26 @@
    It is outside the canvas, so it keeps its size when that is zoomed. */
 .selection-bar {
   position: absolute; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 4px;
-  max-width: calc(100% - 16px); white-space: nowrap; font-size: 14px;
-  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 6px 20px rgb(0 0 0 / .22);
+  max-width: calc(100% - 16px); white-space: nowrap; font-size: .933rem;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow);
 }
-.main:has(.surface.busy) .selection-bar { visibility: hidden; }
+.selection-bar.away { visibility: hidden; } /* during a drag or a pinch */
 .selection-count { padding: 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .selection-bar > button:not(.icon-btn) {
   padding: 3px 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer;
 }
-.selection-bar > button:not(.icon-btn):hover:not(:disabled) { background: color-mix(in srgb, var(--text) 10%, transparent); }
-.selection-bar > button:disabled { opacity: .45; cursor: default; }
+.selection-bar > button:not(.icon-btn):hover:not(:disabled) { background: var(--hover); }
 .selection-bar > button.danger { color: var(--danger); }
 @media (pointer: coarse) { .selection-bar > button:not(.icon-btn) { min-height: 44px; padding-inline: 14px; } }
 
 /* ---------- undo and redo ---------- */
 #undo-redo { display: flex; gap: 2px; }
 #undo-redo button { width: 32px; height: 36px; border-radius: 8px; }
-#undo-redo button:disabled { opacity: .35; cursor: default; background: transparent; color: var(--muted); }
-.main:has(.scroller[hidden]) #undo-redo { visibility: hidden; }
-/* On a phone, which has no keys for this, they stay when the other tools fold away (mobile.css). */
-@container topbar (max-width: 660px) { #undo-redo { display: flex !important; order: 1; } }
 @media (pointer: coarse) { #undo-redo button { width: 44px; height: 44px; } }
 
-/* What an undo changed lights up for a moment. */
-.box.undone { animation: undone .9s ease-out; }
-@keyframes undone {
-  from {
-    background-color: color-mix(in srgb, var(--accent) 22%, transparent);
-    box-shadow: 0 0 0 calc(4px / var(--zoom, 1)) color-mix(in srgb, var(--accent) 55%, transparent);
-  }
-}
+/* What an undo changed, or a search led to, lights up for a moment, with its bar if that shows. */
+.box.undone { --lit: .9s ease-out; animation: undone var(--lit), ring var(--lit); }
+.box.found { --lit: 1.6s ease-in; animation: ring var(--lit); }
+:root:not(.touch) .box:is(.undone, .found) > .box-bar { animation: ring var(--lit); clip-path: inset(-20px -20px 0); }
+@keyframes undone { from { background-color: color-mix(in srgb, var(--accent) 22%, transparent); } }
+@keyframes ring { from { box-shadow: 0 0 0 calc(4px / var(--zoom, 1)) color-mix(in srgb, var(--accent) 70%, var(--bg)); } }

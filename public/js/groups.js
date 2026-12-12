@@ -6,11 +6,12 @@
 // All that shows is drawn from the data, in draw(), so undo, a reload and a change made on
 // another device need nothing of their own.
 import {
-  $, GROUP_HEAD as HEAD, GROUP_MAX, GROUP_MIN_W, GROUP_PAD as PAD, TOP_GAP, announce, emit, newId, on, scroller, state, surface,
+  $, GROUP_HEAD as HEAD, GROUP_MAX, GROUP_MIN_W, GROUP_PAD as PAD, TOP_GAP, announce, emit, letterOf, newId, on, scroller, state,
+  surface,
 } from './core.js';
 import { clientToSurface, fitSurface, place } from './canvas.js';
-import { arrange, beginMove, boundsOf, rectOf } from './arrange.js';
-import { changed, duplicateBoxes, kinds, menuParts, mountBox, removeBox, selectionParts } from './boxes.js';
+import { arrange, beginMove, boundsOf, overlap, rectOf, roomFor } from './arrange.js';
+import { changed, duplicateBoxes, kinds, menuParts, mountBox, nameBox, removeBox, selectionParts } from './boxes.js';
 import { commitEditing, startEdit } from './editor.js';
 import { cleanTitle } from './format.js';
 import { markDirty } from './save.js';
@@ -26,9 +27,8 @@ const groups = () => [...state.boxes.values()].filter(isGroup);
 const membersOf = (id) => [...state.boxes.values()].filter((r) => r.box.group === id);
 const homeOf = (record) => state.boxes.get(record.box.group);
 const nameOf = (box) => box.title || UNNAMED;
-const notes = (n) => (n === 1 ? '1 note' : `${n} notes`);
+const howMany = (n) => (n === 1 ? '1 box' : `${n} boxes`);
 const isBlank = ({ box }) => box.type === 'text' && !box.text.trim();
-const overlap = (a, b, gap = 0) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 
 /** Top to bottom; boxes that start at about the same height go from left to right. */
 function inReadingOrder(records) {
@@ -48,15 +48,15 @@ kinds.group = {
   duplicate,
   deleted(box) {
     const n = membersOf(box.id).length;
-    return n ? `Group and ${notes(n)} deleted.` : 'Group deleted.';
+    return n ? `Group and ${howMany(n)} deleted.` : 'Group deleted.';
   },
   items(box) {
     const still = box.collapsed || !membersOf(box.id).length; // nothing to see or to arrange
     return [
       { label: 'Rename', action: () => rename(box) },
-      { label: 'Add a note', action: () => addNote(box) },
+      { label: 'Add text box', action: () => addNote(box) },
       { label: box.collapsed ? 'Expand' : 'Collapse', action: () => setCollapsed(box, !box.collapsed) },
-      { label: 'Fit to its notes', disabled: still, action: () => fit(box) },
+      { label: 'Fit to its boxes', disabled: still, action: () => fit(box) },
       { label: 'Tidy up', disabled: still, action: () => tidy(box) },
       { label: 'Ungroup', action: () => ungroup(box) },
     ];
@@ -65,11 +65,10 @@ kinds.group = {
 
 const FOLD = 'M4 6.2 8 10l4-3.8';
 const PLUS = 'M8 3.2v9.6M3.2 8h9.6';
-function iconButton(className, label, shape, run) {
+function iconButton(className, shape, run) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = `icon-btn ${className}`;
-  button.setAttribute('aria-label', label);
   button.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="${shape}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   button.addEventListener('click', run);
   return button;
@@ -82,17 +81,17 @@ function build(record) {
   const { box, el, bar, menu, body } = record;
   el.setAttribute('role', 'region');
   bar.className = 'group-bar';
-  record.fold = iconButton('group-fold', 'Show the notes in this group', FOLD, () => setCollapsed(box, !box.collapsed));
+  record.fold = iconButton('group-fold', FOLD, () => setCollapsed(box, !box.collapsed));
   record.title = titleButton(box);
   record.count = document.createElement('span');
   record.count.className = 'group-count';
-  record.add = iconButton('group-add', 'Add a note to this group', PLUS, () => addNote(box));
-  record.add.title = 'Add a note';
+  record.add = iconButton('group-add', PLUS, () => addNote(box));
+  record.add.title = 'Add text box';
   bar.prepend(record.fold, record.title, record.count);
   menu.anchor.before(record.add);
   const hint = document.createElement('p');
   hint.className = 'group-hint';
-  hint.textContent = 'Click here to write, or drag notes in.';
+  hint.textContent = 'Click here to write, or drag boxes in.';
   body.append(hint);
 }
 
@@ -143,7 +142,7 @@ function draw() {
     record.el.hidden = Boolean(home?.box.collapsed);
   }
   for (const record of frames) {
-    const { box, el, title, count, fold } = record;
+    const { box, el, title, count, fold, add } = record;
     const n = membersOf(box.id).length;
     const folded = Boolean(box.collapsed);
     const look = `${n} ${folded} ${nameOf(box)}`;
@@ -151,10 +150,12 @@ function draw() {
     record.look = look;
     el.classList.toggle('collapsed', folded);
     el.classList.toggle('empty', !n);
-    el.setAttribute('aria-label', `Group: ${nameOf(box)}, ${n ? notes(n) : 'empty'}${folded ? ', collapsed' : ''}`);
+    nameBox(record, `the group ${nameOf(box)}`, `Group: ${nameOf(box)}, ${n ? howMany(n) : 'empty'}${folded ? ', collapsed' : ''}`);
+    fold.setAttribute('aria-label', `Show the boxes in ${nameOf(box)}`);
+    add.setAttribute('aria-label', `Add text box to ${nameOf(box)}`);
     title.textContent = nameOf(box);
     title.title = `${nameOf(box)}\nClick to rename, drag to move`;
-    count.textContent = n ? notes(n) : 'Empty';
+    count.textContent = n ? howMany(n) : 'Empty';
     count.hidden = !folded;
     fold.setAttribute('aria-expanded', String(!folded));
     fold.title = folded ? 'Expand' : 'Collapse';
@@ -425,30 +426,7 @@ export function groupBoxes(ids) {
   takeStock(group);
   changed('Group');
   rename(group.box);
-  announce(`Group made of ${notes(membersOf(group.box.id).length)}. Type its title.`);
-}
-
-/** Where a frame of this size can go without covering anything: in view if there is room, and
- *  in line with the boxes that are there. */
-function roomFor({ w, h }) {
-  const view = {
-    x: scroller.scrollLeft / state.zoom, y: scroller.scrollTop / state.zoom,
-    w: scroller.clientWidth / state.zoom, h: scroller.clientHeight / state.zoom,
-  };
-  const taken = [...state.boxes.values()].filter((r) => !r.el.hidden).map(rectOf);
-  const inTheWay = (x, y) => taken.filter((r) => overlap(r, { x, y, w, h }, GAP));
-  const step = 24; // the distance between the canvas's dots
-  const up = (n) => Math.ceil(n / step) * step;
-  const inLine = taken.filter((r) => r.x >= view.x && r.x + w <= view.x + view.w - PAD).map((r) => r.x);
-  const left = inLine.length ? Math.min(...inLine) : up(view.x + PAD);
-  const top = up(Math.max(TOP_GAP, view.y + PAD));
-  for (let y = top; y + h <= view.y + view.h - PAD; y += step) {
-    for (let x = left; x + w <= view.x + view.w - PAD; x += step) if (!inTheWay(x, y).length) return { x, y, w, h };
-  }
-  // No room in view: under everything that is in the way.
-  let y = top;
-  for (let met = inTheWay(left, y); met.length; met = inTheWay(left, y)) y = up(Math.max(...met.map((r) => r.y + r.h)) + GAP);
-  return { x: left, y, w, h };
+  announce(`Group made of ${howMany(membersOf(group.box.id).length)}. Type its title.`);
 }
 
 function addGroup() {
@@ -458,7 +436,7 @@ function addGroup() {
   const picked = [...state.selected].filter((id) => state.boxes.has(id) && !isGroup(state.boxes.get(id)));
   if (picked.length > 1) { groupBoxes(picked); return; }
   const w = Math.max(GROUP_MIN_W, Math.min(NEW.w, Math.floor(scroller.clientWidth / state.zoom) - 2 * PAD));
-  const group = makeGroup(roomFor({ ...NEW, w }));
+  const group = makeGroup({ ...NEW, w, ...roomFor({ ...NEW, w }) });
   changed('Add group');
   rename(group.box);
   show(group);
@@ -474,10 +452,7 @@ menuParts.push((box) => (box.type === 'group' ? [] : [{ label: 'Put in a new gro
 
 // Cmd+G (or Ctrl+G) groups the selected boxes, or else the one that has the focus.
 document.addEventListener('keydown', (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
-  // On a keyboard set to another alphabet the key is known by its place.
-  const letter = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : e.code.replace('Key', '').toLowerCase();
-  if (letter !== 'g') return;
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || letterOf(e) !== 'g') return;
   if (e.target.closest?.('input, textarea, [contenteditable], dialog')) return;
   const focused = document.activeElement?.closest?.('.box')?.dataset.id;
   const ids = state.selected.size ? [...state.selected] : focused ? [focused] : [];
@@ -526,6 +501,7 @@ function rename(box, click = null) {
     closeTitle(record);
     if (keepFocus) record.title.focus({ preventScroll: true });
     if (box.title !== before) changed('Rename');
+    emit('edited', { box, byKey: keepFocus });
   };
   // What is typed is saved as it is typed; undo takes the whole change back in one step.
   input.addEventListener('input', () => { box.title = naming.typed = cleanTitle(input.value); markDirty(); });
@@ -596,7 +572,7 @@ function setCollapsed(box, on) {
   const inside = membersOf(box.id);
   if (!on) for (const r of inside) animate(r.el, { opacity: 0 }, { opacity: 1 });
   changed(on ? 'Collapse' : 'Expand');
-  announce(`${nameOf(box)} ${on ? 'collapsed' : 'expanded'}, ${notes(inside.length)}`);
+  announce(`${nameOf(box)} ${on ? 'collapsed' : 'expanded'}, ${howMany(inside.length)}`);
 }
 
 // ---------- fitting and tidying ----------
@@ -606,7 +582,7 @@ function fit(box) {
   wrap(record, membersOf(box.id));
   glide(record, from);
   changed('Fit');
-  announce(`${nameOf(box)} now fits its notes`);
+  announce(`${nameOf(box)} now fits its boxes`);
 }
 
 /** The columns these boxes are in, from left to right: a box is in a column if its middle is
@@ -673,5 +649,5 @@ function ungroup(box) {
   removeBox(box.id);
   changed('Ungroup');
   const n = inside.length;
-  announce(n ? `Ungrouped. ${notes(n)} ${n === 1 ? 'stays' : 'stay'} on the page.` : 'Group removed.');
+  announce(n ? `Ungrouped. ${howMany(n)} ${n === 1 ? 'stays' : 'stay'} on the page.` : 'Group removed.');
 }

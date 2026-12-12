@@ -360,6 +360,9 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     const pair = (await page.locator('.cm-matchingBracket').allInnerTexts()).join('');
     check('matching brackets are marked', pair === '()', pair);
     check('the line of the cursor is marked', await page.locator('.code-line.active').count() === 1);
+    await fresh('==one== and x^2^, H~2~O\n\n$$\ne^{-x^2}\n$$|');
+    const marked = (await page.locator('.md-highlight:not(.md-mark)').allInnerTexts()).join();
+    check('only ==marked text== has the marker under it, not what is raised or in a formula', marked === 'one', marked);
 
     const guides = async () => (await page.locator('.code-line').evaluateAll((lines) => lines.map((l) => l.style.getPropertyValue('--guides') || '0'))).join('');
     await fresh(py('class A:\n\n    def f(x):\n        a = [\n\n        ]\n\n        return a\n\n\nprint(1)|'));
@@ -1031,6 +1034,14 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await compose(['ㅎ', '하'], '하');
     await play('<Enter>y');
     await is('in a comment', py('# 하\ny|'));
+    await fresh('``|');
+    await play('`');
+    await compose(['ㅂ', '벼', '변'], '변');
+    await compose(['ㅅ', '수'], '수');
+    await is('as the first thing in a block of code', py('변수|'));
+    await fresh(py('|x = 1'));
+    await compose(['ㅂ', '벼', '변'], '변');
+    await is('and in front of its first line', py('변|x = 1'));
     await fresh(py('|'));
     await cdp.send('Input.imeSetComposition', { text: '(', selectionStart: 1, selectionEnd: 1 });
     await is('nothing closes itself while composing', py('(|'));
@@ -1045,6 +1056,24 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await play('<Meta+z>');
     await is('in one step to undo', 'a |b| c');
     check('no list pops up in the middle', await page.locator('.cm-tooltip').count() === 0);
+  });
+
+  await part('right to left', async () => {
+    const ways = (selector) => page.locator(selector).evaluateAll((list) => list.map((el) => getComputedStyle(el).direction).join(' '));
+    const note = 'שלום `x = 1` עולם.\n\n- אחד\n- שניים\n\nEnglish, with מילה in it.\n\n```python\n# הערה\n```';
+    await rendered(note);
+    check('a paragraph and a list run as their first letter says', await ways('.md > *') === 'rtl rtl ltr ltr', await ways('.md > *'));
+    check('…and code from left to right', await ways('.md code') === 'ltr ltr', await ways('.md code'));
+    await page.locator('.md > p').first().click();
+    const lines = await ways('.cm-line');
+    check('in the editor, too', lines === 'rtl ltr rtl rtl ltr ltr ltr ltr ltr ltr', lines);
+    await play('<Meta+Home><ArrowLeft>X');
+    check('there the left arrow goes on in the text', (await now()).startsWith('שX|לום'), await now());
+    await rendered('Nothing of that kind');
+    check('other notes say nothing about it', await page.locator('.md [dir]').count() === 0);
+    await page.locator('.md > p').click();
+    await play('<End><Enter>ש');
+    check('…until such a letter is typed', await ways('.cm-line') === 'ltr rtl', await ways('.cm-line'));
   });
 
   await part('leaving', async () => {

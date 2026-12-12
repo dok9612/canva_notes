@@ -10,7 +10,7 @@ plain `.md` file in a folder of yours. No account, no cloud, nothing to build.
 </picture>
 
 - **A canvas, not a list.** Boxes go wherever you put them. They snap to each other with guide
-  lines, and you can align, colour, group, fold, undo.
+  lines, and you can align, color, group, fold, undo.
 - **Markdown as you know it**, with code, tables, task lists, math, images and `[[links]]`.
 - **A real code editor** in every note: type ` ``` ` and write Python with completion, smart
   indentation and bracket matching.
@@ -36,7 +36,7 @@ There are two ways. Both take a few minutes.
 
 Your browser opens <http://127.0.0.1:4747/>. Leave the Terminal window open while you use the app,
 and press Ctrl+C there to stop it. On a Mac you can also double-click `start.command`. (If macOS
-refuses the first time, right-click it and choose Open.)
+refuses to open it, choose **Open Anyway** in System Settings > Privacy & Security.)
 
 Your notes are saved in `Documents/Canvas Notes` in your home folder. For another folder:
 `node server.js --open --vault "/path/to/folder"`
@@ -96,7 +96,7 @@ Everything in Docker, and help when something goes wrong: [docs/tailscale.md](do
 | Write | Click any empty spot and type. Click away, or press Escape, and it is rendered. Click it again to edit. |
 | Move a box | Point at it, and drag the grip above it. It snaps to the boxes around it: dotted lines show what lines up, arrows show equal gaps. Hold Option (Alt) to place it freely. Escape puts it back. |
 | Resize | Drag any side or corner. Shift on a corner keeps the proportions. Double-click the top or bottom edge of a text box to fit it to its text. |
-| Colour the edge | The ⋯ menu of a box: nine colours, and a solid, dashed, dotted or hidden line. |
+| Color the edge | The ⋯ menu of a box: nine colors, and a solid, dashed or dotted line, or no edge at all. |
 | Group notes | **Add group**, or select some boxes and press Cmd+G. Drag notes in and out. Click the title to rename it, and the arrow to fold it. **Ungroup** keeps the notes; deleting the group deletes them too. |
 | Select several | Hold Shift, Cmd or Ctrl and drag a rectangle over them, or click them one by one. Drag one to move them all. With two or more you can align them, with three or more space them evenly. |
 | Get around | Scroll, or drag empty canvas. The page grows to the right and down. |
@@ -109,10 +109,12 @@ Everything in Docker, and help when something goes wrong: [docs/tailscale.md](do
 
 On Windows and Linux, use Ctrl where it says Cmd.
 
+<img src="docs/images/guides.png" width="792" alt="Three notes in a row, Spring, Summer and Autumn. Autumn is being dragged: dotted lines show that it lines up with the others, and arrows show that the gaps are equal.">
+
 ### Writing
 
 Markdown: headings, lists, task lists (tick them without editing), tables, quotes, code with
-colours and a copy button, math (`$x^2$`, `$$…$$`), `==highlight==`, `[[links]]`, `![[image.png]]`
+colors and a copy button, math (`$x^2$`, `$$…$$`), `==highlight==`, `[[links]]`, `![[image.png]]`
 and simple HTML.
 
 The editor does its part:
@@ -125,6 +127,8 @@ The editor does its part:
   items in and out, and the numbers stay right.
 - **Links.** `[[` suggests your pages. Paste a web address over selected words and they become a link.
 - **Several cursors.** Hold Option and click, or press Cmd+D to add the next place with the same word.
+
+<img src="docs/images/editor.png" width="488" alt="A block of Python being written in a note. After “stiffness.” a list of suggestions shows what a Python list can do: append, pop, sort, extend, insert and more.">
 
 The default language, suggestions, closing brackets and line numbers can be set in Settings.
 
@@ -164,6 +168,10 @@ On Windows and Linux, Cmd is Ctrl and Option is Alt.
 | Cmd+\\ | Hide or show the sidebar |
 | F2, Delete | Rename, delete the page or folder that has the focus in the sidebar |
 | Option+Up, Option+Down | Move it |
+
+**Without a mouse:** Tab goes from box to box, and Enter opens the one you are at. On the grip above a
+box, the arrow keys move it, Space selects it and Delete deletes it. **Move or resize…** in its ⋯ menu
+does the rest.
 
 | While writing | |
 | --- | --- |
@@ -295,9 +303,8 @@ without such comments opens as one text box.
 - Deleted pages go to the trash. Saves are written to a new file first, so a crash does not leave half
   a note.
 
-Found a security problem? Please use
-[a private report](https://github.com/dok9612/canva_notes/security/advisories/new) instead of an
-issue.
+Found a security problem? Please open an issue that only says so, without the details, so that they
+can be sorted out in private first.
 
 ## With Claude Duet, on a Mac
 
@@ -319,7 +326,7 @@ npm run test:ui                                               # every feature, i
 The tests use temporary notes folders and never touch yours. `node test/run-ui.js groups snap` runs
 only those two, and `SHOTS=/some/folder` saves pictures.
 
-## Licence
+## License
 
-[MIT](LICENSE). The libraries it comes with, and their licences, are in
+[MIT](LICENSE). The libraries it comes with, and their licenses, are in
 [THIRD_PARTY.md](THIRD_PARTY.md).

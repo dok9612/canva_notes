@@ -28,10 +28,12 @@ export const state = {
 // 'mount'    record     a box was put on the canvas
 // 'paint'    record     a box's data changed: bring its look in line
 // 'unmount'  record     a box was taken off the canvas
+// 'edited'   { box, byKey }  a box's text or a group's title was closed; byKey: with Escape or Enter
+// 'copied'   ids        boxes were duplicated: these are the copies
 // 'adjust'              the page changed by itself (a group grew with a note): no step for undo
 // 'page'     { name }   a page was opened (its boxes are mounted)
 // 'renamed'  { from, to }  the open page has a new id: it was renamed or moved (state.current is the new one)
-// 'external'            the open page's boxes were brought in line with a change made elsewhere
+// 'external' Set<id>    these boxes of the open page were changed, added or deleted elsewhere
 // 'settings' settings   settings were loaded or changed
 // 'zoom'     z          the canvas zoom changed
 // 'select'   Set<id>    the selection changed (state.selected)
@@ -54,6 +56,13 @@ export function announce(message) {
 }
 
 let toastTimer;
+function hideToast(after) {
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    if (toastEl.matches(':hover, :focus-within')) hideToast(1000); // not while someone is at it
+    else toastEl.hidden = true;
+  }, after);
+}
 /** A short message at the bottom, with at most one button: { label, run }. Returns a function
  *  that takes this message away, if it is still there. */
 export function toast(message, action) {
@@ -68,8 +77,7 @@ export function toast(message, action) {
     toastEl.append(button);
   }
   toastEl.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toastEl.hidden = true; }, action ? 8000 : 5000);
+  hideToast(action ? 8000 : 5000);
   return () => { if (text.isConnected) toastEl.hidden = true; };
 }
 

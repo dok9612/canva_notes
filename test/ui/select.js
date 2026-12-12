@@ -306,6 +306,8 @@ async function clicks(t) {
   for (const [times, want] of [['once', 'd'], ['again', '']]) {
     await page.keyboard.down('Meta');
     await passedOn();
+    // What the browser may send now that something else is under the pointer.
+    await page.locator('.box[data-id="d"] .box-body').dispatchEvent('pointerover', { bubbles: true, metaKey: false });
     await page.mouse.click(frame.x, frame.y);
     await page.keyboard.up('Meta');
     check(`…and it does not with the keyboard in the file, ${times}`, await h.selected() === want && await h.count() === '1', `${await h.selected()} / ${await h.count()}`);
@@ -477,10 +479,12 @@ async function keys(t) {
   check('…and in a dialog', await h.text() === BOARD && await h.selected() === 'a c');
   await page.keyboard.press('Escape');
   await page.locator('.page-link').first().focus();
-  for (const key of ['Backspace', 'ArrowLeft', 'Meta+a', 'Meta+d', 'Delete']) await h.key(key);
+  for (const key of ['Backspace', 'ArrowLeft', 'Meta+d', 'Delete']) await h.key(key);
   check('…and in the sidebar', await h.text() === BOARD && await h.selected() === 'a c', await h.selected());
   await page.locator('#confirm').waitFor(); // Delete asks whether to delete that page
   await page.keyboard.press('Escape');
+  await h.key('Meta+a');
+  check('…except the one that selects everything', await h.selected() === 'a b c d e', await h.selected());
   await page.locator('.box[data-id="c"] .md').click();
   await page.keyboard.press('Meta+a');
   await page.keyboard.press('Backspace');
@@ -725,7 +729,7 @@ async function groups(t) {
   check('…and undo brings back both', await h.text() === GROUPED && await h.file('Grouped', GROUPED), await h.text());
 
   if (hasGroups) {
-    for (const item of ['Collapse', 'Fit to its notes', 'Ungroup']) {
+    for (const item of ['Collapse', 'Fit to its boxes', 'Ungroup']) {
       await page.locator(header).hover();
       await page.locator(`${g.boxSel('g')} .menu-trigger`).first().click();
       await g.choose(item);
@@ -990,7 +994,14 @@ async function otherPages(t) {
   const changed = moved.replace('Gamma', 'Gamma, changed by hand');
   t.write('Renamed', changed);
   await t.open('Renamed');
-  check('but not if the file was changed meanwhile', await t.until(async () => await h.text() === changed) && !(await h.undoable()).undo);
+  check('…also if the file was changed meanwhile', await t.until(async () => await h.text() === changed) && (await h.undoable()).undo);
+  await h.key('Meta+z', 2);
+  const both = BOARD.replace('Gamma', 'Gamma, changed by hand');
+  check('…and that change stays', await h.text() === both && await h.file('Renamed', both), await h.text());
+  await t.open('Other');
+  t.write('Renamed', '<!-- box id=z x=80 y=80 w=300 -->\nAnother page by that name\n');
+  await t.open('Renamed');
+  check('but not if it is another page altogether', await t.until(async () => (await h.text()).includes('by that name')) && !(await h.undoable()).undo);
 
   // Another editor changes the page that is open.
   await t.open('Outside');
@@ -1003,9 +1014,11 @@ async function otherPages(t) {
   const theirs = mine.replace('Echo', 'Echo, from my phone');
   t.write('Outside', theirs);
   await t.until(async () => await h.text() === theirs);
-  check('a change made elsewhere cannot be undone by accident', !(await h.undoable()).undo, JSON.stringify(await h.undoable()));
   await h.key('Meta+z', 3);
-  check('…the keys leave it alone', await h.text() === theirs && await h.count() === '1');
+  const onlyTheirs = BOARD.replace('Echo', 'Echo, from my phone');
+  check('a change made elsewhere cannot be undone by accident, only what was done here', await h.text() === onlyTheirs && !(await h.undoable()).undo && await h.count() === '1', await h.text());
+  await h.key('Shift+Meta+z', 3);
+  check('…and that can be redone', await h.text() === theirs && !(await h.undoable()).redo && await h.count() === '1', await h.text());
   await t.dragBox('a', 30, 0);
   await h.key('Meta+z');
   check('…and what is done after it can be undone', await h.text() === theirs && await h.file('Outside', theirs), await h.text());

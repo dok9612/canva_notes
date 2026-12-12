@@ -19,10 +19,11 @@ if (Number(process.versions.node.split('.')[0]) < 18) {
 }
 
 // ---------- options ----------
+// "--port 4800" or "--port=4800". Whatever is wrong with them, lib/access.js says so.
 const args = process.argv.slice(2);
 const opt = (name) => {
-  const i = args.indexOf(`--${name}`);
-  return i >= 0 ? args[i + 1] : undefined;
+  const i = args.findIndex((a) => a === `--${name}` || a.startsWith(`--${name}=`));
+  return args[i] === `--${name}` ? args[i + 1] : args[i]?.slice(name.length + 3);
 };
 const VAULT = path.resolve(
   opt('vault') || process.env.NOTES_DIR || path.join(os.homedir(), 'Documents', 'Canvas Notes'),
@@ -276,15 +277,22 @@ function prepareEmbed(html, scheme) {
   return head + html;
 }
 
-async function sendEmbed(req, res, file, scheme) {
-  if (!/\.html?$/i.test(file)) return sendFile(req, res, file, { 'Content-Security-Policy': EMBED_CSP });
+// What a box shows when its file was moved or deleted.
+const GONE = `<!doctype html><html lang="en"><meta name="color-scheme" content="light dark"><title>Not there any more</title>
+<p style="margin: 1em; font: 15px/1.6 system-ui, sans-serif">This file is not there any more. Was it moved or renamed?</p>`;
+
+async function sendEmbed(req, res, rel, scheme) {
+  const isHtml = (name) => /\.html?$/i.test(name);
+  const file = await vaultPath(rel).catch((err) => { if (isHtml(rel)) return ''; throw err; });
+  if (file && !isHtml(file)) return sendFile(req, res, file, { 'Content-Security-Policy': EMBED_CSP });
+  let status = 200;
   let html;
   try {
     if (!(await fsp.stat(file)).isFile()) throw new Error('not a file');
     html = await fsp.readFile(file, 'utf8');
-  } catch { throw new HttpError(404, 'Not found'); }
+  } catch { [status, html] = [404, GONE]; }
   const body = Buffer.from(prepareEmbed(html, scheme));
-  res.writeHead(200, {
+  res.writeHead(status, {
     'Content-Type': TYPES['.html'], 'Content-Length': body.length, 'Content-Security-Policy': EMBED_CSP,
     'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache', 'Referrer-Policy': 'no-referrer',
   });
@@ -574,7 +582,7 @@ async function answer(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed');
 
   if (pathname.startsWith('/embed/')) {
-    return sendEmbed(req, res, await vaultPath(pathname.slice(7)), url.searchParams.get('scheme'));
+    return sendEmbed(req, res, pathname.slice(7), url.searchParams.get('scheme'));
   }
   if (pathname.startsWith('/files/')) {
     return sendFile(req, res, await vaultPath(pathname.slice(7)), { 'Content-Security-Policy': FILE_CSP });
@@ -596,9 +604,10 @@ async function answer(req, res) {
 const WELCOME = `<!-- box id=welcome1 x=72 y=64 w=520 -->
 # Welcome to Canvas Notes
 
-Click **anywhere** on the page to start a text box, like OneNote. Click a box to edit it; click away and it renders as Markdown.
+Click **anywhere** on the page and write. Click away, and your Markdown is shown finished; click a box to change it.
 
-- Drag the grip above a box to move it; drag its right edge to resize.
+- Drag the grip above a box to move it; drag a side or a corner to resize it.
+- Hold Shift and drag over some boxes to select them, then choose **Group these**.
 - Scroll right and down as far as you like. The page keeps growing.
 - Drop **images** onto the page, or paste them into a box.
 - Drop a standalone **.html** file to embed it as a live, resizable frame.
@@ -645,7 +654,7 @@ const server = http.createServer((req, res) => {
     const status = err instanceof HttpError ? err.status : 500;
     if (status === 500) console.error(err);
     if (res.headersSent) return res.destroy();
-    sendJson(res, status, { error: err instanceof HttpError ? err.message : 'Something went wrong on the server.' });
+    sendJson(res, status, { error: err instanceof HttpError ? err.message : 'Something went wrong in Canvas Notes.' });
   }));
 });
 

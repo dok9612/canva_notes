@@ -63,6 +63,38 @@ test('a link means the exact page, or else the nearest one of that name', async 
   assert.ok(performance.now() - from < 2000, 'a link made to be slow');
 });
 
+test('the nearest page is the one with the fewest folders in between, and the first of those', async () => {
+  const { findLinked, folderOf } = await load;
+  const steps = (a, b) => {
+    const [from, to] = [a, b].map((id) => id.split('/').filter(Boolean));
+    let same = 0;
+    while (same < from.length && from[same] === to[same]) same += 1;
+    return from.length + to.length - 2 * same;
+  };
+  let seed = 7;
+  const any = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const anyFolder = () => Array.from({ length: any(5) }, () => 'ABC'[any(3)]).join('/');
+  for (let round = 0; round < 2000; round++) {
+    const pages = [...new Set(Array.from({ length: 1 + any(14) }, () => `${anyFolder() || 'Z'}/${'xy'[any(2)]}`))];
+    const here = anyFolder();
+    const called = pages.filter((id) => id.endsWith('/x'));
+    const far = (id) => steps(here, folderOf(id));
+    const want = called.reduce((best, id) => (best && far(best) <= far(id) ? best : id), null);
+    assert.equal(findLinked('x', pages, here), want, `from “${here}” in ${pages}`);
+  }
+});
+
+test('thousands of pages of one name, and links to them, are looked through in a moment', async () => {
+  const { linkFinder } = await load;
+  const pages = Array.from({ length: 3000 }, (_, i) => `Folder ${i}/Notes/a`);
+  const began = performance.now();
+  const find = linkFinder(pages);
+  for (let i = 0; i < 10000; i++) assert.equal(find('a', 'Folder 7'), 'Folder 7/Notes/a');
+  for (let i = 0; i < 3000; i++) assert.equal(find('a', `Folder ${i}/Work`), `Folder ${i}/Notes/a`);
+  const took = performance.now() - began;
+  assert.ok(took < 2000, `${Math.round(took)} ms`); // about 30, and 12,000 if each link looks at each page
+});
+
 test('when something goes away the page beside it comes next', async () => {
   const { neighbourOf } = await load;
   const without = (...ids) => (id) => !ids.includes(id);

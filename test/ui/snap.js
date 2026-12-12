@@ -434,13 +434,13 @@ run('snap', { pages, files: { 'assets/card.html': CARD }, settings: { snap: true
   }, [ids, choice]);
   const xs = async (...ids) => Promise.all(ids.map(async (id) => (await at(id))[0]));
   const ys = async (...ids) => Promise.all(ids.map(async (id) => (await at(id))[1]));
-  const six = ['Align: Left, Centre, Right', 'Align: Top, Middle, Bottom'];
+  const six = ['Align: Left, Center, Right', 'Align: Top, Middle, Bottom'];
   eq('two boxes can be lined up', await choose(['a', 'b']), six);
   eq('three can be spaced evenly too', await choose(['a', 'b', 'c']), [...six, 'Space evenly: Across, Down']);
   eq('one box alone cannot', await choose(['a']), []);
   const start = async () => { await put('a', { x: 100, y: 100 }); await put('b', { x: 390, y: 160 }); await put('c', { x: 700, y: 220 }); };
   for (const [row, label, read, want] of [
-    ['Align', 'Left', xs, [100, 100, 100]], ['Align', 'Centre', xs, [380, 410, 400]], ['Align', 'Right', xs, [660, 720, 700]],
+    ['Align', 'Left', xs, [100, 100, 100]], ['Align', 'Center', xs, [380, 410, 400]], ['Align', 'Right', xs, [660, 720, 700]],
     ['Align', 'Top', ys, [100, 100, 100]], ['Align', 'Middle', ys, [150, 140, 160]], ['Align', 'Bottom', ys, [200, 180, 220]],
     ['Space evenly', 'Across', xs, [100, 430, 700]],
   ]) {

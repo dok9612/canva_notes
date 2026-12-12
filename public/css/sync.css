@@ -4,17 +4,18 @@
 /* A long text takes two lines rather than the room of the page's title. */
 .save-status:has(> .save-more:not(:empty)) { max-width: 17em; line-height: 1.25; text-wrap: balance; }
 /* On a narrow bar its first word has to do. The rest is in a message (see status.js). */
-@container topbar (max-width: 900px) { .save-more { display: none; } }
-.topbar.compact .save-more { display: none; }
+@container topbar (max-width: 66rem) { .save-more { display: none; } }
 
 /* ---------- the other version of a note ---------- */
 /* Its line is outside the box, so it goes with any edge the box has of its own. */
 .box.other-version:not(.selected) {
   outline: calc(2px / var(--zoom, 1)) dashed var(--accent); outline-offset: calc(2px / var(--zoom, 1));
 }
+:root:not(.touch) .box.other-version:not(.selected) > .box-bar { outline-style: dashed; } /* it goes on around the bar (snap.css) */
 .version-label {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 3px 4px 3px 12px;
-  background: var(--soft); border-radius: 5px 5px 0 0; font-size: 13px; line-height: 1.4;
+  background: var(--soft); border-radius: var(--round); border-end-start-radius: 0; border-end-end-radius: 0;
+  font-size: 13px; line-height: 1.4;
 }
 .version-label > :first-child { padding: 3px 8px 3px 0; font-weight: 600; }
 /* In a narrow box the buttons have a line of their own, in line with the text. */
@@ -23,7 +24,8 @@
   padding: 3px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--accent);
   font: inherit; cursor: pointer; white-space: nowrap;
 }
-.version-buttons > button:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.version-buttons > button.danger { color: var(--danger); }
+.version-buttons > button:hover { background: var(--hover); }
 @media (pointer: coarse) { .version-buttons > button { min-height: 40px; padding-inline: 10px; } }
 /* An embedded file fills its box, so there the label lies on top. */
 .box-html > .version-label { position: absolute; inset: 0 0 auto; z-index: 1; }

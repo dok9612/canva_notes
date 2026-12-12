@@ -1,6 +1,6 @@
 // Page and folder ids, addresses, and the tree they form. An id is the path in the notes
-// folder without ".md": "DSA/Binary Search". Nothing here touches the page, so tests can
-// load it in Node.
+// folder without ".md": "DSA/Binary Search". Nothing here touches the page, so the server and
+// the tests can load it in Node.
 
 export const MAX_DEPTH = 3; // the server lets folders nest this deep and no deeper
 
@@ -48,35 +48,55 @@ const loose = (name) => name.normalize('NFC').replace(/[\\:*?"<>|#^[\]\u0000-\u0
   .replace(/\s+/g, ' ').replace(/^[. ]+|(?<![. ])[. ]+$/g, '').toLowerCase();
 const looseId = (id) => id.split('/').map(loose).join('/');
 
-/** How many folders up and down it is from one folder to another. */
-function stepsBetween(a, b) {
-  const from = a ? a.split('/') : [];
-  const to = b ? b.split('/') : [];
-  let same = 0;
-  while (same < from.length && from[same] === to[same]) same += 1;
-  return from.length + to.length - 2 * same;
+/**
+ * What [[links]] and addresses mean in this list of pages, as a function: (target, here) => the
+ * page, or null if there is none. That is the page with that id; else, for a plain name, the
+ * page of that name in any folder, the one nearest to the folder `here` if there are several.
+ */
+export function linkFinder(pages) {
+  const ids = new Set(pages);
+  const byId = new Map(); // as the names are compared, filled in when that is first needed
+  const highest = new Map(); // "folder/name" => the page of that name that is least deep in there
+  const fillIn = () => {
+    for (const [at, page] of pages.entries()) {
+      const id = looseId(page);
+      if (!byId.has(id)) byId.set(id, page);
+      const depth = depthOf(folderOf(page));
+      for (const folder of ['', ...foldersAround(page)]) {
+        const key = joinId(folder, nameOf(id));
+        if (!highest.has(key) || depth < highest.get(key).depth) highest.set(key, { page, depth, at });
+      }
+    }
+  };
+  /** The way to the nearest page goes up from the folder `here`, and from there down to the page
+   *  that is least deep. Thousands of folders may have a page of this name: they need not all be
+   *  looked at for every link. */
+  const nearest = (name, here) => {
+    let best = null;
+    for (const folder of ['', ...foldersAround(joinId(here, name))]) {
+      const found = highest.get(joinId(folder, name));
+      if (!found) continue;
+      const steps = depthOf(here) + found.depth - 2 * depthOf(folder);
+      if (!best || steps < best.steps || (steps === best.steps && found.at < best.at)) best = { ...found, steps };
+    }
+    return best?.page;
+  };
+  return function find(target, here = '') {
+    const id = target.normalize('NFC').trim();
+    if (ids.has(id)) return id;
+    if (!byId.size) fillIn();
+    const key = looseId(id);
+    if (key && byId.has(key)) return byId.get(key);
+    const near = key && !id.includes('/') && nearest(key, here);
+    if (near) return near;
+    // "Page#Heading" is how other Markdown apps link to a part of a page.
+    const part = id.indexOf('#');
+    return part > 0 ? find(id.slice(0, part), here) : null;
+  };
 }
 
-/**
- * The page a [[link]] or an address means, or null if there is none: the page with that id;
- * else, for a plain name, the page of that name in any folder, the one nearest to the
- * folder `here` if there are several.
- */
-export function findLinked(target, pages, here = '') {
-  const id = target.normalize('NFC').trim();
-  if (pages.includes(id)) return id;
-  const key = looseId(id);
-  const exact = key && pages.find((p) => looseId(p) === key);
-  if (exact) return exact;
-  if (key && !id.includes('/')) {
-    const far = (p) => stepsBetween(here, folderOf(p));
-    const named = pages.filter((p) => loose(nameOf(p)) === key);
-    if (named.length) return named.reduce((best, p) => (far(p) < far(best) ? p : best));
-  }
-  // "Page#Heading" is how other Markdown apps link to a part of a page.
-  const part = id.indexOf('#');
-  return part > 0 ? findLinked(id.slice(0, part), pages, here) : null;
-}
+/** The page that a single [[link]] or address means, or null. */
+export const findLinked = (target, pages, here) => linkFinder(pages)(target, here);
 
 // ---------- the tree ----------
 // A node is { type: 'page', id, name } or { type: 'folder', id, name, children }.

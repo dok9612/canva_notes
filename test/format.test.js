@@ -6,10 +6,12 @@ const assert = require('node:assert/strict');
 let parsePage;
 let serializeBoxes;
 let cleanTitle;
+let alsoChanged;
+let firstWords;
 let util;
 let clip;
 before(async () => {
-  ({ parsePage, serializeBoxes, cleanTitle } = await import('../public/js/format.js'));
+  ({ parsePage, serializeBoxes, cleanTitle, alsoChanged, firstWords } = await import('../public/js/format.js'));
   util = await import('../public/js/util.js');
   clip = await import('../public/js/clip.js');
 });
@@ -205,10 +207,48 @@ describe('files changed by another program', () => {
     assert.equal(byId(boxes).a.group, group.id);
   });
 
+  it('a box without an id of its own gets the same one each time', () => {
+    const text = 'Loose text\n\n<!-- box id=a x=40 y=90 w=300 -->\nOne\n\n<!-- box id=a x=400 y=90 w=300 -->\nA copy\n\n'
+      + '<!-- box x=40 y=300 w=300 -->\nNo id\n\n<!-- box id= y=300 -->\nNone either\n\n<!-- box id=a-2 x=40 y=500 w=300 -->\nTaken already\n';
+    const ids = parsePage(text).map((b) => b.id);
+    assert.equal(new Set(ids).size, 6);
+    assert.deepEqual(parsePage(text).map((b) => b.id), ids);
+    assert.equal(byId(parsePage(text))['a-2'].text, 'Taken already');
+    // …and keeps it once the page is saved.
+    assert.deepEqual(parsePage(again(text)).map((b) => b.id), ids);
+  });
+
+  it('an id with a space in it stays one', () => {
+    const text = '<!-- box id="my group" x=40 y=40 w=400 h=300 type=group title="T" -->\n\n<!-- box id="my note" x=64 y=100 w=300 group="my group" -->\nNote\n';
+    assert.deepEqual(parsePage(text).map((b) => [b.id, b.group]), [['my group', undefined], ['my note', 'my group']]);
+    assert.equal(again(text), text);
+  });
+
+  it('text about the format comes back letter for letter', () => {
+    const lines = ['<!-- box id=x -->', '\\<!-- box id=x -->', '\\\\<!-- box id=x -->', '\\ <!-- box', '\\'];
+    const text = `About it:\n${lines.join('\n')}\nend`;
+    const [box] = parsePage(serializeBoxes([{ id: 'a', type: 'text', x: 72, y: 64, w: 300, text }]));
+    assert.equal(box.text, text);
+  });
+
   it('a box at the other end of the universe comes back to the end of the canvas', () => {
     const [box] = parsePage('<!-- box id=a x=1e300 y=1e300 w=1e300 h=1e300 -->\nFar away\n');
     assert.deepEqual([box.x, box.y, box.w, box.h], [8e6, 8e6, 8e6, 8e6]);
   });
+});
+
+describe('a change made in an earlier version of a box too', () => {
+  const box = (attrs, text) => `<!-- box id=a ${attrs} -->\n${text}${text ? '\n' : ''}`;
+  for (const [what, old, from, to, expected] of [
+    ['moved there, written here', ['x=80 y=80 w=400', 'A'], ['x=80 y=80 w=400', 'A, b'], ['x=200 y=90 w=400', 'A, b'], ['x=200 y=90 w=400', 'A']],
+    ['written there, moved here', ['x=80 y=80 w=400', 'A'], ['x=140 y=80 w=400', 'A'], ['x=140 y=80 w=400', 'A, b'], ['x=80 y=80 w=400', 'A, b']],
+    ['moved there only sideways: the place is one thing', ['x=80 y=80 w=400', 'A'], ['x=80 y=300 w=400 group=g', 'A'], ['x=90 y=300 w=400 group=g', 'A'], ['x=90 y=300 w=400 group=g', 'A']],
+    ['made wider there, coloured here', ['x=80 y=80 w=400', 'A'], ['x=80 y=80 w=400 color=red', 'A'], ['x=80 y=80 w=500 h=90 color=red', 'A'], ['x=80 y=80 w=500 h=90', 'A']],
+    ['colour taken off there', ['x=80 y=80 w=400 color=red', 'A'], ['x=90 y=80 w=400 color=red', 'A'], ['x=90 y=80 w=400', 'A'], ['x=80 y=80 w=400', 'A']],
+    ['a title with spaces, and what this version does not know', ['x=80 y=80 w=400 h=300 type=group title="Week 1" pin=1', ''], ['x=90 y=80 w=400 h=300 type=group title="Week 1" pin=1', ''],
+      ['x=90 y=80 w=400 h=300 type=group title="Week 2" collapsed=1 pin=1', ''], ['x=80 y=80 w=400 h=300 type=group title="Week 2" collapsed=1 pin=1', '']],
+    ['nothing was done here since', ['x=80 y=80 w=400', 'A'], ['x=80 y=80 w=400', 'A'], ['x=90 y=80 w=400', 'B\n\nC'], ['x=90 y=80 w=400', 'B\n\nC']],
+  ]) it(what, () => { assert.equal(alsoChanged(box(...old), box(...from), box(...to)), box(...expected)); });
 });
 
 // What a website or another program wrote is read by the page itself, and while it is at it
@@ -247,4 +287,24 @@ describe('texts made to be slow', () => {
     const runs = [formula, { t: 'br' }, { t: 'text', s: ' c ' }, { t: 'br' }, { t: 'text', s: ' d' }];
     assert.equal(quick('blanks in a formula before a line break', () => clip.emit(runs)), `${formula.s}\nc\nd`);
   });
+});
+
+describe('what a box is called', () => {
+  for (const [text, name] of [
+    ['# Shopping list\n\n- milk', 'Shopping list'],
+    ['\n---\n\nAfter a line', 'After a line'],
+    ['- [ ] **Buy** `seeds`', 'Buy seeds'],
+    ['> 2. A ==marked== ~~word~~', 'A marked word'],
+    ['```python\ndef water(plants):\n    pass\n```', 'def water(plants):'],
+    ['| Plant | Water |\n| --- | --- |', 'Plant Water'],
+    ['![[assets/garden.png|300]]', 'garden.png'],
+    ['![The garden](assets/garden.png)', 'The garden'],
+    ['See [[Ideas/Trees|the trees]] and [a site](https://example.com)', 'See the trees and a site'],
+    ['x = 1 if a < b and c > d', 'x = 1 if a < b and c > d'],
+    ['정원 <b>일지</b>', '정원 일지'],
+    ['', ''],
+    ['$$\n***\n$$', ''],
+    ['One two three four five six seven eight nine ten eleven', 'One two three four five six seven eight nine ten…'],
+    [`${'[['.repeat(3000)}\nToo far down`, ''], // a whole page of such signs would hold up the app
+  ]) it(JSON.stringify(text).slice(0, 60), () => assert.equal(firstWords(text), name));
 });

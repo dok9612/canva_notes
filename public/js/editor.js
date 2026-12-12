@@ -1,11 +1,11 @@
 // Editing a text box's Markdown in place. This file opens and closes the editor and ties it
 // to the app; what it does while you type is in editor/, built on CodeMirror.
-import { on, scroller, state } from './core.js';
+import { emit, on, scroller, state } from './core.js';
 import { fitSurface } from './canvas.js';
 import { changed, removeBox, renderText } from './boxes.js';
 import { addFiles, htmlPageFile, isHtml } from './files.js';
-import { clipboardToMarkdown, htmlFileFromClipboard } from './clip.js';
-import { EditorSelection, EditorState, EditorView, forceParsing } from '../vendor/codemirror.mjs';
+import { clipboardToMarkdown, contentsOf, htmlFileFromClipboard } from './clip.js';
+import { EditorSelection, EditorState, EditorView, forceParsing, historyKeymap, undo } from '../vendor/codemirror.mjs';
 import { pasteCode } from './editor/code.js';
 import { codeBlockAt } from './editor/note.js';
 import { sourceOffset } from './editor/place.js';
@@ -15,6 +15,7 @@ import { applySettings, extensions } from './editor/setup.js';
 // The box being edited and its editor.
 let open = null;
 const isOpen = () => open && state.editing === open.box.id && open.view.dom.isConnected;
+const redo = historyKeymap.find(({ key }) => key === 'Mod-y').run;
 
 /** The text being edited, as other modules may use it (a file dropped into it, say). */
 export function activeEditor() {
@@ -43,6 +44,10 @@ export function activeEditor() {
       const pos = view.posAtCoords({ x, y });
       if (pos !== null) view.dispatch({ selection: { anchor: pos } });
     },
+    /** As Cmd+Z and Shift+Cmd+Z do. They return whether there was something. */
+    undo: () => undo(view),
+    redo: () => redo(view),
+    canRedo: () => redo({ state: view.state, dispatch() {} }),
   };
 }
 
@@ -52,7 +57,19 @@ const trimmed = (text) => text.replace(/\r\n?/g, '\n').replace(/^\n+/, '').trimE
 function insertText(view, text) {
   view.focus();
   if (pasteCode(view, text)) return;
-  view.dispatch(view.state.replaceSelection(text), { scrollIntoView: true, userEvent: 'input.paste' });
+  view.dispatch(view.state.replaceSelection(onOwnLines(view.state, text)), { scrollIntoView: true, userEvent: 'input.paste' });
+}
+
+// A code block and a table need lines of their own, and what is typed after them does not
+// belong to them. (A table goes on until a blank line.)
+function onOwnLines(state, text) {
+  const { from } = state.selection.main;
+  const line = state.doc.lineAt(from);
+  const lines = text.split('\n');
+  if (lines.length < 2) return text;
+  const start = /^\s*(?:`{3}|~{3}|\|)/.test(lines[0]) && line.text.slice(0, from - line.from).trim() ? '\n' : '';
+  const end = /^\s*(?:`{3}|~{3})\s*$/.test(lines.at(-1)) ? '\n' : /^\s*\|.*\|\s*$/.test(lines.at(-1)) ? '\n\n' : '';
+  return start + text + end;
 }
 
 // An image or a file does not belong in the middle of code: it goes below the block.
@@ -65,12 +82,10 @@ function leaveCode(view) {
 
 // ---------- pasting ----------
 function onPaste(view, box, e) {
-  const data = e.clipboardData;
-  if (!data) return false;
-  const files = [...data.files];
-  const html = data.getData('text/html');
-  const text = data.getData('text/plain');
-  const page = files.length ? null : htmlFileFromClipboard({ html, text });
+  if (!e.clipboardData) return false;
+  const content = contentsOf(e.clipboardData);
+  const { files, text } = content;
+  const page = files.length ? null : htmlFileFromClipboard(content);
   // An HTML file pasted into a fresh, empty box takes that box's place on the page.
   if (!view.state.doc.toString().trim() && (page || (files.length && files.every(isHtml)))) {
     const at = { x: box.x, y: box.y };
@@ -79,13 +94,13 @@ function onPaste(view, box, e) {
     return true;
   }
   if (files.length) {
-    addFiles(files, null, activeEditor());
+    addFiles(files, { x: box.x, y: box.y }, activeEditor());
     return true;
   }
   // Code goes into code as it is, and a link over the selected words.
   if (text && (pasteCode(view, text) || pasteLink(view, text))) return true;
   // Rich text (from Claude Duet, a web page, a document) comes in as Markdown.
-  const md = clipboardToMarkdown({ html, text }, { origin: location.origin });
+  const md = clipboardToMarkdown(content, { origin: location.origin });
   if (!md || md === trimmed(text)) return false;
   insertText(view, md);
   return true;
@@ -123,7 +138,7 @@ export function startEdit(box, click = null) {
       extensions: extensions({
         boxId: box.id,
         finish: () => finishEdit(box, true),
-        onChange: (text) => { box.text = text; changed('Typing'); },
+        onChange: (text) => { open.untouched = false; box.text = text; changed('Typing'); },
         onPaste: (editor, e) => onPaste(editor, box, e),
         onDrag: (on) => { dragging = on; },
         onDrop,
@@ -132,7 +147,7 @@ export function startEdit(box, click = null) {
       }),
     }),
   });
-  open = { box, view, shifted: 0 };
+  open = { box, view, shifted: 0, untouched: !box.text };
   // Tests and other tools read the text as they would from a text field.
   Object.defineProperties(view.contentDOM, {
     value: { get: () => view.state.doc.toString() },
@@ -189,6 +204,7 @@ export function finishEdit(box, keepFocus = false) {
   if (state.editing !== box.id) return;
   const live = isOpen();
   const shifted = live ? open.shifted : 0;
+  const untouched = live && open.untouched;
   const record = state.boxes.get(box.id);
   state.editing = null;
   if (!record) return;
@@ -197,17 +213,20 @@ export function finishEdit(box, keepFocus = false) {
   if (live) box.text = open.view.state.doc.toString().trimEnd();
   if (!box.text.trim()) {
     removeBox(box.id);
-    changed('Typing');
-    return;
+    // A click on empty canvas and away again is no change. The file stays as it is.
+    if (untouched) fitSurface();
+    else changed('Typing');
+  } else {
+    const view = renderText(box);
+    discard();
+    if (keepFocus) {
+      view.focus({ preventScroll: true });
+      scroller.scrollTop -= shifted;
+    }
+    if (box.text !== typed) changed('Typing');
+    else fitSurface();
   }
-  const view = renderText(box);
-  discard();
-  if (keepFocus) {
-    view.focus({ preventScroll: true });
-    scroller.scrollTop -= shifted;
-  }
-  if (box.text !== typed) changed('Typing');
-  else fitSurface();
+  emit('edited', { box, byKey: keepFocus });
 }
 
 export function commitEditing() {

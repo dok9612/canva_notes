@@ -1153,12 +1153,24 @@ async function soak(t) {
       }, id);
       wordsIn(text).forEach((w) => removed.add(w));
     },
+    // What somebody wrote can go with their own undo, but not with somebody else's.
+    async undo(d, id, who) {
+      const [before, after] = await d.app(async ({ state, arg }) => {
+        const history = await import('/js/history.js');
+        const all = () => [...state.boxes.values()].map(({ box }) => box.text).join(' ');
+        const before = all();
+        for (let i = 0; i < arg.times; i++) history[arg.way]();
+        return [before, all()];
+      }, { way: random() < 0.6 ? 'undo' : 'redo', times: Math.ceil(random() * 6) });
+      const left = wordsIn(after);
+      for (const word of wordsIn(before)) if (!left.includes(word) && written.get(word) === who) removed.add(word);
+    },
     async away(d) {
       await d.offline(true);
       setTimeout(() => d.offline(false).catch(() => {}), 300 + random() * 2500);
     },
   };
-  const mix = ['write', 'write', 'write', 'write', 'write', 'replace', 'add', 'add', 'nudge', 'nudge', 'drag', 'drag', 'remove', 'remove', 'away'];
+  const mix = ['write', 'write', 'write', 'write', 'write', 'replace', 'add', 'add', 'nudge', 'nudge', 'drag', 'drag', 'remove', 'remove', 'undo', 'undo', 'undo', 'away'];
 
   const end = Date.now() + seconds * 1000;
   await Promise.all(both.map(async (d, who) => {

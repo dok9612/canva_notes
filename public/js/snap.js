@@ -4,6 +4,7 @@ import { TOP_GAP, announce, on, scroller, state, surface } from './core.js';
 import { arrange, boundsOf, isHidden, moveBy, rectOf, settle } from './arrange.js';
 import { changed, selectionParts } from './boxes.js';
 import { settings } from './settings.js';
+import { ALT } from './sidebar/keys.js';
 import { aligned, snapMove, snapResize, spaced } from './snap-math.js';
 
 // ---------- the boxes that stand still ----------
@@ -73,7 +74,7 @@ function letGo() {
 arrange.released.push(() => { drag = null; draw([]); });
 
 // A box's handle says how to do without, with the name the key has on this keyboard.
-const HINT = `. Hold ${/Mac|iPhone|iPad/.test(navigator.platform) ? 'Option' : 'Alt'} to turn snapping off.`;
+const HINT = ` Hold ${ALT} to turn snapping off.`;
 function explain({ el }) {
   const handle = el.querySelector('.box-handle');
   if (handle) handle.title = handle.title.replace(HINT, '') + (settings.snap ? HINT : '');
@@ -177,7 +178,7 @@ selectionParts.push((ids) => {
   const items = [
     { separator: true },
     { heading: 'Align' },
-    row('Align', [['Left', 'left'], ['Centre', 'centre'], ['Right', 'right']], alignBoxes, 'Lined up'),
+    row('Align', [['Left', 'left'], ['Center', 'centre'], ['Right', 'right']], alignBoxes, 'Lined up'),
     row('Align', [['Top', 'top'], ['Middle', 'middle'], ['Bottom', 'bottom']], alignBoxes, 'Lined up'),
   ];
   if (count > 2) {

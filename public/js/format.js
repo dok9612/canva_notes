@@ -15,6 +15,8 @@ const MARKER = /^<!-- box (.*?) -->\s*$/;
 const ATTR = /([a-zA-Z][\w-]*)=("[^"]*"|\S+)|[a-zA-Z][\w-]*/g;
 const KNOWN = new Set(['id', 'x', 'y', 'w', 'h', 'zoom', 'type', 'title', 'collapsed', 'color', 'border', 'group']);
 const TYPES = new Set(['text', 'html', 'group']);
+// A line of a note that reads like the beginning of a box is written with a backslash before it.
+const LOOKS_LIKE_BOX = /^\\*<!-- box /;
 
 /** A group's title on one line, without the characters that would end the line, the comment
  *  or the quotes (straight quotes become “curly” ones). Cut by whole characters, so an
@@ -23,6 +25,25 @@ export const cleanTitle = (title) => [...String(title ?? '')
   .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim()
   .replace(/(^|[\s([{‘])"/g, '$1“').replace(/"/g, '”').replace(/--+/g, '–')]
   .slice(0, 120).join('').trimEnd();
+
+/** What a text is about, to call a box by: its first line with words in it, without the
+ *  Markdown and no longer than about `most` characters. */
+export function firstWords(text, most = 50) {
+  // Not the whole of a long text: brackets alone, say, would keep the app busy for seconds.
+  for (const line of text.slice(0, 5000).split('\n')) {
+    const words = line.slice(0, 500)
+      .replace(/^\s*(`{3,}|~{3,}).*/, '') // where a block of code begins
+      .replace(/(!?)\[\[([^\]]*)\]\]/g, (_all, shown, to) => (shown ? to.split('|')[0].split('/') : to.split('|')).at(-1))
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/^[\s>]*(?:#{1,6}\s|(?:[-*+]|\d+[.)])\s)?\s*(?:\[[ xX]\]\s)?/, '')
+      .replace(/<\/?[a-z][^>]*>|[*`~|$]+|={2,}/gi, ' ')
+      .replace(/\s+/g, ' ').trim();
+    if (!/[\p{L}\p{N}]/u.test(words)) continue;
+    const cut = [...words].slice(0, most + 1).join('');
+    return cut === words ? words : `${cut.replace(/\s+\S*$/, '')}…`;
+  }
+  return '';
+}
 
 // No further away than the canvas goes (see canvas.js). With a box at 1e300 no sum comes out
 // right any more, and laying the page out on paper does not end.
@@ -49,13 +70,13 @@ export function parsePage(content) {
       }
       blocks.push(current);
     } else {
-      (current ? current.lines : loose).push(line.startsWith('\\<!-- box ') ? line.slice(1) : line);
+      (current ? current.lines : loose).push(line[0] === '\\' && LOOKS_LIKE_BOX.test(line) ? line.slice(1) : line);
     }
   }
   // A box that has no id, or the id of a box before it (a copy made in another program), gets
   // one that is the same every time the file is read, on every device: that is how a change
-  // made elsewhere finds the box it belongs to.
-  const taken = new Set(blocks.map(({ attrs }) => attrs.id));
+  // made elsewhere, or a link, finds the box it belongs to.
+  const taken = new Set(blocks.map(({ attrs }) => attrs.id)); // in the file, or given out here
   const idLike = (name) => {
     let id = name;
     let n = next.get(name) || 2;
@@ -65,7 +86,6 @@ export function parsePage(content) {
     return id;
   };
   const boxes = [];
-  const seen = new Set();
   const times = new Map();  // an id in the file -> how many boxes had it so far
   const groups = new Map(); // an id in the file -> the groups that have it
   const members = [];       // boxes that name a group
@@ -74,8 +94,10 @@ export function parsePage(content) {
   if (looseText) boxes.push({ id: idLike('note'), type: 'text', x: 72, y: 64, w: 560, text: looseText });
   for (const { attrs, extra, lines } of blocks) {
     const text = lines.join('\n').replace(/^\n+/, '').trimEnd();
+    const nth = (attrs.id && times.get(attrs.id)) || 0; // 1 for the second box with its id
+    times.set(attrs.id, nth + 1);
     const box = {
-      id: attrs.id && !seen.has(attrs.id) ? attrs.id : idLike(attrs.id || 'box'),
+      id: attrs.id && !nth ? attrs.id : idLike(attrs.id || 'box'),
       type: 'text',
       x: num(attrs.x, 72, 0), y: num(attrs.y, 64, TOP_GAP), w: num(attrs.w, 480, MIN_W), text,
     };
@@ -100,10 +122,7 @@ export function parsePage(content) {
     if (COLORS.includes(attrs.color)) box.color = attrs.color;
     if (BORDERS.includes(attrs.border)) box.border = attrs.border;
     if (extra.length) box.extra = extra;
-    const nth = (attrs.id && times.get(attrs.id)) || 0; // 1 for the second box with its id
-    times.set(attrs.id, nth + 1);
     if (attrs.group && box.type !== 'group') members.push({ box, named: attrs.group, nth });
-    seen.add(box.id);
     boxes.push(box);
   }
   // A box whose group is gone (or is not a group) is in no group. Where a whole group was
@@ -129,12 +148,15 @@ function strayText(group, boxes, idLike) {
   return [{ id: idLike(`${group.id}-text`), type: 'text', x: group.x + GROUP_PAD, y: group.y + top, w, text, group: group.id }];
 }
 
+// An id somebody wrote by hand may have a space in it.
+const idValue = (id) => (/\s/.test(id) ? `"${id}"` : id);
+
 /** Boxes -> the page file's text. Boxes with nothing new in them come out exactly as before. */
 export function serializeBoxes(boxes) {
   const out = [];
   for (const box of boxes) {
     if (box.type === 'text' && !box.text.trim()) continue;
-    const attrs = [`id=${box.id}`, `x=${Math.round(box.x)}`, `y=${Math.round(box.y)}`, `w=${Math.round(box.w)}`];
+    const attrs = [`id=${idValue(box.id)}`, `x=${Math.round(box.x)}`, `y=${Math.round(box.y)}`, `w=${Math.round(box.w)}`];
     if (box.h) attrs.push(`h=${Math.round(box.h)}`);
     if (box.type === 'html' && box.zoom && box.zoom !== 1) attrs.push(`zoom=${box.zoom}`);
     if (box.type !== 'text') attrs.push(`type=${box.type}`);
@@ -144,11 +166,31 @@ export function serializeBoxes(boxes) {
     }
     if (box.color) attrs.push(`color=${box.color}`);
     if (box.border) attrs.push(`border=${box.border}`);
-    if (box.group) attrs.push(`group=${box.group}`);
+    if (box.group) attrs.push(`group=${idValue(box.group)}`);
     if (box.extra) attrs.push(...box.extra);
     const body = box.type === 'html' ? `![[${box.src}]]`
-      : (box.text || '').split('\n').map((l) => (l.startsWith('<!-- box ') ? `\\${l}` : l)).join('\n');
+      : (box.text || '').split('\n').map((l) => (LOOKS_LIKE_BOX.test(l) ? `\\${l}` : l)).join('\n');
     out.push(`<!-- box ${attrs.join(' ')} -->\n${body}${body ? '\n' : ''}`);
   }
   return out.join('\n');
+}
+
+// ---------- one box as text ----------
+function split(text) {
+  const end = text.indexOf('\n');
+  const attrs = new Map([...MARKER.exec(text.slice(0, end))[1].matchAll(ATTR)].map(([raw, name]) => [name, raw]));
+  return { attrs, body: text.slice(end + 1) };
+}
+
+/** A box as it was once, with a later change made in it too: `from` and `to` are the box before
+ *  and after that change. Where it is, how large, its text and every other attribute count by
+ *  themselves. All three are one box's text, as serializeBoxes writes it. */
+export function alsoChanged(text, from, to) {
+  if (text === from) return to;
+  const [old, was, is] = [text, from, to].map(split);
+  const together = [['x', 'y', 'group'], ['w', 'h']];
+  const differs = (name) => (together.find((names) => names.includes(name)) || [name]).some((n) => was.attrs.get(n) !== is.attrs.get(n));
+  const names = new Set([...KNOWN, ...old.attrs.keys(), ...is.attrs.keys()]);
+  const attrs = [...names].map((name) => (differs(name) ? is : old).attrs.get(name)).filter(Boolean);
+  return `<!-- box ${attrs.join(' ')} -->\n${(was.body === is.body ? old : is).body}`;
 }

@@ -1,8 +1,8 @@
 // Moving and resizing boxes, with a mouse, a finger or the arrow keys. Other modules plug
 // in here, so that one drag can carry a selection or a whole group along, snap to the boxes
 // around it, and settle which group a box is in when it ends.
-import { GROUP_MAX, GROUP_MIN_W, MIN_H, MIN_W, TOP_GAP, announce, on, scroller, state, surface } from './core.js';
-import { clientToSurface, place } from './canvas.js';
+import { GROUP_MAX, GROUP_MIN_W, MIN_H, MIN_W, TOP_GAP, announce, clamp, on, scroller, state, surface } from './core.js';
+import { clientToSurface, place, reveal, viewNow } from './canvas.js';
 import { changed, kinds } from './boxes.js';
 import { PULL, stretch, whole } from './snap-math.js';
 
@@ -50,6 +50,56 @@ export function boundsOf(ids) {
     bottom = Math.max(bottom, r.y + r.h);
   }
   return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/** Whether two rectangles overlap, or are less than `gap` apart. */
+export const overlap = (a, b, gap = 0) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+
+// ---------- room for something new ----------
+const SPACE = 24;        // between a new box and the others
+const FOR_WRITING = 160; // an empty text box is not going to stay as low as it is
+
+/** Where something of this size covers nothing: in view if there is room, beside or under what
+ *  is there, else as little out of view as possible. `own` are the ids of the boxes it is for. */
+export function roomFor({ w, h }, own = []) {
+  const view = viewNow();
+  const [right, bottom] = [view.x + view.w - SPACE, view.y + view.h - SPACE];
+  const others = [...state.boxes.values()].filter((r) => !r.el.hidden && !own.includes(r.box.id)).map(rectOf);
+  // The first spot without anything in the way, from this one on: to the right or down.
+  const next = (spot, axis, size) => {
+    for (let { [axis]: at } = spot; ;) {
+      const met = others.filter((r) => overlap(r, { ...spot, [axis]: at, w, h }, SPACE));
+      if (!met.length) return { ...spot, [axis]: at };
+      at = Math.min(...met.map((r) => r[axis] + r[size])) + SPACE;
+    }
+  };
+  const seen = others.filter((r) => overlap(r, view)).sort((a, b) => a.y - b.y);
+  const inLine = seen.map((r) => r.x).filter((x) => x >= view.x && x + w <= right);
+  const x = inLine.length ? Math.min(...inLine) : Math.round(view.x + clamp((view.w - w) / 2, 0, 72));
+  const start = Math.round(view.y) + 64; // where the text of a plain page starts, too
+  const tops = seen.map((r) => r.y).filter((y) => y >= view.y + TOP_GAP);
+  for (const y of new Set([...tops, start, ...seen.map((r) => r.y + r.h + SPACE)])) {
+    const spot = y + h <= bottom && next({ x, y }, 'x', 'w');
+    if (spot && spot.x + w <= right) return spot;
+  }
+  const from = { x, y: tops[0] ?? start };
+  const [beside, below] = [next(from, 'x', 'w'), next(from, 'y', 'h')];
+  const [over, under] = [beside.x + w - right, below.y + h - bottom]; // how far each is out of view
+  return over < Math.min(under, view.w / 2) ? beside : below;
+}
+
+/** Take boxes that were just put on the canvas to where they cover nothing, and show them. */
+export function giveRoom(ids) {
+  const from = boundsOf(ids);
+  const size = { w: from.w, h: Math.max(from.h, FOR_WRITING) };
+  const to = roomFor(size, ids);
+  for (const id of ids) {
+    const record = state.boxes.get(id);
+    record.box.x += to.x - from.x;
+    record.box.y += to.y - from.y;
+    place(record);
+  }
+  reveal({ ...to, ...size });
 }
 
 /** A box and everything that moves with it: the rest of the selection, a group's members. */
@@ -396,6 +446,7 @@ export function resizeHandles(record) {
   const { box, el } = record;
   record.sides = ['n', 's', 'w', 'e'].map((side) => sideStrip(side, box));
   el.prepend(...record.sides);
+  if (box.type === 'group') addCorners(record); // the pointer goes through its frame to the canvas
   showSides(record);
 }
 

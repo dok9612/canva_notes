@@ -2,7 +2,7 @@
 // reaches the page. Raw HTML in notes is allowed, so the output is treated as
 // untrusted and goes through the browser's Sanitizer API (DOMPurify where missing).
 import { fileUrl } from './api.js';
-import { on } from './core.js';
+import { RIGHT_TO_LEFT, on } from './core.js';
 import { paintCode } from './editor/syntax.js';
 import { settings } from './settings.js';
 
@@ -15,7 +15,7 @@ const ELEMENTS = [
 ];
 const ATTRIBUTES = [
   'class', 'href', 'src', 'alt', 'title', 'width', 'height', 'align', 'colspan', 'rowspan',
-  'start', 'open', 'controls', 'lang', 'dir', 'type', 'data-line',
+  'start', 'open', 'controls', 'lang', 'dir', 'type', 'data-line', 'data-task',
 ];
 const ALLOWED = new Set(ELEMENTS);
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg|bmp|heic)$/i;
@@ -191,6 +191,15 @@ function taskLists(state) {
       strip -= take;
     }
     tokens[i - 2].attrJoin('class', match[1] === ' ' ? 'task-item' : 'task-item done');
+    tokens[i - 2].attrSet('data-task', String(tokens[i].map[0])); // the line its [ ] is on
+  }
+}
+
+// markdown-it writes the alignment of a column as a style, and the sanitizer lets none through.
+function columnSides(state) {
+  for (const token of state.tokens) {
+    const side = /^t[hd]_open$/.test(token.type) && /left|center|right/.exec(token.attrGet('style'));
+    if (side) token.attrSet('align', side[0]);
   }
 }
 
@@ -242,6 +251,7 @@ function setup() {
   md.inline.ruler.before('emphasis', 'mark', highlightMark);
   md.block.ruler.before('fence', 'math_block', mathBlock, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
   md.core.ruler.after('inline', 'task_lists', taskLists);
+  md.core.ruler.push('column_sides', columnSides);
   md.core.ruler.push('source_lines', sourceLines);
 
   md.renderer.rules.math = (tokens, i) => {
@@ -352,7 +362,7 @@ function enhance(root, { onTask } = {}) {
   for (const el of root.querySelectorAll('.math-inline, .math-block')) {
     const tex = el.textContent;
     try {
-      window.katex.render(tex, el, { displayMode: el.classList.contains('math-block'), throwOnError: false, strict: 'ignore' });
+      window.katex.render(tex, el, { displayMode: el.classList.contains('math-block'), throwOnError: false, strict: 'ignore', errorColor: 'var(--danger)' });
     } catch {
       el.textContent = tex;
     }
@@ -367,15 +377,18 @@ function enhance(root, { onTask } = {}) {
     wrap.append(table);
   }
 
-  root.querySelectorAll('li.task-item').forEach((li, index) => {
+  for (const li of root.querySelectorAll('li.task-item[data-task]')) {
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = li.classList.contains('done');
     box.setAttribute('aria-label', li.textContent.trim().slice(0, 80) || 'Task');
-    box.addEventListener('change', () => onTask?.(index, box.checked));
+    box.addEventListener('change', () => {
+      li.classList.toggle('done', box.checked);
+      onTask?.(Number(li.dataset.task), box.checked);
+    });
     const first = li.firstElementChild?.tagName === 'P' ? li.firstElementChild : li;
     first.prepend(box);
-  });
+  }
 
   for (const a of root.querySelectorAll('a[href]')) {
     const href = a.getAttribute('href');
@@ -408,24 +421,12 @@ export function renderMarkdown(el, source, options) {
   setSafeHTML(el, md.render(source));
   dropOtherClasses(el);
   enhance(el, options);
+  // Which way a paragraph, a list or a table runs, the browser sees by its first letter.
+  if (RIGHT_TO_LEFT.test(source)) for (const part of el.children) part.dir = 'auto';
 }
 
-// Flip the nth "- [ ]" in the Markdown source (same order the renderer sees them).
-export function toggleTask(source, index, checked) {
-  let n = -1;
-  let fence = null;
-  return source.split('\n').map((line) => {
-    const f = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (f) {
-      if (!fence) fence = f[1][0];
-      else if (f[1][0] === fence) fence = null;
-      return line;
-    }
-    if (fence) return line;
-    const m = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]/.exec(line);
-    if (!m) return line;
-    n += 1;
-    if (n !== index) return line;
-    return `${m[1]}[${checked ? 'x' : ' '}]${line.slice(m[0].length)}`;
-  }).join('\n');
+/** Tick or untick the task on a line of the Markdown source. The renderer says which line:
+ *  what only looks like a task (in code, say) has no checkbox. */
+export function toggleTask(source, line, checked) {
+  return source.split('\n').map((text, n) => (n === line ? text.replace(/\[[ xX]\]/, checked ? '[x]' : '[ ]') : text)).join('\n');
 }

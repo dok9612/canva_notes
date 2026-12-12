@@ -1,14 +1,16 @@
 // Selecting several boxes at once. With Shift, Cmd or Ctrl held, a drag draws a rectangle and a
 // click adds a box or takes it out. What is selected is moved, copied and deleted together,
 // with the keyboard or from a small bar next to it.
-import { STEP, TOP_GAP, announce, emit, newId, on, scroller, state, surface } from './core.js';
-import { clientToSurface, endedDrag, fitNow, freeSpot } from './canvas.js';
-import { arrange, beginMove, boundsOf, edgeScroller, nudge, rectOf, settle } from './arrange.js';
-import { changed, deleteBoxes, duplicateBoxes, kinds, mountBox, removeBox, selectionParts } from './boxes.js';
+import { STEP, TOP_GAP, announce, emit, letterOf, newId, on, scroller, state, surface } from './core.js';
+import { clientToSurface, endedDrag, freeSpot, reveal, viewNow } from './canvas.js';
+import { arrange, beginMove, boundsOf, edgeScroller, giveRoom, nudge, rectOf, settle } from './arrange.js';
+import { ARROWS, changed, deleteBoxes, duplicateBoxes, kinds, mountBox, removeBox, selectionParts } from './boxes.js';
 import { activeEditor, commitEditing, startEdit } from './editor.js';
 import { parsePage, serializeBoxes } from './format.js';
 import { pastePoint } from './files.js';
 import { createMenu } from './menu.js';
+import { CMD } from './sidebar/keys.js';
+import { usingFinger } from './touch/input.js';
 
 const modified = (e) => e.shiftKey || e.metaKey || e.ctrlKey;
 const boxOf = (id) => state.boxes.get(id)?.box;
@@ -33,10 +35,17 @@ function topmost(ids) {
 
 const isSelected = (id) => state.selected.has(id) || inGroupOf(id, state.selected);
 
+// Escape in a note leaves it selected, but only for the keys that follow: arrows, Delete, Cmd+D.
+// To the pointer it is like any other box: one can select words in it, and a click on empty
+// canvas starts the next note.
+let forKeys = false;
+
 /** Select exactly these boxes. */
-export function setSelection(ids) {
+export function setSelection(ids, onlyForKeys = false) {
   const next = topmost(ids);
-  if (next.length === state.selected.size && next.every((id) => state.selected.has(id))) return;
+  const same = next.length === state.selected.size && next.every((id) => state.selected.has(id));
+  if (same && onlyForKeys === forKeys) return;
+  forKeys = onlyForKeys;
   state.selected.clear();
   for (const id of next) state.selected.add(id);
   emit('select', state.selected);
@@ -80,7 +89,10 @@ on('unmount', ({ box }) => {
 });
 on('page', clearSelection);
 // A box that was dropped into a selected group is selected with it from now on.
-on('change', () => setSelection([...state.selected]));
+on('change', () => setSelection([...state.selected], forKeys));
+// (Under a finger no key follows, and the next tap on the canvas has a job of its own.)
+on('edited', ({ box, byKey }) => { if (byKey && !usingFinger() && state.boxes.has(box.id)) setSelection([box.id], true); });
+on('copied', (ids) => setSelection(ids));
 // Opening an editor, whichever way, ends the selection: from there on the keys type text.
 surface.addEventListener('focusin', (e) => { if (e.target.closest('.editor')) clearSelection(); });
 
@@ -88,7 +100,8 @@ surface.addEventListener('focusin', (e) => { if (e.target.closest('.editor')) cl
 function mark({ el, box }) {
   const is = state.selected.has(box.id);
   el.classList.toggle('selected', is);
-  el.classList.toggle('with-group', state.selected.has(box.group));
+  el.classList.toggle('for-keys', is && forKeys);
+  el.classList.toggle('with-group', !forKeys && state.selected.has(box.group));
   el.querySelector('.box-handle')?.setAttribute('aria-pressed', String(is));
 }
 on('paint', mark);
@@ -102,9 +115,6 @@ arrange.companions.push((ids) => {
 });
 
 // ---------- the keyboard, and whose it is ----------
-/** The letter of a key press, also while the keyboard is set to another alphabet. */
-export const letterOf = (e) => (/^[a-z]$/i.test(e.key) ? e.key : (e.code || '').replace(/^Key/, '')).toLowerCase();
-
 const FIELDS = 'textarea, select, input:not([type="checkbox"]), [contenteditable]:not([contenteditable="false"]), .editor';
 /** Whether the person is typing in a field or the editor, or a dialog is open. */
 export const isTyping = (target) => Boolean(target.closest?.(FIELDS) || document.querySelector('dialog[open]'));
@@ -120,43 +130,24 @@ function focusCanvas() {
 window.addEventListener('pointerdown', () => scroller.classList.add('by-pointer'), true);
 window.addEventListener('keydown', (e) => { if (e.key === 'Tab') scroller.classList.remove('by-pointer'); }, true);
 
-// ---------- bringing things into view ----------
-const viewNow = () => ({
-  x: scroller.scrollLeft / state.zoom,
-  y: scroller.scrollTop / state.zoom,
-  w: scroller.clientWidth / state.zoom,
-  h: scroller.clientHeight / state.zoom,
-});
+// ---------- what is in view ----------
 const touches = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 const encloses = (a, b) => a.x <= b.x && a.y <= b.y && a.x + a.w >= b.x + b.w && a.y + a.h >= b.y + b.h;
 
 /** Whether any of this rectangle (canvas units) is in view. */
 export const inView = (rect) => touches(rect, viewNow());
 
-/** Scroll just far enough to show this rectangle (canvas units). */
-export function reveal(rect) {
-  const view = viewNow();
-  const pad = 40 / state.zoom;
-  const along = (from, size, start, length) => {
-    const end = start + length;
-    // Too large to show: some of it in view is enough.
-    if (length + 2 * pad > size) return start + pad > from + size || end - pad < from ? start - pad : from;
-    if (start - pad < from) return start - pad;
-    return end + pad > from + size ? end + pad - size : from;
-  };
-  const left = Math.max(0, along(view.x, view.w, rect.x, rect.w) * state.zoom);
-  const top = Math.max(0, along(view.y, view.h, rect.y, rect.h) * state.zoom);
-  fitNow(left, top);
-  scroller.scrollTo(left, top);
-}
-
 // ---------- Shift, Cmd and Ctrl ----------
 // While one of them is down, embedded files let the pointer through to their box. Every event
 // says which keys are down, so a key let go in another window is noticed at the next move.
 const setPicking = (is) => surface.classList.toggle('picking', is);
-for (const type of ['keydown', 'keyup', 'pointermove', 'pointerover', 'pointerdown']) {
+for (const type of ['keydown', 'keyup', 'pointermove', 'pointerdown']) {
   window.addEventListener(type, (e) => setPicking(modified(e)), { capture: true, passive: true });
 }
+// The pointer goes into an embedded file without a move that shows here. (That no key is down
+// is not for this event to say: the browser also sends it by itself when what is under a still
+// pointer changes, and then does not know of keys that a program presses.)
+window.addEventListener('pointerover', (e) => { if (modified(e)) setPicking(true); }, { capture: true, passive: true });
 // An embedded file that has the keyboard passes this on (EMBED_HELPER in server.js).
 window.addEventListener('message', ({ data, source }) => {
   if (data?.canvasNotes !== 1 || typeof data.held !== 'boolean') return;
@@ -190,8 +181,16 @@ function partOf(el, id) {
 }
 const isOurs = (el) => surface.contains(el) && !el.closest('.editor, [popover]');
 // A selected box can be dragged by its body, links and buttons included. (A finger scrolls.)
-const isGrab = ({ event, held, part, id }) => !held && event.pointerType !== 'touch'
+const isGrab = ({ event, held, part, id }) => !held && !forKeys && event.pointerType !== 'touch'
   && (part === 'body' || part === 'control') && isSelected(id);
+
+/** The boxes that Cmd+D, Cmd+C and Cmd+X are for: the selected ones. Without any, the one that
+ *  has the focus: it was just dragged by its handle, or its menu was open. */
+function meant(target) {
+  const id = boxAt(target);
+  const own = id && !isSelected(id) && (!state.selected.size || partOf(target, id) === 'handle');
+  return own ? [id] : [...state.selected];
+}
 
 scroller.addEventListener('pointerdown', (e) => {
   press = null;
@@ -255,7 +254,7 @@ scroller.addEventListener('click', (e) => {
   const { id, part, moved } = press;
   if (moved) return;
   if (part === 'canvas') {
-    if (!state.selected.size) return; // boxes.js starts a text box there
+    if (!state.selected.size || forKeys) return; // boxes.js starts a text box there
     e.stopPropagation();
     if (endedDrag()) return;
     clearSelection();
@@ -356,14 +355,14 @@ export const deleteSelection = () => { if (state.selected.size) removeSelection(
 export function duplicateSelection() {
   if (!state.selected.size) return;
   const said = describe(state.selected);
-  setSelection(duplicateBoxes(withMembers(state.selected)));
+  const [box] = [...state.selected].map(boxOf);
+  // A group by itself has a way of its own, the one in its menu.
+  if (state.selected.size === 1 && kinds[box.type].duplicate) kinds[box.type].duplicate(box);
+  else duplicateBoxes(withMembers(state.selected)); // and the copies are selected (see "copied")
   announce(`${said} duplicated`);
   focusCanvas();
 }
 
-const ARROWS = {
-  ArrowLeft: [-1, 0, 'left'], ArrowRight: [1, 0, 'right'], ArrowUp: [0, -1, 'up'], ArrowDown: [0, 1, 'down'],
-};
 function nudgeSelection([dx, dy, way], step) {
   const [first] = state.selected;
   reveal(boundsOf(nudge(first, dx * step, dy * step)));
@@ -372,20 +371,24 @@ function nudgeSelection([dx, dy, way], step) {
 
 // This comes before a box's own keys: Delete on the handle of one selected box deletes them all.
 document.addEventListener('keydown', (e) => {
-  if (e.defaultPrevented || e.isComposing || !state.current || state.busy) return;
-  if (isTaken(e.target) || e.target.closest?.('.sidebar')) return;
+  if (e.defaultPrevented || e.isComposing || !state.current || state.busy || isTaken(e.target)) return;
   const mod = e.metaKey || e.ctrlKey;
   const letter = mod && !e.altKey && !e.shiftKey ? letterOf(e) : '';
   const take = (action) => { e.preventDefault(); e.stopPropagation(); action(); };
+  // Also right after a click on a page in the list. The other keys are for the list there.
   if (letter === 'a') { take(selectAll); return; }
-  if (!state.selected.size) return;
+  if (e.target.closest?.('.sidebar')) return;
+  if (letter === 'd') {
+    const ids = meant(e.target);
+    if (ids.length) take(() => { setSelection(ids); duplicateSelection(); });
+    return;
+  }
+  if (!state.selected.size || mod || e.altKey) return;
 
   const id = boxAt(e.target);
   const part = partOf(e.target, id);
   // The handle of a box that is not selected keeps its keys, for moving just that box.
   if (part === 'handle' && !isSelected(id)) return;
-  if (letter === 'd') { take(duplicateSelection); return; }
-  if (mod || e.altKey) return;
   if (e.key in ARROWS && part !== 'grip') take(() => nudgeSelection(ARROWS[e.key], e.shiftKey ? 1 : STEP));
   else if (e.key === 'Delete' || e.key === 'Backspace') take(deleteSelection);
   else if (e.key === 'Escape') { clearSelection(); saySelection(); }
@@ -398,17 +401,19 @@ document.addEventListener('keydown', (e) => {
 // ---------- copy, cut and paste ----------
 // Boxes are copied as the text a page file has for them: readable Markdown for other programs,
 // and the same boxes again on any page of this one.
-const copies = (e) => state.selected.size && !isTaken(e.target) && document.getSelection().isCollapsed;
+const copied = (e) => (isTaken(e.target) || !document.getSelection().isCollapsed ? [] : meant(e.target));
 for (const type of ['copy', 'cut']) {
   document.addEventListener(type, (e) => {
-    if (!copies(e)) return;
+    const ids = copied(e);
+    if (!ids.length) return;
     e.preventDefault();
-    e.clipboardData.setData('text/plain', serializeBoxes(withMembers(state.selected).map(boxOf)));
-    if (type === 'cut') removeSelection('cut', 'Cut');
-    else announce(`${describe(state.selected)} copied`);
+    e.clipboardData.setData('text/plain', serializeBoxes(withMembers(ids).map(boxOf)));
+    if (type === 'copy') { announce(`${describe(ids)} copied`); return; }
+    setSelection(ids);
+    removeSelection('cut', 'Cut');
   });
   // Safari only sends copy and cut when the page says that there is something to copy.
-  document.addEventListener(`before${type}`, (e) => { if (copies(e)) e.preventDefault(); });
+  document.addEventListener(`before${type}`, (e) => { if (copied(e).length) e.preventDefault(); });
 }
 
 // The line that copied boxes start with, as this app writes it. Text that only looks a little
@@ -422,23 +427,26 @@ export function boxesIn(text) {
   return FIRST_LINE.test(lines) ? parsePage(lines).filter((b) => b.type !== 'text' || b.text) : [];
 }
 
-/** Put copied boxes on the page as they were to each other, their top left corner at `point`. */
+/** Put copied boxes on the page as they were to each other, their top left corner at `point` or
+ *  where there is room. */
 function pasteBoxes(boxes, point) {
   const ids = new Map(boxes.map((b) => [b.id, newId()]));
-  let dx = Math.max(0, point.x) - Math.min(...boxes.map((b) => b.x));
-  let dy = Math.max(TOP_GAP, point.y) - Math.min(...boxes.map((b) => b.y));
-  // Pasted twice in the same spot, the second ones sit a little lower and to the right.
   const [first] = boxes;
-  const free = freeSpot({ x: first.x + dx, y: first.y + dy });
-  dx = free.x - first.x;
-  dy = free.y - first.y;
+  let to = first;
+  if (point) {
+    const x = first.x + Math.max(0, point.x) - Math.min(...boxes.map((b) => b.x));
+    const y = first.y + Math.max(TOP_GAP, point.y) - Math.min(...boxes.map((b) => b.y));
+    to = freeSpot({ x, y }); // pasted twice in the same spot, the second ones sit a little lower
+  }
   for (const b of boxes) {
-    const copy = { ...b, id: ids.get(b.id), x: b.x + dx, y: b.y + dy };
+    const copy = { ...b, id: ids.get(b.id), x: b.x + to.x - first.x, y: b.y + to.y - first.y };
     if (b.group) copy.group = ids.get(b.group);
     mountBox(copy);
   }
-  // Boxes that brought no group along join the one they land in.
-  settle('add', new Set(boxes.filter((b) => b.type !== 'group' && !b.group).map((b) => ids.get(b.id))));
+  if (!point) giveRoom([...ids.values()]);
+  // Boxes that brought no group along join the one they land in, if that was there before: a
+  // group that came with them did not hold them.
+  settle('add', new Set(ids.values()));
   changed('Paste');
   setSelection(ids.values());
   announce(`${describe(state.selected)} pasted`);
@@ -503,7 +511,7 @@ function barNodes() {
   return [
     count,
     ...buttons.map((item) => barButton(item)),
-    barButton({ label: 'Duplicate', action: duplicateSelection }, 'Cmd+D'),
+    barButton({ label: 'Duplicate', action: duplicateSelection }, `${CMD}+D`),
     barButton({ label: 'Delete', action: deleteSelection, danger: true }, 'Backspace'),
     ...(rest.some((item) => item.action || item.choices) ? more.nodes : []),
   ];
@@ -587,5 +595,9 @@ for (const name of ['change', 'external']) on(name, refresh);
 for (const name of ['paint', 'zoom', 'settings']) on(name, placeSoon);
 scroller.addEventListener('scroll', placeSoon, { passive: true });
 new ResizeObserver(refresh).observe(scroller);
-// The end of a drag, also of one that was called off.
-new MutationObserver(placeSoon).observe(surface, { attributes: true, attributeFilter: ['class'] });
+// Out of the way during a drag, or a pinch that is only drawn (zoom.js), and back in its place
+// after it, also if it was called off.
+new MutationObserver(() => {
+  bar.classList.toggle('away', surface.matches('.busy, .pinching'));
+  placeSoon();
+}).observe(surface, { attributes: true, attributeFilter: ['class'] });

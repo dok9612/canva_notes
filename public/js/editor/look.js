@@ -11,6 +11,7 @@ import { unitOf, widthOf, blanks } from './indent.js';
 import { noteField, noteOf, placeOf } from './note.js';
 import { otherColors } from './others.js';
 import { codeColors } from './syntax.js';
+import { RIGHT_TO_LEFT } from '../util.js';
 
 // ---------- distances, in rem (the size of the note's text), as in app.css ----------
 const HEADING = /^(#{1,6})(?:[ \t]|$)/;
@@ -94,6 +95,18 @@ const freshLine = StateField.define({
   },
 });
 
+// ---------- right to left ----------
+// From the first letter of Hebrew or Arabic on, each line of prose runs as its own first letter
+// says. (Looking that up costs time with every key, so it is not done without need.)
+const bothWays = StateField.define({
+  create: (state) => RIGHT_TO_LEFT.test(state.doc.toString()),
+  update(is, tr) {
+    if (!is) tr.changes.iterChanges((fromA, toA, fromB, toB, text) => { is ||= RIGHT_TO_LEFT.test(text.toString()); });
+    return is;
+  },
+  provide: (field) => EditorView.perLineTextDirection.from(field),
+});
+
 // ---------- lists and quotes ----------
 /** How far the text of a line is in: 1.6em for every list, a bar and 1em for every quote. */
 function insetOf(stack) {
@@ -113,11 +126,11 @@ const hidden = Decoration.replace({});
 const marks = new Map();
 const mark = (name) => marks.get(name) || marks.set(name, Decoration.mark({ class: name })).get(name);
 
-function lineDecoration(note, n, { fresh, active }) {
+function lineDecoration(note, n, { fresh, active, dir }) {
   const { block, stack, item } = note.info[n];
   const names = [];
   const style = [];
-  const attributes = {};
+  const attributes = dir && !block ? { dir } : {};
   if (block?.kind === 'code') {
     if (n === block.open) names.push('code-head');
     else if (n === block.close) names.push('code-foot');
@@ -149,7 +162,7 @@ function lineDecoration(note, n, { fresh, active }) {
       if (block?.kind === 'math') names.push('math-line');
     }
   }
-  if (!names.length && !style.length) return null;
+  if (!names.length && !style.length && !attributes.dir) return null;
   if (names.length) attributes.class = names.join(' ');
   if (style.length) attributes.style = style.join('; ');
   return Decoration.line({ attributes });
@@ -196,13 +209,14 @@ function decorate(view) {
   const note = noteOf(state);
   const { main, ranges } = state.selection;
   const fresh = state.field(freshLine);
+  const dir = state.field(bothWays) && 'auto';
   const found = [];
   for (const visible of view.visibleRanges) {
     for (let line = state.doc.lineAt(visible.from); ; line = state.doc.line(line.number + 1)) {
       const n = line.number - 1;
       const { start, item, block } = note.info[n];
       const active = main.head >= line.from && main.head <= line.to;
-      const deco = lineDecoration(note, n, { active, fresh: fresh === line.from && active });
+      const deco = lineDecoration(note, n, { active, fresh: fresh === line.from && active, dir });
       if (deco) found.push(deco.range(line.from));
       const lead = block ? start : (item ? item.body : start);
       if (lead && isCode(note, n)) found.push(hidden.range(line.from, line.from + lead));
@@ -257,12 +271,25 @@ const frames = EditorView.blockWrappers.compute([noteField], (state) => {
     found.push(wrapper('code-room', style.join('; '), 90, marker && { 'data-marker': marker }).range(...span(block.open, block.end)));
     found.push(wrapper(block.close < 0 ? 'code-frame unclosed' : 'code-frame', '', 80).range(...span(block.open, block.end)));
     if (end > first) {
-      found.push(wrapper('code-scroll', '', 70).range(...span(first, end - 1)));
-      found.push(wrapper('code-sheet', '', 60).range(...span(first, end - 1)));
+      const code = [roomAbove(state, block), span(first, end - 1)[1]];
+      found.push(wrapper('code-scroll', '', 70).range(...code));
+      found.push(wrapper('code-sheet', '', 60).range(...code));
     }
   }
   return BlockWrapper.set(found, true);
 });
+// The room above the code is a thing of its own and not just padding: CodeMirror draws a wrapper
+// again when its first line changes, and while a Korean or Japanese letter is being composed
+// in that line, that would leave a piece of it behind.
+const top = new class extends WidgetType {
+  get estimatedHeight() { return 12; }
+  toDOM() { const el = document.createElement('div'); el.className = 'code-top'; return el; }
+  ignoreEvent() { return false; }
+}();
+const roomAbove = (state, block) => state.doc.line(block.open + 1).to;
+const rooms = EditorView.decorations.compute([noteField], (state) => Decoration.set(noteOf(state).blocks
+  .filter((block) => block.kind === 'code' && codeRange(block)[1] > codeRange(block)[0])
+  .map((block) => Decoration.widget({ widget: top, side: 1, block: true }).range(roomAbove(state, block)))));
 const wrapper = (name, style, rank, more) => BlockWrapper.create({ tagName: 'div', rank, attributes: { class: name, ...(style && { style }), ...more } });
 
 // Keep the cursor in sight in code that scrolls sideways: CodeMirror only looks after what
@@ -308,6 +335,6 @@ const proseColors = tagHighlighter([
 ]);
 
 export const look = [
-  freshLine, lines, frames, followSideways, syntaxHighlighting(proseColors),
+  freshLine, bothWays, lines, frames, rooms, followSideways, syntaxHighlighting(proseColors),
   codeColors.map((colors) => syntaxHighlighting(colors)), otherColors,
 ];
