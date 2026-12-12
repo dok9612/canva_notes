@@ -339,7 +339,7 @@ function enhance(root, { onTask } = {}) {
   for (const el of root.querySelectorAll('.math-inline, .math-block')) {
     const tex = el.textContent;
     try {
-      window.katex.render(tex, el, { displayMode: el.classList.contains('math-block'), throwOnError: false, strict: 'ignore' });
+      window.katex.render(tex, el, { displayMode: el.classList.contains('math-block'), throwOnError: false, strict: 'ignore', errorColor: 'var(--danger)' });
     } catch {
       el.textContent = tex;
     }

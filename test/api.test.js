@@ -1977,6 +1977,13 @@ describe('the rest of the API still works', () => {
     await t.stop();
   });
 
+  test('where an embedded file is gone, its box says so, in the theme of the app', async () => {
+    const r = await s.get('/embed/assets/gone.html?scheme=dark');
+    assert.equal(r.status, 404);
+    assert.match(r.text, /This file is not there any more\./);
+    assert.match(r.text, /color-scheme:dark/);
+  });
+
   test('the old client calls answer in shapes it understands', async () => {
     const created = await s.post('/api/page', { name: 'Untitled', after: 'Welcome', content: '' });
     assert.equal(created.status, 201);
