@@ -283,6 +283,9 @@ describe('texts made to be slow', () => {
     const page = `<html>${many('<meta name=')}<script>`;
     assert.equal(quick('tags that never end', () => clip.htmlFileFromClipboard({ html: page })), page);
     assert.equal(quick('titles that never end', () => clip.htmlTitle(many('<title '))), '');
+    const formula = { t: 'atom', s: `$a${many(' ', 100000)}b$` };
+    const runs = [formula, { t: 'br' }, { t: 'text', s: ' c ' }, { t: 'br' }, { t: 'text', s: ' d' }];
+    assert.equal(quick('blanks in a formula before a line break', () => clip.emit(runs)), `${formula.s}\nc\nd`);
   });
 });
 

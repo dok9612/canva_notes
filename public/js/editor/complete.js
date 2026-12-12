@@ -324,6 +324,10 @@ function languagesAlone(state, word, boxId) {
     .filter(({ label }) => namesLanguage(state, { ...only, word: label })).map((option, i) => ({ ...option, boost: 12 - i / 100 }));
 }
 
+// How far back the word at the cursor is looked for. In one of 3,000 Korean letters that took
+// Safari five seconds, at every key.
+const NEAR = 200;
+
 function codeFor(context, boxId) {
   const { state, pos, explicit } = context;
   if (!explicit && !settings.autocomplete) return null;
@@ -333,10 +337,10 @@ function codeFor(context, boxId) {
   const { id } = here.lang;
   const before = here.text.slice(0, here.col);
   const pattern = DASHED.has(id) ? /[\p{L}_$][\p{L}\p{N}_$-]*$/u : /[\p{L}_$][\p{L}\p{N}_$]*$/u;
-  const word = pattern.exec(before)?.[0] || '';
+  const word = pattern.exec(before.slice(-NEAR))?.[0] || '';
   const start = before.slice(0, before.length - word.length);
   // A digit in front: 0x1f, 10px, 1.5 and the like.
-  if (/[\p{N}]\.?$/u.test(start) && !/[\p{L}_$][\p{N}_$]*\.$/u.test(start)) return null;
+  if (/[\p{N}]\.?$/u.test(start) && !/[\p{L}_$][\p{N}_$]*\.$/u.test(start.slice(-NEAR))) return null;
   const member = start.endsWith('.') && !ANY_WORD.has(id);
   if (!explicit && !member && word.length < 2) return null;
   if (!explicit && ['', 'text', 'diff', 'markdown'].includes(id)) return null;
