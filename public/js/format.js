@@ -58,7 +58,9 @@ export function parsePage(content) {
   const taken = new Set(blocks.map(({ attrs }) => attrs.id));
   const idLike = (name) => {
     let id = name;
-    for (let n = 2; taken.has(id); n += 1) id = `${name}-${n}`;
+    let n = next.get(name) || 2;
+    for (; taken.has(id); n += 1) id = `${name}-${n}`;
+    next.set(name, n);
     taken.add(id);
     return id;
   };
@@ -67,6 +69,7 @@ export function parsePage(content) {
   const times = new Map();  // an id in the file -> how many boxes had it so far
   const groups = new Map(); // an id in the file -> the groups that have it
   const members = [];       // boxes that name a group
+  const next = new Map();   // a name -> the number to go on with, as thousands of boxes may have it
   const looseText = loose.join('\n').trim();
   if (looseText) boxes.push({ id: idLike('note'), type: 'text', x: 72, y: 64, w: 560, text: looseText });
   for (const { attrs, extra, lines } of blocks) {

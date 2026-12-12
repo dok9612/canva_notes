@@ -229,6 +229,9 @@ describe('texts made to be slow', () => {
       const [box] = quick(`a run of ${JSON.stringify(blank)}`, () => parsePage(`<!-- box id=a -->\na${many(blank)}b${blank}\n`));
       assert.equal(box.text, `a${many(blank)}b`);
     }
+    const boxes = quick('very many boxes without an id', () => parsePage('<!-- box x=40 y=90 w=300 -->\nA\n\n'.repeat(20000)));
+    assert.equal(new Set(boxes.map((b) => b.id)).size, 20000);
+    assert.deepEqual([boxes[0], boxes[1], boxes.at(-1)].map((b) => b.id), ['box', 'box-2', 'box-20000']);
   });
 
   it('pasting', () => {
