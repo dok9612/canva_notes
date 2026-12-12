@@ -1,9 +1,10 @@
 // Getting things onto the page: files, drag and drop, and paste.
 import { $, TOP_GAP, announce, newId, scroller, state, statusEl, surface, toast } from './core.js';
-import { clientToSurface, freeSpot, viewCorner } from './canvas.js';
+import { clientToSurface, freeSpot } from './canvas.js';
+import { roomFor } from './arrange.js';
 import { addBox, addTextBox, changed, renderText } from './boxes.js';
 import { activeEditor, commitEditing } from './editor.js';
-import { api } from './api.js';
+import { api, fileUrl } from './api.js';
 import { serializeBoxes } from './format.js';
 import { clipboardToMarkdown, contentsOf, htmlFileFromClipboard, htmlTitle } from './clip.js';
 
@@ -28,11 +29,15 @@ async function addToFile(page, box, retry = true) {
   }
 }
 
-/** Add files to the page at `point` (canvas units), or into the text being edited. */
+// A picture that is in the browser's memory has its size as soon as it is on the page.
+const loaded = (path) => Object.assign(new Image(), { src: fileUrl(path) }).decode().catch(() => { /* shown as broken */ });
+
+/** Add files to the page at `point` (canvas units) or where there is room, or into the text
+ *  being edited. */
 export async function addFiles(files, point, editor) {
   if (!state.current || !files.length) return;
   const page = state.current;
-  let { x, y } = point || viewCorner();
+  let { x, y } = point || roomFor({ w: 640, h: 420 });
   let added = false;
   const put = async (box) => {
     const placed = { id: newId(), x: Math.max(0, Math.round(x)), y: Math.max(TOP_GAP, Math.round(y)), ...box };
@@ -42,7 +47,7 @@ export async function addFiles(files, point, editor) {
       toast(`Added to “${page.split('/').pop()}”.`);
       return;
     }
-    addBox(placed);
+    addBox(placed, !point);
     added = true;
   };
   // Into the text it was meant for, also if that was closed in the meantime.
@@ -68,7 +73,9 @@ export async function addFiles(files, point, editor) {
         const { path, name } = await api.upload(file);
         const label = mdLabel(name.replace(/\.[^.]+$/, ''));
         const snippet = isImage(file) ? `![${label}](${mdPath(path)})` : `[${mdLabel(name)}](${mdPath(path)})`;
-        if (!write(snippet)) await put({ type: 'text', w: isImage(file) ? 420 : 320, text: snippet });
+        if (write(snippet)) continue;
+        if (isImage(file) && !point) await loaded(path);
+        await put({ type: 'text', w: isImage(file) ? 420 : 320, text: snippet });
       }
     } catch (err) {
       toast(`Could not add ${file.name}: ${err.message}`);
@@ -146,16 +153,13 @@ let pointer = null;
 scroller.addEventListener('pointermove', (e) => { pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
 scroller.addEventListener('pointerleave', () => { pointer = null; });
 
-/** Where a paste goes: under the pointer, or near the top left of the view. */
+/** Where a paste goes: under the pointer. Null if that is not over the canvas, because a page
+ *  was just opened from the sidebar, say: then it goes where there is room. */
 export function pastePoint() {
-  let { x, y } = viewCorner();
-  if (pointer) {
-    const p = clientToSurface(pointer.x, pointer.y);
-    x = Math.max(0, Math.round(p.x - 12));
-    y = Math.max(TOP_GAP, Math.round(p.y - 14));
-  }
+  if (!pointer) return null;
+  const p = clientToSurface(pointer.x, pointer.y);
   // Paste twice in the same spot and the second one sits a little lower and to the right.
-  return freeSpot({ x, y });
+  return freeSpot({ x: Math.max(0, Math.round(p.x - 12)), y: Math.max(TOP_GAP, Math.round(p.y - 14)) });
 }
 
 export function htmlPageFile(source) {
@@ -186,7 +190,7 @@ document.addEventListener('paste', (e) => {
   if (!md.trim()) return;
   e.preventDefault();
   commitEditing();
-  addTextBox(point.x, point.y, md, 560);
+  addBox({ id: newId(), type: 'text', x: 0, y: 0, ...point, w: 560, text: md }, !point);
   changed('Paste');
   announce('Pasted as a text box');
 });

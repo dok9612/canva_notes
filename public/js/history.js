@@ -6,7 +6,8 @@ import { arrange, boundsOf, rectOf } from './arrange.js';
 import { changed, showBoxes } from './boxes.js';
 import { activeEditor, commitEditing } from './editor.js';
 import { alsoChanged, parsePage, serializeBoxes } from './format.js';
-import { inView, isTyping, reveal } from './select.js';
+import { reveal } from './canvas.js';
+import { inView, isTyping } from './select.js';
 
 const MAX_STEPS = 200; // for one page
 const MAX_TEXT = 20_000_000; // characters, in the steps of all pages together

@@ -88,6 +88,9 @@ run('together', {
     Shared: BOARD,
     Beside: BESIDE,
     Blank: '',
+    Room: '# A plain page\n\nWith a line of text that has been there since the beginning of it.\n',
+    Room2: BOARD,
+    Room3: `<!-- box id=l x=80 y=80 w=620 -->\n${Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}`).join('\n\n')}\n`,
     Paste: '<!-- box id=a x=80 y=600 w=500 -->\nBefore after\n',
     Old: OLD,
     Windows: OLD.replace(/\n/g, '\r\n'),
@@ -313,6 +316,71 @@ run('together', {
   /** A page without what a copy has of its own: names and places. */
   const alike = (id) => t.read(id).replace(/ id=\S+ x=\d+ y=\d+/g, '').replace(/ group=\S+/g, ' group');
   is('a copy of everything on another page is the same, also who is in which group', alike('Blank'), alike('Beside'));
+
+  // ---------- something new, and nobody said where ----------
+  /** The boxes that cover each other. (The notes in a group lie on it, of course.) */
+  const covered = () => page.evaluate(async () => {
+    const { state } = await import('/js/core.js');
+    const all = [...state.boxes.values()].filter(({ box, el }) => !box.group && !el.hidden).map(({ box, el }) => ({ id: box.id, r: el.getBoundingClientRect() }));
+    return all.flatMap((a, i) => all.slice(i + 1)
+      .filter((b) => a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom)
+      .map((b) => `${a.id} and ${b.id}`)).join();
+  });
+  const isSeen = (sel) => page.locator(sel).evaluateAll((els) => {
+    const view = document.getElementById('scroller').getBoundingClientRect();
+    return els.length > 0 && els.every((el) => {
+      const r = el.getBoundingClientRect();
+      return r.left >= view.left && r.right <= view.right && r.top >= view.top && r.bottom <= view.bottom;
+    });
+  });
+  for (const id of ['Room', 'Room2', 'Room3']) {
+    await t.open(id);
+    const seen = [];
+    for (const word of ['One more', 'And another', 'A third']) {
+      await page.locator('#add-text').click();
+      await page.keyboard.type(word);
+      seen.push(await isSeen('.box.editing'));
+    }
+    await key('Escape');
+    check(`${id}: “Add text box” covers nothing, and is in view`, !(await covered()) && seen.every(Boolean), `${await covered()} / ${seen}`);
+  }
+  await page.evaluate(() => document.getElementById('scroller').scrollTo(0, 900));
+  await page.locator('#add-text').click();
+  await page.keyboard.type('Half way down');
+  check('…also half way down a long note', await isSeen('.box.editing') && !(await covered()), await covered());
+  await key('Escape');
+
+  await t.open('Room2');
+  const had = (await t.boxIds()).length;
+  const picture = (w, h) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="teal"/></svg>`);
+  await page.locator('#file-input').setInputFiles([
+    { name: 'wide.svg', mimeType: 'image/svg+xml', buffer: picture(800, 600) },
+    { name: 'tall.svg', mimeType: 'image/svg+xml', buffer: picture(300, 900) },
+    { name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<h1>Hello</h1>') },
+  ]);
+  await until(async () => (await t.boxIds()).length === had + 3 && await page.evaluate(() => [...document.images].every((img) => img.complete)));
+  await sleep(200);
+  check('added files cover nothing, pictures at their full height neither', !(await covered()), await covered());
+
+  // Copied here, pasted on a page that was just opened: the pointer is over the sidebar.
+  await t.open('Keys2');
+  await page.locator(t.boxSel('a')).click({ modifiers: ['Shift'] });
+  await page.locator(t.boxSel('b')).click({ modifiers: ['Shift'] });
+  await key('ControlOrMeta+c');
+  await page.locator('#page-list').getByText('Room', { exact: true }).click();
+  await page.locator('.box', { hasText: 'A plain page' }).waitFor();
+  const before = (await t.boxIds()).length;
+  await key('ControlOrMeta+v');
+  await until(async () => (await t.boxIds()).length === before + 2);
+  check('boxes pasted right after opening a page cover nothing', !(await covered()), await covered());
+  check('…and are selected and in view', await page.locator('.box.selected').count() === 2 && await isSeen('.box.selected'));
+  await key('ControlOrMeta+z');
+
+  await t.open('Keys2');
+  await page.locator(`${t.boxSel('g')} .box-handle`).click({ modifiers: ['Shift'] });
+  await key('ControlOrMeta+d');
+  await until(async () => await page.locator('.box-group').count() === 2);
+  check('Cmd+D puts the copy of a group beside it, as its menu does', !(await covered()), await covered());
 
   // ---------- undo, while another window works on the same page ----------
   await t.open('Shared');

@@ -2,8 +2,8 @@
 // click adds a box or takes it out. What is selected is moved, copied and deleted together,
 // with the keyboard or from a small bar next to it.
 import { STEP, TOP_GAP, announce, emit, letterOf, newId, on, scroller, state, surface } from './core.js';
-import { clientToSurface, endedDrag, fitNow, freeSpot } from './canvas.js';
-import { arrange, beginMove, boundsOf, edgeScroller, nudge, rectOf, settle } from './arrange.js';
+import { clientToSurface, endedDrag, freeSpot, reveal, viewNow } from './canvas.js';
+import { arrange, beginMove, boundsOf, edgeScroller, giveRoom, nudge, rectOf, settle } from './arrange.js';
 import { changed, deleteBoxes, duplicateBoxes, kinds, mountBox, removeBox, selectionParts } from './boxes.js';
 import { activeEditor, commitEditing, startEdit } from './editor.js';
 import { parsePage, serializeBoxes } from './format.js';
@@ -129,35 +129,12 @@ function focusCanvas() {
 window.addEventListener('pointerdown', () => scroller.classList.add('by-pointer'), true);
 window.addEventListener('keydown', (e) => { if (e.key === 'Tab') scroller.classList.remove('by-pointer'); }, true);
 
-// ---------- bringing things into view ----------
-const viewNow = () => ({
-  x: scroller.scrollLeft / state.zoom,
-  y: scroller.scrollTop / state.zoom,
-  w: scroller.clientWidth / state.zoom,
-  h: scroller.clientHeight / state.zoom,
-});
+// ---------- what is in view ----------
 const touches = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 const encloses = (a, b) => a.x <= b.x && a.y <= b.y && a.x + a.w >= b.x + b.w && a.y + a.h >= b.y + b.h;
 
 /** Whether any of this rectangle (canvas units) is in view. */
 export const inView = (rect) => touches(rect, viewNow());
-
-/** Scroll just far enough to show this rectangle (canvas units). */
-export function reveal(rect) {
-  const view = viewNow();
-  const pad = 40 / state.zoom;
-  const along = (from, size, start, length) => {
-    const end = start + length;
-    // Too large to show: some of it in view is enough.
-    if (length + 2 * pad > size) return start + pad > from + size || end - pad < from ? start - pad : from;
-    if (start - pad < from) return start - pad;
-    return end + pad > from + size ? end + pad - size : from;
-  };
-  const left = Math.max(0, along(view.x, view.w, rect.x, rect.w) * state.zoom);
-  const top = Math.max(0, along(view.y, view.h, rect.y, rect.h) * state.zoom);
-  fitNow(left, top);
-  scroller.scrollTo(left, top);
-}
 
 // ---------- Shift, Cmd and Ctrl ----------
 // While one of them is down, embedded files let the pointer through to their box. Every event
@@ -377,7 +354,10 @@ export const deleteSelection = () => { if (state.selected.size) removeSelection(
 export function duplicateSelection() {
   if (!state.selected.size) return;
   const said = describe(state.selected);
-  duplicateBoxes(withMembers(state.selected)); // and the copies are selected (see "copied")
+  const [box] = [...state.selected].map(boxOf);
+  // A group by itself has a way of its own, the one in its menu.
+  if (state.selected.size === 1 && kinds[box.type].duplicate) kinds[box.type].duplicate(box);
+  else duplicateBoxes(withMembers(state.selected)); // and the copies are selected (see "copied")
   announce(`${said} duplicated`);
   focusCanvas();
 }
@@ -448,21 +428,23 @@ export function boxesIn(text) {
   return FIRST_LINE.test(lines) ? parsePage(lines).filter((b) => b.type !== 'text' || b.text) : [];
 }
 
-/** Put copied boxes on the page as they were to each other, their top left corner at `point`. */
+/** Put copied boxes on the page as they were to each other, their top left corner at `point` or
+ *  where there is room. */
 function pasteBoxes(boxes, point) {
   const ids = new Map(boxes.map((b) => [b.id, newId()]));
-  let dx = Math.max(0, point.x) - Math.min(...boxes.map((b) => b.x));
-  let dy = Math.max(TOP_GAP, point.y) - Math.min(...boxes.map((b) => b.y));
-  // Pasted twice in the same spot, the second ones sit a little lower and to the right.
   const [first] = boxes;
-  const free = freeSpot({ x: first.x + dx, y: first.y + dy });
-  dx = free.x - first.x;
-  dy = free.y - first.y;
+  let to = first;
+  if (point) {
+    const x = first.x + Math.max(0, point.x) - Math.min(...boxes.map((b) => b.x));
+    const y = first.y + Math.max(TOP_GAP, point.y) - Math.min(...boxes.map((b) => b.y));
+    to = freeSpot({ x, y }); // pasted twice in the same spot, the second ones sit a little lower
+  }
   for (const b of boxes) {
-    const copy = { ...b, id: ids.get(b.id), x: b.x + dx, y: b.y + dy };
+    const copy = { ...b, id: ids.get(b.id), x: b.x + to.x - first.x, y: b.y + to.y - first.y };
     if (b.group) copy.group = ids.get(b.group);
     mountBox(copy);
   }
+  if (!point) giveRoom([...ids.values()]);
   // Boxes that brought no group along join the one they land in, if that was there before: a
   // group that came with them did not hold them.
   settle('add', new Set(ids.values()));

@@ -1,7 +1,7 @@
 // Boxes on the canvas: building, changing, copying and removing them, and their menus.
-import { STEP, TOP_GAP, announce, emit, newId, on, state, surface, toast } from './core.js';
-import { clientToSurface, endedDrag, fitSurface, freeSpot, place, viewCorner } from './canvas.js';
-import { beginMove, beginResize, nudge, nudgeSize, settle } from './arrange.js';
+import { MIN_W, STEP, TOP_GAP, announce, emit, newId, on, state, surface, toast } from './core.js';
+import { clientToSurface, endedDrag, fitSurface, place, viewNow } from './canvas.js';
+import { beginMove, beginResize, giveRoom, nudge, nudgeSize, settle } from './arrange.js';
 import { buildEmbed, embedItems } from './embed.js';
 import { commitEditing, startEdit } from './editor.js';
 import { markDirty } from './save.js';
@@ -154,9 +154,12 @@ export function boxMenuItems(box) {
 }
 
 // ---------- adding, copying, removing ----------
-/** Put a new box on the canvas, letting it join the group it lands in. */
-export function addBox(box) {
+/** Put a new box on the canvas, letting it join the group it lands in. If `anywhere` will do, it
+ *  goes where it covers nothing, and is brought into view. */
+export function addBox(box, anywhere = false) {
+  if (anywhere) box.w = Math.max(MIN_W, Math.min(box.w, Math.round(viewNow().w) - 48));
   mountBox(box);
+  if (anywhere) giveRoom([box.id]);
   settle('add', new Set([box.id]));
   fitSurface();
   return box;
@@ -242,8 +245,7 @@ export function showBoxes(next) {
 document.getElementById('add-text').addEventListener('click', () => {
   if (!state.current) return;
   commitEditing();
-  const { x, y } = freeSpot(viewCorner());
-  startEdit(addTextBox(x, y));
+  startEdit(addBox({ id: newId(), type: 'text', x: 0, y: 0, w: 480, text: '' }, true));
 });
 
 // Click an empty spot to type there.

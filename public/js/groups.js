@@ -10,7 +10,7 @@ import {
   surface,
 } from './core.js';
 import { clientToSurface, fitSurface, place } from './canvas.js';
-import { arrange, beginMove, boundsOf, rectOf } from './arrange.js';
+import { arrange, beginMove, boundsOf, overlap, rectOf, roomFor } from './arrange.js';
 import { changed, duplicateBoxes, kinds, menuParts, mountBox, removeBox, selectionParts } from './boxes.js';
 import { commitEditing, startEdit } from './editor.js';
 import { cleanTitle } from './format.js';
@@ -29,7 +29,6 @@ const homeOf = (record) => state.boxes.get(record.box.group);
 const nameOf = (box) => box.title || UNNAMED;
 const notes = (n) => (n === 1 ? '1 note' : `${n} notes`);
 const isBlank = ({ box }) => box.type === 'text' && !box.text.trim();
-const overlap = (a, b, gap = 0) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 
 /** Top to bottom; boxes that start at about the same height go from left to right. */
 function inReadingOrder(records) {
@@ -429,29 +428,6 @@ export function groupBoxes(ids) {
   announce(`Group made of ${notes(membersOf(group.box.id).length)}. Type its title.`);
 }
 
-/** Where a frame of this size can go without covering anything: in view if there is room, and
- *  in line with the boxes that are there. */
-function roomFor({ w, h }) {
-  const view = {
-    x: scroller.scrollLeft / state.zoom, y: scroller.scrollTop / state.zoom,
-    w: scroller.clientWidth / state.zoom, h: scroller.clientHeight / state.zoom,
-  };
-  const taken = [...state.boxes.values()].filter((r) => !r.el.hidden).map(rectOf);
-  const inTheWay = (x, y) => taken.filter((r) => overlap(r, { x, y, w, h }, GAP));
-  const step = 24; // the distance between the canvas's dots
-  const up = (n) => Math.ceil(n / step) * step;
-  const inLine = taken.filter((r) => r.x >= view.x && r.x + w <= view.x + view.w - PAD).map((r) => r.x);
-  const left = inLine.length ? Math.min(...inLine) : up(view.x + PAD);
-  const top = up(Math.max(TOP_GAP, view.y + PAD));
-  for (let y = top; y + h <= view.y + view.h - PAD; y += step) {
-    for (let x = left; x + w <= view.x + view.w - PAD; x += step) if (!inTheWay(x, y).length) return { x, y, w, h };
-  }
-  // No room in view: under everything that is in the way.
-  let y = top;
-  for (let met = inTheWay(left, y); met.length; met = inTheWay(left, y)) y = up(Math.max(...met.map((r) => r.y + r.h)) + GAP);
-  return { x: left, y, w, h };
-}
-
 function addGroup() {
   if (!state.current) return;
   commitEditing();
@@ -459,7 +435,7 @@ function addGroup() {
   const picked = [...state.selected].filter((id) => state.boxes.has(id) && !isGroup(state.boxes.get(id)));
   if (picked.length > 1) { groupBoxes(picked); return; }
   const w = Math.max(GROUP_MIN_W, Math.min(NEW.w, Math.floor(scroller.clientWidth / state.zoom) - 2 * PAD));
-  const group = makeGroup(roomFor({ ...NEW, w }));
+  const group = makeGroup({ ...NEW, w, ...roomFor({ ...NEW, w }) });
   changed('Add group');
   rename(group.box);
   show(group);
