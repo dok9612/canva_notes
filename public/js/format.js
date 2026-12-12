@@ -7,7 +7,7 @@
 //   <!-- box id=g1 x=40 y=40 w=900 h=600 type=group title="Sprint ideas" color=blue -->
 //   <!-- box id=a1 x=80 y=120 w=480 color=red border=dashed group=g1 -->
 import {
-  BORDERS, COLORS, GROUP_HEAD, GROUP_MAX, GROUP_MIN_W, GROUP_PAD, MIN_H, MIN_W, TOP_GAP, ZOOM_MAX, ZOOM_MIN, clamp, newId,
+  BORDERS, COLORS, GROUP_HEAD, GROUP_MAX, GROUP_MIN_W, GROUP_PAD, MIN_H, MIN_W, TOP_GAP, ZOOM_MAX, ZOOM_MIN, clamp,
 } from './util.js';
 
 const MARKER = /^<!-- box (.*?) -->\s*$/;
@@ -105,12 +105,12 @@ export function parsePage(content) {
     const same = groups.get(named);
     if (same) box.group = (same[nth] || same[0]).id;
   }
-  return boxes.flatMap((box) => (box.type === 'group' ? [box, ...strayText(box, boxes, seen)] : [box]));
+  return boxes.flatMap((box) => (box.type === 'group' ? [box, ...strayText(box, boxes, idLike)] : [box]));
 }
 
 // A group has no text of its own. Text under its line (another program put it there) is kept
 // as a note below the group's boxes, with the frame made taller to hold it.
-function strayText(group, boxes, seen) {
+function strayText(group, boxes, idLike) {
   const { text } = group;
   group.text = '';
   if (!text) return [];
@@ -118,9 +118,7 @@ function strayText(group, boxes, seen) {
   const lines = text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil((line.length * 8) / (w - 26))), 0);
   const top = boxes.some((b) => b.group === group.id) ? group.h + TOP_GAP - GROUP_PAD : GROUP_HEAD;
   group.h = Math.min(GROUP_MAX, Math.max(group.h, top + lines * 24 + 16 + GROUP_PAD));
-  // The id is always the same, so reading the file again finds the same note.
-  const id = seen.has(`${group.id}-text`) ? newId() : `${group.id}-text`;
-  return [{ id, type: 'text', x: group.x + GROUP_PAD, y: group.y + top, w, text, group: group.id }];
+  return [{ id: idLike(`${group.id}-text`), type: 'text', x: group.x + GROUP_PAD, y: group.y + top, w, text, group: group.id }];
 }
 
 /** Boxes -> the page file's text. Boxes with nothing new in them come out exactly as before. */
