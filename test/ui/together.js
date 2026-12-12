@@ -104,6 +104,7 @@ run('together', {
     Old: OLD,
     Windows: OLD.replace(/\n/g, '\r\n'),
     Titled: '<!-- box id=d x=80 y=80 w=400 h=200 type=html -->\n![[assets/demo.html|A demo]]\n',
+    Pinch: '<!-- box id=e x=600 y=300 w=500 h=400 type=html -->\n![[assets/demo.html]]\n',
     Folded: FOLDED,
     Foreign: '# Plain file\n\nNo box lines here.  \nTwo blanks at the end of the line above.',
   },
@@ -217,6 +218,29 @@ run('together', {
   check('a picture pasted into a box lands in it, also if the box was closed by then',
     await until(() => /<!-- box id=a [^<]*\(assets\/second\.png\)/.test(t.read('Paste'))) && await page.locator(`${t.boxSel('a')} img[alt="second"]`).count() === 1, t.read('Paste'));
   await page.unroute('**/api/asset?**');
+
+  // ---------- a pinch on the canvas that passes over an embedded file ----------
+  // The canvas does not scroll past its corner, so what is on it moves under the pointer.
+  await t.open('Pinch');
+  await page.frameLocator('.box iframe').locator('h1').waitFor();
+  const file = await page.locator(t.boxSel('e')).boundingBox();
+  const beside = { x: file.x - 40, y: file.y + 20 };
+  await page.mouse.move(beside.x, beside.y);
+  const cdp = await page.context().newCDPSession(page);
+  const pinch = async (times, by) => {
+    for (let i = 0; i < times; i++) {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...beside, deltaX: 0, deltaY: by, modifiers: 2 });
+      await sleep(16);
+    }
+  };
+  const zooms = () => page.evaluate(async () => { const { state } = await import('/js/core.js'); return { canvas: state.zoom, file: state.boxes.get('e').box.zoom || 1 }; });
+  await pinch(12, 3);
+  const canvasOnly = await zooms();
+  check('a pinch that began on the canvas zooms the canvas to its end', Math.abs(canvasOnly.canvas - Math.exp(-0.36)) < 0.03 && canvasOnly.file === 1, JSON.stringify(canvasOnly));
+  check('(the file is under the pointer by now)', await page.evaluate(({ x, y }) => document.elementsFromPoint(x, y).some((el) => el.closest('.box-html')), beside));
+  await sleep(400);
+  await pinch(10, -3);
+  check('…and the next one there is for the file', await until(async () => (await zooms()).file > 1.2) && (await zooms()).canvas === canvasOnly.canvas, JSON.stringify(await zooms()));
 
   // ---------- closing something, and the key after that ----------
   await t.open('Keys');

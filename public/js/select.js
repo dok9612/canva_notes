@@ -596,8 +596,9 @@ for (const name of ['change', 'external']) on(name, refresh);
 for (const name of ['paint', 'zoom', 'settings']) on(name, placeSoon);
 scroller.addEventListener('scroll', placeSoon, { passive: true });
 new ResizeObserver(refresh).observe(scroller);
-// Out of the way during a drag, and back in its place after it, also if it was called off.
+// Out of the way during a drag, or a pinch that is only drawn (zoom.js), and back in its place
+// after it, also if it was called off.
 new MutationObserver(() => {
-  bar.classList.toggle('away', surface.classList.contains('busy'));
+  bar.classList.toggle('away', surface.matches('.busy, .pinching'));
   placeSoon();
 }).observe(surface, { attributes: true, attributeFilter: ['class'] });

@@ -4,7 +4,7 @@
 // page again, is set once, when they are lifted.
 import { clamp, scroller, state, surface } from '../core.js';
 import { boundsOf } from '../arrange.js';
-import { CANVAS_MAX, CANVAS_MIN, cssZoom, setCanvasZoom, showCanvasAt } from '../zoom.js';
+import { CANVAS_MAX, CANVAS_MIN, drawCanvasAt, setCanvasZoom, showCanvasAt, startDrawing, stopDrawing } from '../zoom.js';
 
 const SLACK = 4;          // px the fingers may wander before a tap becomes a pinch
 const TAP = 300;          // ms, the longest two-finger tap
@@ -55,10 +55,8 @@ function draw() {
   pinch.frame = 0;
   if (!pinch.now) return;
   pinch.at = follow(pinch.now);
-  const { z, left, top } = pinch.at;
-  surface.style.translate = `${(scroller.scrollLeft - left) / cssZoom()}px ${(scroller.scrollTop - top) / cssZoom()}px`;
-  surface.style.transform = `scale(${z / state.zoom})`;
-  bubble.textContent = `${Math.round(z * 100)}%`;
+  drawCanvasAt(pinch.at);
+  bubble.textContent = `${Math.round(pinch.at.z * 100)}%`;
 }
 
 let down = 0;     // when the first finger came down
@@ -71,10 +69,7 @@ function begin(e) {
     at: { z: state.zoom, left: scroller.scrollLeft, top: scroller.scrollTop },
     moved: false, began: e.timeStamp, frame: 0,
   };
-  // Make the canvas large enough to fill the view at the smallest zoom.
-  const reach = (from, size) => `${Math.ceil(from / state.zoom + (size * 1.2) / CANVAS_MIN)}px`;
-  surface.style.minWidth = reach(scroller.scrollLeft, scroller.clientWidth);
-  surface.style.minHeight = reach(scroller.scrollTop, scroller.clientHeight);
+  startDrawing();
   // If the first finger was scrolling, or the canvas was still gliding, the browser would go
   // on with that, however long the finger has rested since.
   if (!e.cancelable || scrolled > down - 200) scroller.style.overflow = 'hidden';
@@ -84,9 +79,8 @@ function begin(e) {
 function finish(e) {
   const { at: { z, left, top }, moved, began } = pinch;
   pinch = null;
-  for (const key of ['translate', 'transform', 'minWidth', 'minHeight']) surface.style[key] = '';
+  stopDrawing();
   scroller.style.overflow = '';
-  surface.classList.remove('pinching');
   bubble.classList.remove('show');
   // Tenths of a percent: too little to see, and a number that reads well in storage.
   showCanvasAt(Math.round(z * 1000) / 1000, left, top);

@@ -43,7 +43,7 @@
   max-width: calc(100% - 16px); white-space: nowrap; font-size: 14px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 6px 20px rgb(0 0 0 / .22);
 }
-.selection-bar.away { visibility: hidden; } /* during a drag */
+.selection-bar.away { visibility: hidden; } /* during a drag or a pinch */
 .selection-count { padding: 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .selection-bar > button:not(.icon-btn) {
   padding: 3px 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer;

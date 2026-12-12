@@ -93,6 +93,70 @@ run('speed', { pages, settings: { snap: true } }, async (t) => {
   few('a step with all boxes selected does not style what is in them', every.step, 150 * 5);
   await page.keyboard.press('Escape');
 
+  // ---------- a pinch ----------
+  // As a trackpad reports it: the wheel with Ctrl, and no key that goes down or up.
+  const cdp = await page.context().newCDPSession(page);
+  const at = { x: 800, y: 480 };
+  const pinch = async (times, by) => {
+    for (let i = 0; i < times; i++) {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...at, deltaX: 0, deltaY: by, modifiers: 2 });
+      await frame();
+    }
+  };
+  const canvas = () => page.evaluate(async ({ x, y }) => {
+    const { state, surface } = await import('/js/core.js');
+    const r = surface.getBoundingClientRect();
+    const shown = Number(document.getElementById('zoom-level').textContent.replace('%', '')) / 100;
+    return { zoom: state.zoom, shown, x: (x - r.left) / shown, y: (y - r.top) / shown, isDrawn: surface.style.transform !== '' };
+  }, at);
+  const isNear = (a, b, most) => Math.abs(a.x - b.x) < most && Math.abs(a.y - b.y) < most;
+  await page.evaluate(() => document.getElementById('scroller').scrollTo(900, 900));
+  await page.mouse.move(at.x, at.y);
+  const before = await canvas();
+  const pinched = await styled(() => pinch(10, 5)) / 10;
+  few('a pinch does not lay out the page at every step', pinched, 400);
+  const during = await canvas();
+  check('the canvas is shown smaller meanwhile, around the pointer', Math.abs(during.shown - Math.exp(-0.5)) < 0.02 && isNear(before, during, 4), JSON.stringify({ before, during }));
+  const isSet = await t.until(async () => !(await canvas()).isDrawn, 3000);
+  const after = await canvas();
+  check('when it rests that is the zoom, and nothing jumps', isSet && after.zoom === during.shown && isNear(during, after, 4), JSON.stringify({ during, after }));
+
+  await page.locator(t.boxSel('b48')).click({ modifiers: ['Shift'] });
+  await page.locator(t.boxSel('b49')).click({ modifiers: ['Shift'] });
+  const bar = page.locator('.selection-bar');
+  await bar.waitFor();
+  await page.mouse.move(at.x, at.y);
+  await pinch(4, 5);
+  check('the bar of a selection is out of the way during a pinch', !await bar.isVisible());
+  const follows = async () => {
+    const [a, b] = [await bar.boundingBox(), await page.locator(t.boxSel('b48')).boundingBox()];
+    return a && a.y + a.height <= b.y && b.y - a.y - a.height < 40;
+  };
+  check('…and above the boxes again after it', await t.until(follows, 3000), JSON.stringify([await bar.boundingBox(), await page.locator(t.boxSel('b48')).boundingBox()]));
+  await page.keyboard.press('Escape');
+
+  await pinch(6, -5);
+  const free = await page.evaluate(() => {
+    for (let y = 120; y < 800; y += 5) for (let x = 400; x < 1300; x += 9) if (document.elementFromPoint(x, y)?.id === 'surface') return { x, y };
+    return null;
+  });
+  await page.mouse.click(free.x, free.y);
+  await page.locator('.cm-editor').waitFor();
+  const note = await page.locator('.box.editing').boundingBox();
+  check('a click right after a pinch starts a note where one clicks', isNear(note, free, 30), JSON.stringify({ note, free }));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+0');
+  await page.mouse.move(at.x, at.y);
+  await pinch(10, 5);
+  const level = () => page.locator('#zoom-level').innerText();
+  const left = await level();
+  await t.open('Folder 1/Page 1');
+  const other = await level();
+  await t.open('Many');
+  check('a page that opens in the middle of a pinch has its own zoom, and the one before keeps what it had', left !== '100%' && other === '100%' && await level() === left,
+    JSON.stringify({ left, other, back: await level() }));
+  await page.keyboard.press('ControlOrMeta+0');
+
   // ---------- many pages ----------
   const contained = await page.evaluate(() => getComputedStyle(document.querySelector('.sidebar nav')).contain);
   check('the list of pages is laid out by itself', contained === 'strict', contained);

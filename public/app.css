@@ -199,7 +199,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .surface.panning { cursor: grabbing; }
 /* During a drag, resize or file drop, embedded frames must not swallow the pointer. (No drag
    starts on text that could be selected: what one drags by sees to that itself.) */
-.surface.busy iframe, .surface.file-drag iframe { pointer-events: none; }
+.surface.busy iframe, .surface.file-drag iframe, .surface.zooming iframe { pointer-events: none; }
 
 .box { position: absolute; cursor: auto; border: 1px solid transparent; border-radius: 6px; }
 .box:hover, .box:focus-within, .box.editing, .box:has(:popover-open) { border-color: var(--line); z-index: 2; }
