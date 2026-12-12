@@ -139,7 +139,7 @@
 /* ---------- the folders and the name of the open page ---------- */
 .page-name { flex: 1; display: flex; flex-wrap: wrap; align-items: center; min-width: 0; container: page-name / inline-size; }
 .page-name > .page-title { flex: 1 1 50%; }
-.crumbs { flex: 0 1 auto; min-width: 0; max-width: 50%; margin-inline-end: -2px; }
+.crumbs { flex: 0 1 auto; min-width: 0; max-width: 50%; margin-inline-end: 2px; } /* (room for the frame of the name) */
 .crumbs ol { display: flex; list-style: none; margin: 0; padding: 0; min-width: 0; }
 .crumbs li { display: flex; align-items: center; min-width: 0; color: var(--muted); }
 .crumbs li::after { content: "/"; content: "/" / ""; padding-inline: 1px; opacity: .6; }
