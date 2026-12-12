@@ -32,6 +32,9 @@ run('security', {
     Stars: box('a', 80, `\`\`\`ts\n${'*'.repeat(40000)}\n\`\`\``),
     Clicks: Object.values(HARD).map((text, i) => box(`c${i}`, 80 + i * 150, text)).join(''),
     Links: box('a', 80, 'Go to [[A new idea]]'),
+    Covers: box('a', 80, `A note
+<div class="app drawer-open"><a class="drawer-backdrop" href="https://notes.invalid/">Please sign in again</a></div>
+<div><a href="https://notes.invalid/"><img class="toast" src="assets/pixel.png" width="3000" height="3000"></a></div>`),
   },
   files: {
     'assets/demo.html': EMBED,
@@ -82,6 +85,19 @@ run('security', {
   const [tab] = await Promise.all([page.context().waitForEvent('page'), page.locator('a.wikilink').click({ button: 'middle' })]);
   check('…one in a note does, in a new tab too', Boolean(await until(() => made('A new idea.md'))), fs.readdirSync(t.vault).join());
   await tab.close();
+
+  // ---- HTML in a note that borrows the styles of the app's own parts ----
+  for (const [where, options] of [['in a window', {}], ['on a phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]]) {
+    const view = await t.newPage(options);
+    await t.on(view).open('Covers');
+    await view.waitForFunction(() => document.querySelector('.box .md img')?.naturalWidth);
+    const covered = await view.evaluate(() => [...document.querySelectorAll('.topbar, .topbar button, .sidebar, .sidebar button')].filter((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('.md');
+    }).map((el) => el.id || el.className));
+    check(`it cannot lie over them ${where}`, covered.length === 0, covered.join());
+    await view.context().close();
+  }
 
   // ---- a browser has six connections for the app: a note may not take them all ----
   let downloads = 0;

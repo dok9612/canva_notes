@@ -385,9 +385,19 @@ function enhance(root, { onTask } = {}) {
   }
 }
 
+// The classes given out above are all that a note may use. With those of the app itself, HTML in
+// a note could lie over the whole window, on a phone for example as a link that says to sign in.
+const CLASSES = /^(?:task-item|done|math-(?:inline|block)|wikilink|language-.+)$/;
+function dropOtherClasses(root) {
+  for (const el of root.querySelectorAll('[class]')) {
+    el.className = [...el.classList].filter((name) => CLASSES.test(name)).join(' ');
+  }
+}
+
 export function renderMarkdown(el, source, options) {
   if (!md) setup();
   setSafeHTML(el, md.render(source));
+  dropOtherClasses(el);
   enhance(el, options);
 }
 
