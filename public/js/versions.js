@@ -101,10 +101,10 @@ const AGAIN = 60000;    // two people typing in one note conflict again and agai
 const told = new Map(); // what was said, and when it last came up
 
 const MESSAGES = {
-  both: ['This note was also changed on another device. Both versions are kept.', 'Some notes were also changed on another device. Both versions are kept.'],
-  kept: ['A note you changed was deleted on another device. It is kept.', 'Some notes you changed were deleted on another device. They are kept.'],
-  back: ['A note you deleted was changed on another device, so it is back.', 'Some notes you deleted were changed on another device, so they are back.'],
-  each: ['The other version of a note you deleted was deleted on another device. Both are back.', 'The other versions of some notes you deleted were deleted on another device. All of them are back.'],
+  both: ['This note was also changed somewhere else. Both versions are kept.', 'Some notes were also changed somewhere else. Both versions are kept.'],
+  kept: ['A note you changed was deleted somewhere else. It is kept.', 'Some notes you changed were deleted somewhere else. They are kept.'],
+  back: ['A note you deleted was changed somewhere else, so it is back.', 'Some notes you deleted were changed somewhere else, so they are back.'],
+  each: ['The other version of a note you deleted was deleted somewhere else. Both are back.', 'The other versions of some notes you deleted were deleted somewhere else. All of them are back.'],
 };
 
 /** Conflicts as mergePages reports them, in one message and only once for each. */

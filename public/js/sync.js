@@ -173,8 +173,8 @@ async function putBack(draft, content) {
   setId(draft, name);
   if (draft === openDraft() && state.current === from && name !== from) follow({ kind: 'page', from, to: name });
   toast(name === from
-    ? `“${leafOf(from)}” was deleted${draft.revived ? '' : ' on another device'}. It is back, because your last changes were not saved yet.`
-    : `“${leafOf(from)}” was replaced on another device. Your version of it is now “${leafOf(name)}”.`);
+    ? `“${leafOf(from)}” was deleted${draft.revived ? '' : ' somewhere else'}. It is back, because your last changes were not saved yet.`
+    : `“${leafOf(from)}” was replaced somewhere else. Your version of it is now “${leafOf(name)}”.`);
   onExternalChange();
   return { taken: true, name, rev, content };
 }
@@ -184,7 +184,7 @@ function pageGone(draft) {
   const isOpen = draft === openDraft();
   drop(draft);
   if (!isOpen) return null;
-  toast(`“${leafOf(draft.id)}” was deleted on another device.`);
+  toast(`“${leafOf(draft.id)}” was deleted somewhere else.`);
   return openNext();
 }
 
@@ -200,7 +200,7 @@ function moved(draft, from, to) {
   if (draft !== openDraft()) return;
   if (state.current === from) follow({ kind: 'page', from, to });
   const where = folderOf(to) ? `to “${folderOf(to)}”` : 'out of its folder';
-  toast(leafOf(from) === leafOf(to) ? `This page was moved ${where} on another device.` : `This page was renamed to “${leafOf(to)}” on another device.`);
+  toast(leafOf(from) === leafOf(to) ? `This page was moved ${where} from another window or device.` : `This page was renamed to “${leafOf(to)}” from another window or device.`);
 }
 
 Object.assign(elsewhere, {

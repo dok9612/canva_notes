@@ -25,6 +25,10 @@ const opt = (name) => {
   const i = args.findIndex((a) => a === `--${name}` || a.startsWith(`--${name}=`));
   return args[i] === `--${name}` ? args[i + 1] : args[i]?.slice(name.length + 3);
 };
+if (args.includes('--help') || args.includes('-h')) {
+  console.log(require('./lib/access').HELP);
+  process.exit(0);
+}
 const VAULT = path.resolve(
   opt('vault') || process.env.NOTES_DIR || path.join(os.homedir(), 'Documents', 'Canvas Notes'),
 );

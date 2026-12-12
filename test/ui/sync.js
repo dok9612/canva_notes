@@ -312,7 +312,7 @@ async function conflicts(t) {
   const file = t.read('Conflict');
   t.check('a line written on two devices: both versions are kept', file.includes('Meet on Monday') && file.includes('Meet on Friday') && count(file, '<!--') === 3, file);
   const said = await laptop.toasts();
-  t.check('the person is told, once', said.filter((text) => /changed on another device\. Both versions are kept/.test(text)).length === 1, JSON.stringify(said));
+  t.check('the person is told, once', said.filter((text) => /changed somewhere else\. Both versions are kept/.test(text)).length === 1, JSON.stringify(said));
   const copy = (await laptop.boxIds()).find((id) => !['a', 'b'].includes(id));
   t.check('the version from here stays in place', await laptop.text('a') === 'Meet on Monday' && (await laptop.box('a')).x === 100);
   const [mine, other] = [await laptop.box('a'), await laptop.box(copy)];
@@ -367,7 +367,7 @@ async function deletions(t) {
   await t.until(() => !t.read('Deletions').includes('id=a'));
   await laptop.offline(false);
   t.check('a note changed here and deleted there stays', await t.until(() => t.read('Deletions').includes('First with news')), t.read('Deletions'));
-  t.check('the person is told', (await laptop.toasts()).filter((text) => /deleted on another device/.test(text)).length === 1, JSON.stringify(await laptop.toasts()));
+  t.check('the person is told', (await laptop.toasts()).filter((text) => /deleted somewhere else/.test(text)).length === 1, JSON.stringify(await laptop.toasts()));
   t.check('it is back on the device that deleted it', await t.until(async () => await phone.text('a') === 'First with news'));
   // Deleted here, changed there.
   await laptop.offline(true);
@@ -570,7 +570,7 @@ async function movedElsewhere(t) {
   t.check('the old name does not come back', !t.exists('Trip'), t.list());
   t.check('the window follows', await laptop.isOn('Journey') && await laptop.page.inputValue('#page-title') === 'Journey' && decodeURIComponent(new URL(laptop.page.url()).hash) === '#/page/Journey', laptop.page.url());
   const renames = (await laptop.toasts()).filter((text) => /renamed/.test(text));
-  t.check('and says so once', renames.length === 1 && renames[0] === 'This page was renamed to “Journey” on another device.', JSON.stringify(renames));
+  t.check('and says so once', renames.length === 1 && renames[0] === 'This page was renamed to “Journey” from another window or device.', JSON.stringify(renames));
   t.check('the note can still be written', await laptop.app(({ state }) => state.editing) === 'a');
   await laptop.page.keyboard.type(' and map');
   await laptop.page.keyboard.press('Escape');
@@ -597,7 +597,7 @@ async function movedElsewhere(t) {
 
 async function deletedElsewhere(t) {
   const [laptop, phone] = await devices(t, 'Doomed');
-  const told = async () => (await laptop.toasts()).filter((text) => /deleted on another device/.test(text));
+  const told = async () => (await laptop.toasts()).filter((text) => /deleted somewhere else/.test(text));
   // With something unsaved.
   await laptop.offline(true);
   await laptop.write('a', ' that matters');
@@ -652,7 +652,7 @@ async function leftOver(t) {
   const [one, other] = await devices(t, 'Left too');
   await one.page.route('**/api/page?*', (route) => (/Left/.test(route.request().url()) ? route.continue() : route.abort()));
   await other.app(({ api }) => api.remove('Left too'));
-  await t.until(async () => (await one.toasts()).some((text) => /deleted on another device/.test(text)));
+  await t.until(async () => (await one.toasts()).some((text) => /deleted somewhere else/.test(text)));
   await one.write('a', ' on the laptop');
   t.check('so does one that was deleted on another device', await t.until(() => t.exists('Left too') && t.read('Left too').includes('Text on the laptop')), `${t.list()} ${JSON.stringify(await one.toasts())}`);
   t.check('and it is open again', await one.isOn('Left too') && await one.text('a') === 'Text on the laptop');
