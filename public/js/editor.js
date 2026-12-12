@@ -4,7 +4,7 @@ import { on, scroller, state } from './core.js';
 import { fitSurface } from './canvas.js';
 import { changed, removeBox, renderText } from './boxes.js';
 import { addFiles, htmlPageFile, isHtml } from './files.js';
-import { clipboardToMarkdown, htmlFileFromClipboard } from './clip.js';
+import { clipboardToMarkdown, contentsOf, htmlFileFromClipboard } from './clip.js';
 import { EditorSelection, EditorState, EditorView, forceParsing } from '../vendor/codemirror.mjs';
 import { pasteCode } from './editor/code.js';
 import { codeBlockAt } from './editor/note.js';
@@ -52,7 +52,19 @@ const trimmed = (text) => text.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '')
 function insertText(view, text) {
   view.focus();
   if (pasteCode(view, text)) return;
-  view.dispatch(view.state.replaceSelection(text), { scrollIntoView: true, userEvent: 'input.paste' });
+  view.dispatch(view.state.replaceSelection(onOwnLines(view.state, text)), { scrollIntoView: true, userEvent: 'input.paste' });
+}
+
+// A code block and a table need lines of their own, and what is typed after them does not
+// belong to them. (A table goes on until a blank line.)
+function onOwnLines(state, text) {
+  const { from } = state.selection.main;
+  const line = state.doc.lineAt(from);
+  const lines = text.split('\n');
+  if (lines.length < 2) return text;
+  const start = /^\s*(?:`{3}|~{3}|\|)/.test(lines[0]) && line.text.slice(0, from - line.from).trim() ? '\n' : '';
+  const end = /^\s*(?:`{3}|~{3})\s*$/.test(lines.at(-1)) ? '\n' : /^\s*\|.*\|\s*$/.test(lines.at(-1)) ? '\n\n' : '';
+  return start + text + end;
 }
 
 // An image or a file does not belong in the middle of code: it goes below the block.
@@ -65,12 +77,10 @@ function leaveCode(view) {
 
 // ---------- pasting ----------
 function onPaste(view, box, e) {
-  const data = e.clipboardData;
-  if (!data) return false;
-  const files = [...data.files];
-  const html = data.getData('text/html');
-  const text = data.getData('text/plain');
-  const page = files.length ? null : htmlFileFromClipboard({ html, text });
+  if (!e.clipboardData) return false;
+  const content = contentsOf(e.clipboardData);
+  const { files, text } = content;
+  const page = files.length ? null : htmlFileFromClipboard(content);
   // An HTML file pasted into a fresh, empty box takes that box's place on the page.
   if (!view.state.doc.toString().trim() && (page || (files.length && files.every(isHtml)))) {
     const at = { x: box.x, y: box.y };
@@ -79,13 +89,13 @@ function onPaste(view, box, e) {
     return true;
   }
   if (files.length) {
-    addFiles(files, null, activeEditor());
+    addFiles(files, { x: box.x, y: box.y }, activeEditor());
     return true;
   }
   // Code goes into code as it is, and a link over the selected words.
   if (text && (pasteCode(view, text) || pasteLink(view, text))) return true;
   // Rich text (from Claude Duet, a web page, a document) comes in as Markdown.
-  const md = clipboardToMarkdown({ html, text }, { origin: location.origin });
+  const md = clipboardToMarkdown(content, { origin: location.origin });
   if (!md || md === trimmed(text)) return false;
   insertText(view, md);
   return true;

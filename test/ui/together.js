@@ -42,9 +42,21 @@ Written by the first version.
 ![[assets/demo.html]]
 `;
 
+// What Word and Excel put on the clipboard, shortened. A bullet or a number is text there.
+const wordItem = (level, list, sign, text) => `<p class=MsoListParagraphCxSpMiddle style='text-indent:-.25in;mso-list:l${list} level${level} lfo${list + 1}'><![if !supportLists]><span
+ style='font-family:Symbol'><span style='mso-list:Ignore'>${sign}<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp; </span></span></span><![endif]>${text}<o:p></o:p></p>`;
+const WORD = `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><meta name=Generator content="Microsoft Word 15"><style><!-- p.MsoNormal {font-size:12.0pt;} --></style></head><body>
+<h1>Trip<o:p></o:p></h1>${wordItem(1, 0, '·', 'Passport')}${wordItem(2, 0, 'o', 'and a copy')}${wordItem(1, 0, '·', 'Tickets')}${wordItem(1, 1, '3.', 'Pack')}${wordItem(1, 1, '4.', 'Go')}</body></html>`;
+const CELLS = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta name=Generator content="Microsoft Excel 15"><style><!-- td {white-space:nowrap;} --></style></head>
+<body><table><tr><td>Month</td><td>Sum</td></tr><tr><td>May</td><td>12.5</td></tr></table></body></html>`;
+const TABLE = '| Month | Sum |\n| --- | --- |\n| May | 12.5 |';
+const CODE = 'def first(nums):\n    # of them all\n    return nums[0]';
+const inVSCode = (mode) => ({ text: CODE, html: `<div style="font-family: Menlo, monospace; white-space: pre;"><div><span>${CODE}</span></div></div>`, data: JSON.stringify({ version: 1, mode }) });
+
 run('together', {
   pages: {
     Tasks: TASKS,
+    Paste: '<!-- box id=a x=80 y=600 w=500 -->\nBefore after\n',
     Old: OLD,
     Windows: OLD.replace(/\n/g, '\r\n'),
     Foreign: '# Plain file\n\nNo box lines here.  \nTwo blanks at the end of the line above.',
@@ -94,4 +106,64 @@ run('together', {
     await sleep(700); // longer than a save waits
     check(`${id}: as long as nothing is changed, the file stays as it is`, bytes(id).equals(before), String(bytes(id)));
   }
+
+  // ---------- what other programs put on the clipboard ----------
+  await t.open('Paste');
+  /** Paste what is given as html, text, a picture, or VS Code's own data. Not the real clipboard. */
+  const paste = (content) => page.evaluate((content) => {
+    const data = new DataTransfer();
+    const types = { html: 'text/html', text: 'text/plain', data: 'vscode-editor-data' };
+    for (const [key, type] of Object.entries(types)) if (content[key]) data.setData(type, content[key]);
+    if (content.picture) data.items.add(new File(['x'], content.picture, { type: 'image/png' }));
+    (document.activeElement || document.body).dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, content);
+  /** The text of the box that a paste on the canvas makes. */
+  async function pasted(content) {
+    const before = await t.boxIds();
+    await page.locator('#scroller').focus();
+    await paste(content);
+    let id;
+    await until(async () => { id = (await t.boxIds()).find((b) => !before.includes(b)); return id && t.read('Paste').includes(`id=${id} `); });
+    return (t.read('Paste').split(`id=${id} `)[1] || '').replace(/^.*-->\n/, '').split('\n<!-- box')[0].trim();
+  }
+  const is = (label, got, expected) => check(label, got === expected, JSON.stringify(got));
+  is('cells from Excel are a table, not the picture Excel adds', await pasted({ html: CELLS, text: 'Month\tSum\nMay\t12.5\n', picture: 'image.png' }), TABLE);
+  is('lists from Word are lists', await pasted({ html: WORD, text: 'Trip' }), '# Trip\n\n- Passport\n  - and a copy\n- Tickets\n\n3. Pack\n4. Go');
+  is('…also as plain text', await pasted({ text: '·\tPassport\no\tand a copy\n1.\tPack\n2.\tGo' }), '- Passport\n  - and a copy\n1. Pack\n2. Go');
+  is('code from VS Code is a code block in its language', await pasted(inVSCode('python')), `\`\`\`python\n${CODE}\n\`\`\``);
+  is('Markdown from VS Code is Markdown', await pasted({ ...inVSCode('markdown'), text: '# One\n\n- two' }), '# One\n\n- two');
+  check('a picture from a web page is a picture', /^!\[image.*\]\(assets\/image.*\.png\)$/.test(await pasted({ html: '<meta charset="utf-8"><img src="https://example.com/cat.png" alt="A cat">', picture: 'image.png' })));
+  check('a file is that file', /^!\[my cat\]/.test(await pasted({ text: 'my cat.png', picture: 'my cat.png' })));
+
+  await page.locator(`${t.boxSel('a')} .md`).click();
+  await page.locator('.cm-editor').waitFor();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 'Before '.length; i++) await page.keyboard.press('ArrowRight');
+  await paste({ html: CELLS, text: 'Month\tSum\nMay\t12.5\n', picture: 'image.png' });
+  is('a table pasted into a sentence gets lines of its own', await t.editorText(), `Before \n${TABLE}\n\nafter`);
+  await page.keyboard.press('Escape');
+
+  // ---------- a file that takes its time ----------
+  let letGo;
+  await page.route('**/api/asset?**', async (route) => { await new Promise((go) => { letGo = go; }); await route.continue(); });
+  /** Paste a picture, do something else, and only then let it arrive. */
+  async function late(name, meanwhile) {
+    letGo = null;
+    await paste({ picture: name });
+    await until(() => letGo);
+    await meanwhile();
+    letGo();
+  }
+  await page.locator('#scroller').focus();
+  await late('first.png', () => t.open('Foreign'));
+  check('a picture lands on the page it was pasted on, also if another one is open by then',
+    await until(() => /\n<!-- box id=\w+ [^\n]*-->\n!\[first\]\(assets\/first\.png\)\n$/.test(t.read('Paste'))) && !t.read('Foreign').includes('first'), t.read('Paste'));
+  await t.open('Paste');
+  check('…and is there when one comes back', await page.locator('.box img[alt="first"]').count() === 1);
+  await page.locator(`${t.boxSel('a')} .md`).click();
+  await page.locator('.cm-editor').waitFor();
+  await late('second.png', async () => { await page.keyboard.press('Escape'); await page.locator('.cm-editor').waitFor({ state: 'detached' }); });
+  check('a picture pasted into a box lands in it, also if the box was closed by then',
+    await until(() => /<!-- box id=a [^<]*\(assets\/second\.png\)/.test(t.read('Paste'))) && await page.locator(`${t.boxSel('a')} img[alt="second"]`).count() === 1, t.read('Paste'));
+  await page.unroute('**/api/asset?**');
 });

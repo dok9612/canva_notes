@@ -1,10 +1,11 @@
 // Getting things onto the page: files, drag and drop, and paste.
 import { $, TOP_GAP, announce, newId, scroller, state, statusEl, surface, toast } from './core.js';
 import { clientToSurface, freeSpot, viewCorner } from './canvas.js';
-import { addBox, addTextBox, changed } from './boxes.js';
+import { addBox, addTextBox, changed, renderText } from './boxes.js';
 import { activeEditor, commitEditing } from './editor.js';
 import { api } from './api.js';
-import { clipboardToMarkdown, htmlFileFromClipboard, htmlTitle } from './clip.js';
+import { serializeBoxes } from './format.js';
+import { clipboardToMarkdown, contentsOf, htmlFileFromClipboard, htmlTitle } from './clip.js';
 
 const dropHint = $('drop-hint');
 const fileInput = $('file-input');
@@ -15,36 +16,66 @@ const isText = (f) => /\.(md|markdown|txt)$/i.test(f.name);
 const mdPath = (p) => encodeURI(p).replace(/\(/g, '%28').replace(/\)/g, '%29');
 const mdLabel = (s) => s.replace(/[[\]\\]/g, ' ');
 
+// The person went on to another page while a file was on its way: its box goes into the file of
+// the page it was meant for.
+async function addToFile(page, box, retry = true) {
+  const { content, rev } = await api.page(page);
+  try {
+    await api.save(page, [content.trimEnd(), serializeBoxes([box])].filter(Boolean).join('\n\n'), { baseRev: rev });
+  } catch (err) {
+    if (err.status !== 409 || !retry) throw err;
+    await addToFile(page, box, false); // somebody saved it in between
+  }
+}
+
 /** Add files to the page at `point` (canvas units), or into the text being edited. */
 export async function addFiles(files, point, editor) {
   if (!state.current || !files.length) return;
+  const page = state.current;
   let { x, y } = point || viewCorner();
+  let added = false;
+  const put = async (box) => {
+    const placed = { id: newId(), x: Math.max(0, Math.round(x)), y: Math.max(TOP_GAP, Math.round(y)), ...box };
+    x += 32; y += 32;
+    if (state.current !== page) {
+      await addToFile(page, placed);
+      toast(`Added to “${page.split('/').pop()}”.`);
+      return;
+    }
+    addBox(placed);
+    added = true;
+  };
+  // Into the text it was meant for, also if that was closed in the meantime.
+  const write = (snippet) => {
+    const record = editor && state.current === page && state.boxes.get(editor.box.id);
+    if (!record) return false;
+    const open = activeEditor();
+    if (open?.box.id === record.box.id) { open.insertLine(snippet); return true; }
+    record.box.text += `\n${snippet}`;
+    renderText(record.box);
+    added = true;
+    return true;
+  };
   statusEl.textContent = 'Adding…';
   for (const file of files) {
     try {
       if (isHtml(file)) {
         const { path } = await api.upload(file);
-        addBox({ id: newId(), type: 'html', x: Math.max(0, Math.round(x)), y: Math.max(TOP_GAP, Math.round(y)), w: 640, h: 420, src: path });
-        x += 32; y += 32;
+        await put({ type: 'html', w: 640, h: 420, src: path });
       } else if (isText(file) && !editor) {
-        addTextBox(x, y, (await file.text()).replace(/\r\n?/g, '\n').trim(), 520);
-        x += 32; y += 32;
+        await put({ type: 'text', w: 520, text: (await file.text()).replace(/\r\n?/g, '\n').trim() });
       } else {
         const { path, name } = await api.upload(file);
         const label = mdLabel(name.replace(/\.[^.]+$/, ''));
         const snippet = isImage(file) ? `![${label}](${mdPath(path)})` : `[${mdLabel(name)}](${mdPath(path)})`;
-        if (editor?.dom.isConnected) {
-          editor.insertLine(snippet);
-        } else {
-          addTextBox(x, y, snippet, isImage(file) ? 420 : 320);
-          x += 32; y += 32;
-        }
+        if (!write(snippet)) await put({ type: 'text', w: isImage(file) ? 420 : 320, text: snippet });
       }
     } catch (err) {
       toast(`Could not add ${file.name}: ${err.message}`);
     }
   }
-  changed('Add files');
+  if (added) changed('Add files');
+  else if (statusEl.textContent === 'Adding…') statusEl.textContent = '';
 }
 
 /** Files dropped anywhere on the app are offered here first: push (files, event) => the files
@@ -87,21 +118,20 @@ window.addEventListener('drop', (e) => {
   if (!isIncoming(e)) return;
   e.preventDefault();
   endFileDrag();
-  const files = hasFiles(e) ? dropTakers.reduce((left, take) => take(left, e), [...e.dataTransfer.files]) : null;
+  const content = contentsOf(e.dataTransfer);
+  const files = content.files.length ? dropTakers.reduce((left, take) => take(left, e), content.files) : null;
   if (!e.target.closest?.('.main') || !state.current) return;
   const active = activeEditor();
   const editor = active?.dom.contains(e.target) ? active : null;
   const point = clientToSurface(e.clientX, e.clientY);
   if (files) { addFiles(files, point, editor); return; }
-  const html = e.dataTransfer.getData('text/html');
-  const text = e.dataTransfer.getData('text/plain');
-  const page = editor ? null : htmlFileFromClipboard({ html, text });
+  const page = editor ? null : htmlFileFromClipboard(content);
   if (page) { addFiles([htmlPageFile(page)], point, null); return; }
-  const md = clipboardToMarkdown({ html, text }, { origin: location.origin });
+  const md = clipboardToMarkdown(content, { origin: location.origin });
   if (!md.trim()) return;
   if (editor) {
     editor.caretAt(e.clientX, e.clientY);
-    editor.insert(md, text);
+    editor.insert(md, content.text);
     return;
   }
   commitEditing();
@@ -137,25 +167,22 @@ document.addEventListener('paste', (e) => {
   if (e.defaultPrevented || !state.current || !e.clipboardData) return;
   // Typing fields (the title, the filter, an open text box) handle their own paste.
   if (e.target.closest?.('input, textarea, [contenteditable=""], [contenteditable="true"], dialog')) return;
-  const data = e.clipboardData;
-  const files = [...data.files];
+  const content = contentsOf(e.clipboardData);
   const point = pastePoint();
-  if (files.length) {
+  if (content.files.length) {
     e.preventDefault();
     commitEditing();
-    addFiles(files, point, null);
+    addFiles(content.files, point, null);
     return;
   }
-  const html = data.getData('text/html');
-  const text = data.getData('text/plain');
-  const page = htmlFileFromClipboard({ html, text });
+  const page = htmlFileFromClipboard(content);
   if (page) {
     e.preventDefault();
     commitEditing();
     addFiles([htmlPageFile(page)], point, null);
     return;
   }
-  const md = clipboardToMarkdown({ html, text }, { origin: location.origin });
+  const md = clipboardToMarkdown(content, { origin: location.origin });
   if (!md.trim()) return;
   e.preventDefault();
   commitEditing();
