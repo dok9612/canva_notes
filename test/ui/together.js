@@ -94,6 +94,7 @@ run('together', {
     Paste: '<!-- box id=a x=80 y=600 w=500 -->\nBefore after\n',
     Old: OLD,
     Windows: OLD.replace(/\n/g, '\r\n'),
+    Titled: '<!-- box id=d x=80 y=80 w=400 h=200 type=html -->\n![[assets/demo.html|A demo]]\n',
     Foreign: '# Plain file\n\nNo box lines here.  \nTwo blanks at the end of the line above.',
   },
   files: { 'assets/demo.html': '<h1>Demo</h1>' },
@@ -126,6 +127,11 @@ run('together', {
   check('the keyboard goes on from the checkbox it ticked', await boxes.nth(2).evaluate((el) => document.activeElement === el));
 
   // ---------- files from elsewhere ----------
+  await t.open('Titled');
+  check('an embedded file with a title of its own is shown', await until(async () => await page.frameLocator('.box iframe').locator('h1').textContent({ timeout: 1000 }).catch(() => '') === 'Demo')
+    && await page.locator('.box iframe').getAttribute('title') === 'A demo');
+  await t.dragBox('d', 48, 0);
+  check('…and keeps it', await until(() => t.read('Titled') === '<!-- box id=d x=128 y=80 w=400 h=200 type=html -->\n![[assets/demo.html|A demo]]\n'), t.read('Titled'));
   for (const id of ['Old', 'Windows', 'Foreign']) {
     const before = bytes(id);
     await t.open(id);

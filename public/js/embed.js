@@ -14,8 +14,11 @@ const EMBED_SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow
 // theme. "Match this device" needs nothing: such pages follow it by themselves.
 export function frameSrc(box) {
   const scheme = settings.embedTheme && settings.theme !== 'system' ? settings.theme : '';
-  return embedUrl(box.src) + (scheme ? `?scheme=${scheme}` : '');
+  return embedUrl(fileOf(box)) + (scheme ? `?scheme=${scheme}` : '');
 }
+// Another program may have given it a title: ![[file|title]], as in a link.
+const fileOf = ({ src }) => src.split('|')[0].trim();
+const titleOf = ({ src }) => src.split('|').slice(1).join('|').trim() || baseName(src);
 
 export function buildEmbed(record) {
   const { box } = record;
@@ -30,7 +33,7 @@ export function buildEmbed(record) {
   frame.setAttribute('sandbox', EMBED_SANDBOX);
   frame.setAttribute('allow', 'fullscreen; clipboard-write');
   frame.referrerPolicy = 'no-referrer';
-  frame.title = baseName(box.src);
+  frame.title = titleOf(box);
   frame.src = frameSrc(box);
   record.body.append(frame);
   record.badge = badge;
