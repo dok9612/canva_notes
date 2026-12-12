@@ -245,7 +245,10 @@ export async function route() {
     if (wanted.box) focusBox(wanted.box);
     return null;
   }
-  return openPage(id, { create: !seen, spot: wanted.box ? { box: wanted.box } : null });
+  // A [[link]] makes the page it leads to, in a new tab as well. A link on some website does
+  // not, or a visit there could leave pages in the notes: only our own say where they are (md.js).
+  const ours = started || document.referrer.startsWith(`${location.origin}/`);
+  return openPage(id, { create: ours && !seen, spot: wanted.box ? { box: wanted.box } : null });
 }
 window.addEventListener('hashchange', route);
 

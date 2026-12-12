@@ -419,8 +419,9 @@ for (const type of ['copy', 'cut']) {
 }
 
 // The line that copied boxes start with, as this app writes it. Text that only looks a little
-// like it is ordinary Markdown.
-const FIRST_LINE = /^\s*<!-- box id=\S+ x=\d+ y=\d+ w=\d+(?: [a-zA-Z][\w-]*=(?:"[^"\n]*"|\S+))* -->[ \t]*(?:\n|$)/;
+// like it is ordinary Markdown. (A value in quotes is read in one way only. With two ways for
+// each, forty of them in a line that does not end like this would keep the app busy for hours.)
+const FIRST_LINE = /^\s*<!-- box id=\S+ x=\d+ y=\d+ w=\d+(?: [a-zA-Z][\w-]*=(?:"[^"\n]*"|(?!"[^"\n]*" )\S+))* -->[ \t]*(?:\n|$)/;
 
 /** The boxes in copied text, or none if it is not the text of boxes. */
 export function boxesIn(text) {

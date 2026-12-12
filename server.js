@@ -11,6 +11,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { pipeline } = require('node:stream');
+const { nfc } = require('./lib/names');
 
 if (Number(process.versions.node.split('.')[0]) < 18) {
   console.error(`Canvas Notes needs Node 18 or newer (this is ${process.versions.node}). Get it from https://nodejs.org`);
@@ -62,7 +63,7 @@ const APP_CSP = [
 // opaque origin: its scripts run, but it cannot read the app or call the notes API.
 const EMBED_SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads';
 const EMBED_CSP = `sandbox ${EMBED_SANDBOX}; frame-ancestors 'self'`;
-const FILE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src 'self'";
+const FILE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src 'self'; frame-ancestors 'self'";
 
 // ---------- helpers ----------
 class HttpError extends Error {
@@ -77,6 +78,7 @@ const DISK_ERRORS = {
   EPERM: [500, 'Canvas Notes is not allowed to use that file or folder.'],
   EROFS: [500, 'The notes folder can only be read, not changed.'],
   ENAMETOOLONG: [400, 'That name is too long.'],
+  EILSEQ: [400, 'That name cannot be used on this computer.'],
   ENOENT: [404, 'That is not there any more.'],
 };
 
@@ -97,7 +99,7 @@ function clip(name, bytes, chars = Infinity) {
 // Linux, with room for " copy 2.md": the same notes folder may live on a Mac today and in
 // a container tomorrow.
 function cleanPageName(raw) {
-  const name = String(raw ?? '').normalize('NFC')
+  const name = nfc(raw ?? '')
     .replace(/[\\/:*?"<>|#^[\]\u0000-\u001f\p{Cs}]/gu, ' ').replace(/\s+/g, ' ').replace(/^[. ]+/, '');
   const cut = clip(name, 240, 120).replace(/[. ]+$/, '');
   if (!cut) throw new HttpError(400, 'A page needs a name.');
@@ -254,7 +256,10 @@ const EMBED_HELPER = `<script>(() => {
 // styles are left exactly as written.
 const ALWAYS = '(min-width: 0px)';
 const NEVER = '(max-width: 0px) and (min-width: 1px)';
-const hasSchemeStyles = (html) => /prefers-color-scheme|light-dark\(|color-scheme\s*:[^;"'}>]*dark|name=["']?color-scheme["']?[^>]*dark/i.test(html);
+// Each piece is read once, to its end: a file may hold thousands that never end.
+const saysDark = (html, piece) => [...html.matchAll(piece)].some(([text]) => /dark/i.test(text));
+const hasSchemeStyles = (html) => /prefers-color-scheme|light-dark\(/i.test(html)
+  || saysDark(html, /color-scheme\s*:[^;"'}>]*/gi) || saysDark(html, /name=["']?color-scheme["']?[^>]*/gi);
 
 function prepareEmbed(html, scheme) {
   let head = EMBED_HELPER;
@@ -264,9 +269,10 @@ function prepareEmbed(html, scheme) {
   }
   // After <head> (or <html>, or the doctype), never before the doctype: that would
   // switch the page into quirks mode.
-  for (const re of [/<head\b[^>]*>/i, /<html\b[^>]*>/i, /<!doctype[^>]*>/i]) {
-    const m = re.exec(html);
-    if (m) return html.slice(0, m.index + m[0].length) + head + html.slice(m.index + m[0].length);
+  for (const tag of [/<head\b/i, /<html\b/i, /<!doctype/i]) {
+    const start = html.search(tag);
+    const end = start < 0 ? 0 : html.indexOf('>', start) + 1;
+    if (end) return html.slice(0, end) + head + html.slice(end);
   }
   return head + html;
 }

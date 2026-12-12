@@ -66,6 +66,9 @@ export const pageText = () => serializeBoxes(boxesNow());
 /** Whether the open page has changes that the server does not have yet. */
 export const isDirty = () => touched || Boolean(open && !isSaved(open));
 
+/** The pages with changes that the server does not have yet, open or not: their ids. */
+export const unsavedPages = () => [...drafts].filter((draft) => !isSaved(draft)).map(({ id }) => id);
+
 /** Stop looking after a page. */
 export function drop(draft) {
   drafts.delete(draft);

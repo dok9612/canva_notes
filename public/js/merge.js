@@ -221,7 +221,7 @@ function mergeContent(was, mine, theirs) {
 /** One text with the changes of both, or null when they are in the same lines. */
 export function mergeText(was, mine, theirs) {
   const lines = mergeLines(was.split('\n'), mine.split('\n'), theirs.split('\n'));
-  if (lines) return lines.join('\n').replace(/^\n+/, '').replace(/\s+$/, '');
+  if (lines) return lines.join('\n').replace(/^\n+/, '').trimEnd();
   // One of them only goes on where the other stops.
   if (mine.startsWith(was) && theirs.startsWith(mine)) return theirs;
   if (theirs.startsWith(was) && mine.startsWith(theirs)) return mine;

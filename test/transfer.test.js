@@ -1073,6 +1073,19 @@ describe('import: when things go wrong', () => {
     const { rm } = fsp;
     fsp.rm = async (...args) => { await new Promise((resolve) => setTimeout(resolve, 60)); return rm(...args); };`)));
 
+  test('names that are heaps of accents do not hold up the server', () => withServer({ 'Mine.md': 'mine' }, async (s) => {
+    const before = snapshot(s.vault, { hidden: false });
+    const files = Array.from({ length: 16 }, (_, i) => ({ name: `a${i}${'\u0301\u0316'.repeat(15000)}.md`, data: 'x' }));
+    const from = Date.now();
+    const done = await s.import('accents.zip', rawZip([{ name: 'ok.md', data: 'ok' }, ...files]));
+    assert.ok(Date.now() - from < 3000, `${Date.now() - from} ms`);
+    // Some disks take what is left of such a name, others (the one of a Mac) do not.
+    if (done.status === 200) return;
+    assert.deepEqual([done.status, done.error], [400, 'Some names in this zip cannot be used on this computer. Nothing was added.']);
+    assert.deepEqual(snapshot(s.vault, { hidden: false }), before);
+    assert.deepEqual(s.leftovers(), []);
+  }));
+
   test('links in a zip are left out, and it says so', () => withServer({}, async (s) => {
     const done = await s.importZip(rawZip([{ name: 'A.md', data: 'a' }, { name: 'secrets.md', data: '/etc/passwd', attributes: SYMLINK }]));
     assert.deepEqual([done.pages, done.ignored], [['A'], 1]);

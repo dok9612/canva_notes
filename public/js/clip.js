@@ -42,9 +42,19 @@ function codeLang(said) {
   return /^[\w+#.-]+$/.test(mode || '') && !/^(markdown|plaintext)$/.test(mode) ? VSCODE_NAMES[mode] || mode : '';
 }
 
-/** A whole HTML page (source), as opposed to a fragment of rich text. */
+/**
+ * A whole HTML page (source), as opposed to a fragment of rich text. The comments before it
+ * are skipped one by one: a pattern for all of them tries every way to pair them up, which
+ * for forty comments takes longer than anybody waits.
+ */
 export function isHtmlDocument(text) {
-  return /^\s*(?:<!--[\s\S]*?-->\s*)*(?:<!doctype html|<html[\s>])/i.test(text || '');
+  let rest = (text || '').trimStart();
+  while (rest.startsWith('<!--')) {
+    const end = rest.indexOf('-->', 4);
+    if (end < 0) return false;
+    rest = rest.slice(end + 3).trimStart();
+  }
+  return /^(?:<!doctype html|<html[\s>])/i.test(rest);
 }
 
 /**
@@ -54,14 +64,17 @@ export function isHtmlDocument(text) {
  */
 export function htmlFileFromClipboard({ html = '', text = '' }) {
   if (isHtmlDocument(text)) return text;
-  if (!isHtmlDocument(html) || /<meta[^>]+name=["']?generator/i.test(html)) return null;
+  if (!isHtmlDocument(html) || /<meta[^<>]+name=["']?generator/i.test(html)) return null;
   return (text.trim() ? /<(script|svg|canvas)\b/i : /<(script|style|svg|canvas)\b/i).test(html) ? html : null;
 }
 
 export function htmlTitle(html) {
-  const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html || '');
-  const doc = m && new DOMParser().parseFromString(`<p>${m[1]}</p>`, 'text/html');
-  return (doc?.body.textContent || '').replace(/\s+/g, ' ').trim();
+  const start = /<title[^<>]*>/i.exec(html || '');
+  const rest = start ? html.slice(start.index + start[0].length) : '';
+  const end = rest.search(/<\/title>/i);
+  if (end < 0) return '';
+  const doc = new DOMParser().parseFromString(`<p>${rest.slice(0, end)}</p>`, 'text/html');
+  return doc.body.textContent.replace(/\s+/g, ' ').trim();
 }
 
 /** The best Markdown for a paste or drop, or '' when there is no text. */
@@ -78,7 +91,7 @@ export function clipboardToMarkdown({ html = '', text = '', lang = '' }, options
 // Is the HTML worth reading, or is the plain text just as good? Code editors put
 // coloured spans on the clipboard; only real structure or emphasis counts here.
 function hasFormatting(html) {
-  if (/<meta[^>]+content=["']?Cocoa HTML Writer/i.test(html)) return true;
+  if (/<meta[^<>]+content=["']?Cocoa HTML Writer/i.test(html)) return true;
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const semantic = doc.body.querySelector('h1,h2,h3,h4,h5,h6,em,i,ul,ol,table,blockquote,pre,code,a[href],img,hr,math,.katex,del,s,mark,kbd');
   if (semantic) return true;
@@ -122,8 +135,13 @@ export function plainToMarkdown(text) {
     }
     out.push(line);
   }
-  return out.join('\n').replace(/^\n+|\s+$/g, '');
+  return trimLines(out.join('\n'));
 }
+
+// Nothing here looks for the end with /\s+$/: that starts over at each character of a long run
+// of blanks, so a website that fills the clipboard could make the app stand still.
+const trimLines = (text) => text.trimEnd().replace(/^\n+/, '');
+const trimNewlines = (text) => text.replace(/(?<!\n)\n+$/, '');
 
 // ---------- HTML ----------
 export function htmlToMarkdown(html, { origin = '' } = {}) {
@@ -145,7 +163,7 @@ export function htmlToMarkdown(html, { origin = '' } = {}) {
   // Without real headings, a short paragraph in a bigger font is a heading (Cocoa).
   const sizeHeadings = !doc.body.querySelector('h1,h2,h3,h4,h5,h6');
   const ctx = { styles, origin, sizeHeadings, baseSize: sizeHeadings ? baseFontSize(doc.body, styles) : 0, depth: 0 };
-  return blocks(doc.body, ctx).replace(/^\n+|\s+$/g, '');
+  return trimLines(blocks(doc.body, ctx));
 }
 
 // Word writes a list as paragraphs that only look like one: each has its level in "mso-list",
@@ -273,7 +291,7 @@ function codeText(el) {
 function fence(code, lang = '') {
   const longest = Math.max(0, ...(code.match(/`+/g) || []).map((s) => s.length));
   const bar = '`'.repeat(Math.max(3, longest + 1));
-  return `${bar}${lang}\n${code.replace(/\n+$/, '')}\n${bar}`;
+  return `${bar}${lang}\n${trimNewlines(code)}\n${bar}`;
 }
 
 function codeLanguage(pre) {
@@ -302,7 +320,7 @@ function blocks(container, ctx, joiner = '\n\n') {
   };
   for (const node of container.childNodes) {
     if (node.nodeType === 1 && BLOCK.has(node.tagName)) {
-      if (isCodeLine(node, ctx)) { flushText(); (code ||= []).push(codeText(node).replace(/\n+$/, '')); continue; }
+      if (isCodeLine(node, ctx)) { flushText(); (code ||= []).push(trimNewlines(codeText(node))); continue; }
       if (code && isEmptyLine(node)) { code.push(''); continue; }
       flushText();
       flushCode();
@@ -538,7 +556,7 @@ function emit(runs) {
     let keep = open.length;
     for (let k = 0; k < open.length; k++) if (!want[open[k]]) { keep = k; break; }
     if (keep === open.length) return;
-    const trailing = /\s*$/.exec(out)[0];
+    const trailing = out.slice(out.trimEnd().length);
     out = out.slice(0, out.length - trailing.length);
     while (open.length > keep) out += MARK[open.pop()];
     out += trailing;
@@ -567,7 +585,7 @@ function emit(runs) {
 // One paragraph: emphasis placed, lines trimmed, and anything at the start of a
 // line that Markdown would read as a heading, list or quote escaped.
 function paragraph(runs, ctx, escapeStarts = true) {
-  const text = emit(runs).split('\n').map((l) => l.trim()).join('\n').replace(/^\n+|\n+$/g, '');
+  const text = emit(runs).split('\n').map((l) => l.trim()).join('\n').trim();
   if (!text) return '';
   return text.split('\n').map((line) => {
     const glyph = new RegExp(`^[${BULLET_GLYPHS}][\\t ]+`).exec(line);

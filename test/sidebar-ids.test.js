@@ -26,6 +26,10 @@ test('an address leads back to the page and box it was made for', async () => {
     assert.deepEqual(parseHash(pageHash(id, 'ab 1&2')), { id, box: 'ab 1&2' });
   }
   for (const other of ['', '#', '#/', '#/page/', '#/settings', '#/page/%E0%A4%A']) assert.equal(parseHash(other), null);
+  // As long as a name can be, eight folders deep; and longer than any page has.
+  const deep = Array(9).fill('a'.repeat(255)).join('/');
+  assert.equal(parseHash(pageHash(deep)).id, deep);
+  assert.equal(parseHash(pageHash(`x${'.'.repeat(100000)}y`)), null);
 });
 
 test('what is in a folder follows its new name', async () => {
@@ -54,6 +58,9 @@ test('a link means the exact page, or else the nearest one of that name', async 
   assert.equal(find('BFS#How it works', 'DSA'), 'DSA/Graphs/BFS');
   assert.equal(find('Nowhere/Trees', 'DSA'), null, 'a link with a folder is a path');
   for (const nothing of ['', ' ', '?', '#Top', 'Tree']) assert.equal(find(nothing, 'DSA'), null);
+  const from = performance.now();
+  assert.equal(find(`BFS${'.'.repeat(100000)}x`, 'DSA'), null);
+  assert.ok(performance.now() - from < 2000, 'a link made to be slow');
 });
 
 test('the nearest page is the one with the fewest folders in between, and the first of those', async () => {
