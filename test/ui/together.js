@@ -181,8 +181,10 @@ run('together', {
   const is = (label, got, expected) => check(label, got === expected, JSON.stringify(got));
   is('cells from Excel are a table, not the picture Excel adds', await pasted({ html: CELLS, text: 'Month\tSum\nMay\t12.5\n', picture: 'image.png' }), TABLE);
   is('lists from Word are lists', await pasted({ html: WORD, text: 'Trip' }), '# Trip\n\n- Passport\n  - and a copy\n- Tickets\n\n3. Pack\n4. Go');
+  is('…and one with a level that does not exist arrives as text', await pasted({ html: `<h1>Trip</h1>${wordItem(0, 0, '·', 'Nought')}${wordItem(1, 0, '·', 'One')}`, text: 'Trip' }), '# Trip\n\n· Nought\n\n- One');
   is('…also as plain text', await pasted({ text: '·\tPassport\no\tand a copy\n1.\tPack\n2.\tGo' }), '- Passport\n  - and a copy\n1. Pack\n2. Go');
   is('code from VS Code is a code block in its language', await pasted(inVSCode('python')), `\`\`\`python\n${CODE}\n\`\`\``);
+  is('…also if that is called like something every object has', await pasted(inVSCode('constructor')), `\`\`\`constructor\n${CODE}\n\`\`\``);
   is('Markdown from VS Code is Markdown', await pasted({ ...inVSCode('markdown'), text: '# One\n\n- two' }), '# One\n\n- two');
   check('a picture from a web page is a picture', /^!\[image.*\]\(assets\/image.*\.png\)$/.test(await pasted({ html: '<meta charset="utf-8"><img src="https://example.com/cat.png" alt="A cat">', picture: 'image.png' })));
   check('a file is that file', /^!\[my cat\]/.test(await pasted({ text: 'my cat.png', picture: 'my cat.png' })));

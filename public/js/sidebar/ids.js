@@ -42,15 +42,6 @@ const loose = (name) => name.normalize('NFC').replace(/[\\:*?"<>|#^[\]\u0000-\u0
   .replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').toLowerCase();
 const looseId = (id) => id.split('/').map(loose).join('/');
 
-/** How many folders up and down it is from one folder to another. */
-function stepsBetween(a, b) {
-  const from = a ? a.split('/') : [];
-  const to = b ? b.split('/') : [];
-  let same = 0;
-  while (same < from.length && from[same] === to[same]) same += 1;
-  return from.length + to.length - 2 * same;
-}
-
 /**
  * What [[links]] and addresses mean in this list of pages, as a function: (target, here) => the
  * page, or null if there is none. That is the page with that id; else, for a plain name, the
@@ -59,14 +50,30 @@ function stepsBetween(a, b) {
 export function linkFinder(pages) {
   const ids = new Set(pages);
   const byId = new Map(); // as the names are compared, filled in when that is first needed
-  const byName = new Map();
+  const highest = new Map(); // "folder/name" => the page of that name that is least deep in there
   const fillIn = () => {
-    for (const page of pages) {
+    for (const [at, page] of pages.entries()) {
       const id = looseId(page);
       if (!byId.has(id)) byId.set(id, page);
-      if (!byName.has(nameOf(id))) byName.set(nameOf(id), []);
-      byName.get(nameOf(id)).push(page);
+      const depth = depthOf(folderOf(page));
+      for (const folder of ['', ...foldersAround(page)]) {
+        const key = joinId(folder, nameOf(id));
+        if (!highest.has(key) || depth < highest.get(key).depth) highest.set(key, { page, depth, at });
+      }
     }
+  };
+  /** The way to the nearest page goes up from the folder `here`, and from there down to the page
+   *  that is least deep. Thousands of folders may have a page of this name: they need not all be
+   *  looked at for every link. */
+  const nearest = (name, here) => {
+    let best = null;
+    for (const folder of ['', ...foldersAround(joinId(here, name))]) {
+      const found = highest.get(joinId(folder, name));
+      if (!found) continue;
+      const steps = depthOf(here) + found.depth - 2 * depthOf(folder);
+      if (!best || steps < best.steps || (steps === best.steps && found.at < best.at)) best = { ...found, steps };
+    }
+    return best?.page;
   };
   return function find(target, here = '') {
     const id = target.normalize('NFC').trim();
@@ -74,10 +81,8 @@ export function linkFinder(pages) {
     if (!byId.size) fillIn();
     const key = looseId(id);
     if (key && byId.has(key)) return byId.get(key);
-    if (key && !id.includes('/') && byName.has(key)) {
-      const far = (page) => stepsBetween(here, folderOf(page));
-      return byName.get(key).reduce((best, page) => (far(page) < far(best) ? page : best));
-    }
+    const near = key && !id.includes('/') && nearest(key, here);
+    if (near) return near;
     // "Page#Heading" is how other Markdown apps link to a part of a page.
     const part = id.indexOf('#');
     return part > 0 ? find(id.slice(0, part), here) : null;

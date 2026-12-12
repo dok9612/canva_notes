@@ -35,7 +35,7 @@ export function contentsOf(data) {
   return { files, html, text, lang: codeLang(data.getData('vscode-editor-data')) };
 }
 
-const VSCODE_NAMES = { shellscript: 'bash', javascriptreact: 'jsx', typescriptreact: 'tsx' };
+const VSCODE_NAMES = { __proto__: null, shellscript: 'bash', javascriptreact: 'jsx', typescriptreact: 'tsx' };
 function codeLang(said) {
   let mode = '';
   try { ({ mode } = JSON.parse(said || '{}')); } catch { /* some other version of it */ }
@@ -155,7 +155,7 @@ function wordLists(doc) {
   let open = [];
   let name = '';
   for (const p of [...doc.querySelectorAll('[style*="mso-list" i]')]) {
-    const [, list, level] = /mso-list:\s*(\w+)\s+level(\d)/i.exec(p.getAttribute('style')) || [];
+    const [, list, level] = /mso-list:\s*(\w+)\s+level([1-9])/i.exec(p.getAttribute('style')) || [];
     if (!level || !PARAGRAPHISH.has(p.tagName)) continue;
     const mark = [...p.querySelectorAll('[style]')].find((el) => /mso-list:\s*ignore/i.test(el.getAttribute('style')));
     const sign = mark?.textContent.trim() || '';
