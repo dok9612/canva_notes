@@ -12,9 +12,9 @@ async function request(what, signal) {
   // The server exports what it has on disk, so that has to be what is on screen.
   commitEditing();
   await save();
-  if (state.dirty) throw new Error('The latest changes to this page could not be saved, so they would be missing. Check that the notes server is running, then try again.');
+  if (state.dirty) throw new Error('The latest changes to this page could not be saved, so they would be missing. Check that Canvas Notes is running, then try again.');
   let res;
-  try { res = await fetch(address(what), { signal }); } catch { throw new Error('Cannot reach the notes server. Is it still running?'); }
+  try { res = await fetch(address(what), { signal }); } catch { throw new Error('Cannot reach Canvas Notes. Is it still running?'); }
   if (!res.ok) {
     const { error } = await res.json().catch(() => ({}));
     throw new Error((error || `The export did not work (error ${res.status}).`) + (res.status === 401 ? ' Reload the page to do so.' : ''));

@@ -360,6 +360,9 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     const pair = (await page.locator('.cm-matchingBracket').allInnerTexts()).join('');
     check('matching brackets are marked', pair === '()', pair);
     check('the line of the cursor is marked', await page.locator('.code-line.active').count() === 1);
+    await fresh('==one== and x^2^, H~2~O\n\n$$\ne^{-x^2}\n$$|');
+    const marked = (await page.locator('.md-highlight:not(.md-mark)').allInnerTexts()).join();
+    check('only ==marked text== has the marker under it, not what is raised or in a formula', marked === 'one', marked);
 
     const guides = async () => (await page.locator('.code-line').evaluateAll((lines) => lines.map((l) => l.style.getPropertyValue('--guides') || '0'))).join('');
     await fresh(py('class A:\n\n    def f(x):\n        a = [\n\n        ]\n\n        return a\n\n\nprint(1)|'));

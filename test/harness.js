@@ -51,19 +51,20 @@ function patient(page) {
 /**
  * Run one test file.
  * @param {string} name
- * @param {{ pages?: Record<string, string>, files?: Record<string, string|Buffer>, settings?: object, context?: object, args?: string[], env?: object, allow?: RegExp }} options
+ * @param {{ pages?: Record<string, string>, files?: Record<string, string|Buffer>, settings?: object, context?: object, args?: string[], env?: object, allow?: RegExp, vault?: string }} options
  *   pages: page id -> file text, written before the server starts; files: other files in the vault;
  *   settings: app settings to start with. Snapping is off unless a test turns it on, so that a
  *   drag moves a box by exactly the distance dragged;
  *   context: Playwright context options (viewport, hasTouch, …devices['iPhone 15']);
- *   allow: console errors this test causes on purpose.
+ *   allow: console errors this test causes on purpose;
+ *   vault: the notes folder, where its name is seen (docs/images/make.js). Usually a new one is made.
  * @param {(t: object) => Promise<void>} fn
  */
 async function run(name, options, fn) {
   const { pages = {}, files = {}, settings = {}, context: contextOptions = {}, args = [], env = {}, allow = null } = options;
   const port = Number(process.env.TEST_PORT) || 4790;
   const url = `http://127.0.0.1:${port}/`;
-  const vault = fs.mkdtempSync(path.join(os.tmpdir(), `canvas-notes-${name}-`));
+  const vault = options.vault || fs.mkdtempSync(path.join(os.tmpdir(), `canvas-notes-${name}-`));
   const results = [];
   let failed = 0;
   let server = null;

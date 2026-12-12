@@ -725,7 +725,7 @@ async function groups(t) {
   check('…and undo brings back both', await h.text() === GROUPED && await h.file('Grouped', GROUPED), await h.text());
 
   if (hasGroups) {
-    for (const item of ['Collapse', 'Fit to its notes', 'Ungroup']) {
+    for (const item of ['Collapse', 'Fit to its boxes', 'Ungroup']) {
       await page.locator(header).hover();
       await page.locator(`${g.boxSel('g')} .menu-trigger`).first().click();
       await g.choose(item);

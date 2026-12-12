@@ -4,6 +4,10 @@ import { fold } from './ids.js';
 
 export const MAC = /^(Mac|iP)/.test(navigator.platform);
 
+/** What these keys are called on this computer, for the text people read. */
+export const CMD = MAC ? 'Cmd' : 'Ctrl';
+export const ALT = MAC ? 'Option' : 'Alt';
+
 /** Cmd on a Mac, Ctrl elsewhere, with nothing else held. (Ctrl+K and Ctrl+P edit text on a Mac.) */
 export const isCommand = (e) => !e.altKey && !e.shiftKey && (MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
 

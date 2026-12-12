@@ -24,6 +24,8 @@ on('paint', ({ box, el, body }) => {
 function buildLabel(box) {
   const label = document.createElement('div');
   label.className = 'version-label';
+  label.setAttribute('role', 'group');
+  label.setAttribute('aria-label', 'Other version');
   const text = document.createElement('span');
   text.textContent = 'Other version';
   text.title = 'This note was changed on two devices at once. This is how the other one left it.';
@@ -39,6 +41,7 @@ function buildLabel(box) {
     button.type = 'button';
     button.textContent = name;
     button.title = hint;
+    button.classList.toggle('danger', run === deleteOther);
     button.addEventListener('click', () => run(box));
     buttons.append(button);
   }

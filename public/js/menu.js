@@ -84,7 +84,7 @@ export function refreshMenu() {
 /**
  * `items()` is asked each time the menu opens. It returns a list of
  *   { label, action, disabled?, danger?, keepOpen? }      an item
- *   { row: 'Edge colour', choices, keepOpen?, preview? }  choices side by side; `row` names them for screen readers
+ *   { row: 'Edge color', choices, keepOpen?, preview? }   choices side by side; `row` names them for screen readers
  *   { heading: 'Edge' }                                   a small title for what follows
  *   { separator: true }                                   a line between two parts (never first, last or doubled)
  * and a choice in a row is
@@ -166,19 +166,23 @@ export function createMenu({ label, items }) {
   }
 
   // As long as the items are the same ones, their buttons stay and only take on the new
-  // state, so the focus and the pointer keep their place.
+  // state, so the focus and the pointer keep their place. Otherwise the focus goes to the one
+  // with the same name, or to the first.
   function refresh() {
     const list = items();
     const entries = list.filter((item) => item.row || item.label)
       .flatMap((item) => (item.row ? item.choices.map((choice) => ({ item: choice, row: item })) : { item, row: null }));
     const buttons = buttonsOf(group);
-    const at = buttons.indexOf(document.activeElement);
+    const had = shown.get(document.activeElement);
     const same = entries.length === buttons.length && entries.every(({ item }, i) => item.label === shown.get(buttons[i]).item.label);
     if (same) entries.forEach((entry, i) => update(buttons[i], entry));
     else draw(list);
-    if (at < 0) return;
-    const there = buttonsOf(group)[at];
-    const next = there && !there.disabled ? there : linesOf(group)[0]?.[0];
+    if (!had) return;
+    const there = buttonsOf(group).find((button) => {
+      const { item, row } = shown.get(button);
+      return !button.disabled && item.label === had.item.label && row?.row === had.row?.row;
+    });
+    const next = there || linesOf(group)[0]?.[0];
     if (next !== document.activeElement) next?.focus({ preventScroll: true });
   }
 
@@ -187,9 +191,15 @@ export function createMenu({ label, items }) {
     const { item, row } = shown.get(event.target.closest('button')) || {};
     if (!item) return;
     const stay = item.keepOpen || row?.keepOpen;
-    if (!stay) pop.hidePopover();
+    if (!stay) { pop.hidePopover(); item.action(); return; }
+    const from = trigger.getBoundingClientRect();
+    const { left, top } = pop.getBoundingClientRect();
     item.action();
-    if (stay && pop.matches(':popover-open')) refresh();
+    if (!pop.matches(':popover-open')) return;
+    refresh();
+    // If that moved the box the menu hangs on, the menu stays, under the pointer.
+    const to = trigger.getBoundingClientRect();
+    if (to.left !== from.left || to.top !== from.top) placeAt(pop, left, top);
   });
 
   // Trying a choice on before choosing it.
@@ -304,6 +314,8 @@ export function createMenu({ label, items }) {
     draw(items());
     current = { pop, refresh };
     // Measured and placed before it shows, so that it is never seen anywhere else.
+    pop.classList.remove('js-pos');
+    pop.style.left = pop.style.top = '';
     const at = spot();
     if (!at) return;
     pop.style.display = 'block';
@@ -321,15 +333,11 @@ export function createMenu({ label, items }) {
   function openAt(x, y) {
     if (pop.matches(':popover-open')) pop.hidePopover();
     pointAt = { x, y };
-    pop.classList.remove('js-pos');
     anchor.style.left = `${x}px`;
     anchor.style.top = `${y}px`;
     enterOnOpen.add(pop);
     pop.showPopover({ source: anchor });
   }
-
-  // Clear script positioning before a trigger-opened menu uses CSS anchoring.
-  trigger.addEventListener('pointerdown', () => { if (hasAnchor) pop.classList.remove('js-pos'); });
 
   // Popover directly after its trigger; the cursor anchor directly before the menu button.
   return { trigger, anchor, popover: pop, openAt, nodes: [anchor, trigger, pop] };

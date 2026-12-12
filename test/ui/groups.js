@@ -192,7 +192,7 @@ run('groups', options, async (t) => {
     name: `${el.tagName} ${el.getAttribute('role')} ${el.getAttribute('aria-label')}`,
     z: [el, document.querySelector('.box[data-id="a1"]')].map((e) => Number(getComputedStyle(e).zIndex)),
   }));
-  check('it is a region with a name', (await look()).name === 'ARTICLE region Group: Sprint ideas, 3 notes', (await look()).name);
+  check('it is a region with a name', (await look()).name === 'ARTICLE region Group: Sprint ideas, 3 boxes', (await look()).name);
   check('an empty one says so', await win.locator(sel('g2')).getAttribute('aria-label') === 'Group: Later, empty'
     && await win.locator(`${sel('g2')} .group-hint`).isVisible() && !(await win.locator(`${sel('g1')} .group-hint`).isVisible()));
   check('the frame is behind its boxes', (await look()).z.join() === '0,1', (await look()).z.join());
@@ -213,7 +213,7 @@ run('groups', options, async (t) => {
   check('and keeps its place on the page', inFile('Sprint').f1.y === from.y + 260 && inFile('Sprint').f1.x === from.x);
   check('it is said', await said('Now in Later'), await heard());
   check('the light goes out', await lit() === '');
-  check('the name of the group counts it', await win.locator(sel('g2')).getAttribute('aria-label') === 'Group: Later, 1 note');
+  check('the name of the group counts it', await win.locator(sel('g2')).getAttribute('aria-label') === 'Group: Later, 1 box');
   await hush();
   await t.dragBox('f1', 30, 20, { hold: async () => { glow = await lit(); } });
   check('moving it within the group changes nothing', await saved('Sprint', (b) => b.f1.x === from.x + 30 && b.f1.group === 'g2'));
@@ -288,11 +288,11 @@ run('groups', options, async (t) => {
   await hush();
   await part('g1', '.group-fold').click();
   await still();
-  check('a folded group is only its header', (await t.box('g1')).h < 60 && await part('g1', '.group-count').innerText() === '3 notes');
+  check('a folded group is only its header', (await t.box('g1')).h < 60 && await part('g1', '.group-count').innerText() === '3 boxes');
   check('its boxes are out of sight', !(await win.locator(sel('a1')).isVisible()) && !(await win.locator(sel('e1')).isVisible()));
   check('that is saved', await saved('Sprint', (b) => b.g1.collapsed === true && b.g1.h === grown.h));
-  check('and said', await said('Sprint ideas collapsed, 3 notes'), await heard());
-  check('its name says it too', (await look()).name.endsWith('Group: Sprint ideas, 3 notes, collapsed'));
+  check('and said', await said('Sprint ideas collapsed, 3 boxes'), await heard());
+  check('its name says it too', (await look()).name.endsWith('Group: Sprint ideas, 3 boxes, collapsed'));
   check('its button says what it does', await part('g1', '.group-fold').getAttribute('aria-expanded') === 'false');
   await t.shot('3-folded');
   await dragGroup('g1', 40, 60);
@@ -340,7 +340,7 @@ run('groups', options, async (t) => {
   check('the copy lies on nothing', free);
   await hush();
   await menu(copyId, 'Delete');
-  check('deleting a group deletes what is in it, and says how much', await win.locator('#toast').innerText().then((s) => s.startsWith('Group and 3 notes deleted.')), await win.locator('#toast').innerText());
+  check('deleting a group deletes what is in it, and says how much', await win.locator('#toast').innerText().then((s) => s.startsWith('Group and 3 boxes deleted.')), await win.locator('#toast').innerText());
   check('and nothing else', await until(() => t.read('Sprint') === before), t.read('Sprint'));
   await menu('g1', 'Delete');
   check('all its boxes are gone', await saved('Sprint', (b) => Object.keys(b).sort().join() === 'f1,g2'), t.read('Sprint'));
@@ -357,7 +357,7 @@ run('groups', options, async (t) => {
   await menu('g1', 'Ungroup');
   check('ungrouping takes the frame away and leaves the notes', await saved('Sprint', (b) => !b.g1 && !b.a1.group && !b.e1.group) && same(was, await places('a1', 'a2', 'e1')), t.read('Sprint'));
   check('the embedded file does not notice', await clicks().innerText() === 'Clicked 1');
-  check('it is said how many stay', await said('3 notes stay'), await heard());
+  check('it is said how many stay', await said('3 boxes stay'), await heard());
 
   // ---------- making groups ----------
   await t.open('New');
@@ -470,9 +470,9 @@ run('groups', options, async (t) => {
   await win.keyboard.type('Short again');
   await win.keyboard.press('Escape');
   check('it does not shrink by itself', same(await t.box('g'), tall) && await saved('Typing', (b) => b.a.text === 'Short again' && b.a.group === 'g' && b.g.h === tall.h));
-  await menu('g', 'Fit to its notes');
+  await menu('g', 'Fit to its boxes');
   const fitted = await t.box('g');
-  check('"Fit to its notes" makes it as large as they need', fitted.h === (await t.box('a')).h + 84 && fitted.w === 348, JSON.stringify(await places('a', 'g')));
+  check('"Fit to its boxes" makes it as large as they need', fitted.h === (await t.box('a')).h + 84 && fitted.w === 348, JSON.stringify(await places('a', 'g')));
   await still();
   await part('g', '.group-add').click();
   const second = await win.evaluate(() => document.querySelector('.editor').closest('.box').dataset.id);
@@ -487,7 +487,7 @@ run('groups', options, async (t) => {
   await win.keyboard.press('Escape');
   check('what is written there is in the group', await saved('Typing', (b) => Object.values(b).some((x) => x.text === 'Second' && x.group === 'g')), t.read('Typing'));
   await part('g', '.group-fold').click();
-  await menu('g', 'Add a note');
+  await menu('g', 'Add text box');
   await win.keyboard.type('Third');
   await win.keyboard.press('Escape');
   check('a folded group opens for a new note', await saved('Typing', (b) => !b.g.collapsed && Object.values(b).some((x) => x.text === 'Third' && x.group === 'g')));
@@ -609,7 +609,7 @@ run('groups', options, async (t) => {
 
   // ---------- many notes ----------
   await t.open('Many');
-  check('a group can hold 40 notes', await win.locator(sel('g')).getAttribute('aria-label') === 'Group: Everything, 40 notes');
+  check('a group can hold 40 notes', await win.locator(sel('g')).getAttribute('aria-label') === 'Group: Everything, 40 boxes');
   const ids = Array.from({ length: 40 }, (_, i) => `n${i}`);
   was = await places('g', ...ids);
   const clock = Date.now();
@@ -624,7 +624,7 @@ run('groups', options, async (t) => {
   check('tidied up, none is on another and all are inside', !clash.length && ids.every((id) => inside(now[id], now.g, 24)), clash.join());
   await t.shot('6-forty');
   await part('g', '.group-fold').click();
-  check('folded, it says how many there are', await part('g', '.group-count').innerText() === '40 notes');
+  check('folded, it says how many there are', await part('g', '.group-count').innerText() === '40 boxes');
   check('all of it is saved', await saved('Many', (b) => b.g.collapsed && ids.every((id) => b[id].group === 'g' && b[id].x === now[id].x && b[id].y === now[id].y)));
 
   // ---------- changes from elsewhere ----------
@@ -637,7 +637,7 @@ run('groups', options, async (t) => {
   t.write('Sprint', SPRINT.replace('title="Sprint ideas" color=blue', 'title="New name" color=pink collapsed=1').replace('x=900 y=100 w=300', 'x=900 y=340 w=300 group=g2'));
   check('a change made elsewhere shows: title, colour, folded, members', await until(async () => await title('g1').innerText() === 'New name'
     && (await t.box('g1')).h < 60 && !(await win.locator(sel('a1')).isVisible()) && await win.locator(sel('g1')).getAttribute('data-color') === 'pink'
-    && await win.locator(sel('g2')).getAttribute('aria-label') === 'Group: Later, 1 note'), await win.locator(sel('g1')).getAttribute('aria-label'));
+    && await win.locator(sel('g2')).getAttribute('aria-label') === 'Group: Later, 1 box'), await win.locator(sel('g1')).getAttribute('aria-label'));
   t.write('Sprint', SPRINT.replace(/<!-- box id=g1.*-->\n/, ''));
   check('boxes whose group is gone are free', await until(async () => !(await win.locator(sel('g1')).count()) && await win.locator(sel('a1')).isVisible() && await win.evaluate(() => !document.querySelector('.in-group'))));
   check('and the embedded file never noticed', await clicks().innerText() === 'Clicked 1');

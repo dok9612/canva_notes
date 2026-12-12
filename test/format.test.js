@@ -6,10 +6,11 @@ const assert = require('node:assert/strict');
 let parsePage;
 let serializeBoxes;
 let cleanTitle;
+let firstWords;
 let util;
 let clip;
 before(async () => {
-  ({ parsePage, serializeBoxes, cleanTitle } = await import('../public/js/format.js'));
+  ({ parsePage, serializeBoxes, cleanTitle, firstWords } = await import('../public/js/format.js'));
   util = await import('../public/js/util.js');
   clip = await import('../public/js/clip.js');
 });
@@ -244,4 +245,24 @@ describe('texts made to be slow', () => {
     assert.equal(quick('tags that never end', () => clip.htmlFileFromClipboard({ html: page })), page);
     assert.equal(quick('titles that never end', () => clip.htmlTitle(many('<title '))), '');
   });
+});
+
+describe('what a box is called', () => {
+  for (const [text, name] of [
+    ['# Shopping list\n\n- milk', 'Shopping list'],
+    ['\n---\n\nAfter a line', 'After a line'],
+    ['- [ ] **Buy** `seeds`', 'Buy seeds'],
+    ['> 2. A ==marked== ~~word~~', 'A marked word'],
+    ['```python\ndef water(plants):\n    pass\n```', 'def water(plants):'],
+    ['| Plant | Water |\n| --- | --- |', 'Plant Water'],
+    ['![[assets/garden.png|300]]', 'garden.png'],
+    ['![The garden](assets/garden.png)', 'The garden'],
+    ['See [[Ideas/Trees|the trees]] and [a site](https://example.com)', 'See the trees and a site'],
+    ['x = 1 if a < b and c > d', 'x = 1 if a < b and c > d'],
+    ['정원 <b>일지</b>', '정원 일지'],
+    ['', ''],
+    ['$$\n***\n$$', ''],
+    ['One two three four five six seven eight nine ten eleven', 'One two three four five six seven eight nine ten…'],
+    [`${'[['.repeat(3000)}\nToo far down`, ''], // a whole page of such signs would hold up the app
+  ]) it(JSON.stringify(text).slice(0, 60), () => assert.equal(firstWords(text), name));
 });
