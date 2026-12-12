@@ -455,8 +455,9 @@ async function watchFolders() {
   if (!oneByOne) return false;
   const dirs = new Map();
   for (const dir of [VAULT, path.join(VAULT, ASSETS), ...await store.folderDirs().catch(() => [])]) {
-    // A folder that took the place of another needs a watcher of its own, so compare those.
-    dirs.set(dir, await fsp.stat(dir).then((s) => `${s.dev}:${s.ino}`, () => null));
+    // A folder that took the place of another needs a watcher of its own, so compare those. On
+    // Linux it can have the number of the one that is gone, but not its age.
+    dirs.set(dir, await fsp.stat(dir).then((s) => `${s.dev}:${s.ino}:${s.birthtimeMs}`, () => null));
   }
   for (const [dir, { id, watcher }] of watched) {
     if (dirs.get(dir) !== id) { watcher.close(); watched.delete(dir); }
