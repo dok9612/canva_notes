@@ -46,8 +46,9 @@ export function mergePages(base, mine, theirs, sure = base) {
   const pair = deletedInTurn(base, mine, theirs, result.boxes);
   if (pair) {
     const { boxes, conflicts } = keeping(...pair);
+    // Side by side in the list, they are in the order they had.
     const [one, two] = base.filter((box) => pair.includes(box)).map(({ id }) => boxes.findIndex((box) => box.id === id));
-    if (one > two) [boxes[one], boxes[two]] = [boxes[two], boxes[one]]; // in the order they had
+    if (one === two + 1) boxes.splice(two, 2, boxes[one], boxes[two]);
     return { boxes, conflicts: [...conflicts, { id: pair[0].id, kind: 'each' }] };
   }
   const lost = givenUpTwice(base, mine, theirs, result.boxes);
@@ -103,24 +104,38 @@ function mergeOnce(base, mine, theirs, sure) {
 // of the note would be left.
 function deletedInTurn(base, mine, theirs, merged) {
   const [m, t, now] = [mine, theirs, merged].map((boxes) => new Set(boxes.filter((box) => !isBlank(box)).map((box) => box.id)));
-  const gone = base.filter((box) => !now.has(box.id) && m.has(box.id) !== t.has(box.id));
-  for (const one of gone) {
-    const other = gone.find((box) => m.has(box.id) !== m.has(one.id) && contentOf(box) !== contentOf(one) && isVersion(one, box));
-    if (!other || merged.some((box) => isVersion(box, one) || isVersion(box, other))) continue;
-    return m.has(one.id) ? [other, one] : [one, other];
+  const gone = base.filter((box) => box.type !== 'group' && !now.has(box.id));
+  const here = gone.filter(({ id }) => !m.has(id) && t.has(id));
+  const there = gone.filter(({ id }) => m.has(id) && !t.has(id));
+  if (!here.length || !there.length) return undefined;
+  const noteOf = notesOf([...base, ...mine, ...theirs, ...merged]);
+  const isMarked = (one, other) => noteOf(one) === noteOf(other);
+  // Where a note says which one it is a version of, one that only looks like it does not count.
+  for (const isVersion of [isMarked, isAlike]) {
+    for (const one of here) {
+      const other = there.find((box) => contentOf(box) !== contentOf(one) && isVersion(one, box));
+      const isLeft = (box) => [one, other].some((lost) => isVersion(box, lost) || contentOf(box) === contentOf(lost));
+      if (other && !merged.some(isLeft)) return [one, other];
+    }
   }
   return undefined;
 }
 
-// One is marked as the other version of the other, or they have most of a longer text in common,
-// as a copy that was changed has. Two short notes ("Buy milk", "Buy bread") are just two notes.
+// Which note a box is a version of, by the marks. A version can have other versions, too.
+function notesOf(boxes) {
+  const marks = new Map(boxes.filter((box) => box.extra?.some(isNote)).map((box) => [box.id, box.extra.find(isNote).slice(MARK.length)]));
+  return ({ id }) => {
+    for (let i = marks.size; i > 0 && marks.has(id); i -= 1) id = marks.get(id); // (in a damaged file they can go in a circle)
+    return id;
+  };
+}
+
+// They have most of a longer text in common, as a note and a changed copy of it have. Two short
+// notes ("Buy milk", "Buy bread") are just two notes.
 const ALIKE = 10; // words
-function isVersion(one, other) {
-  if (one.type === 'group' || other.type === 'group') return false;
-  if (one.extra?.includes(note(other.id)) || other.extra?.includes(note(one.id))) return true;
+function isAlike(one, other) {
   if (one.type !== 'text' || other.type !== 'text') return false;
   const [a, b] = [one, other].map((box) => new Set(box.text.split(/\s+/).filter(Boolean)));
-  if (Math.min(a.size, b.size) < ALIKE) return false;
   const both = [...a].filter((word) => b.has(word)).length;
   return both >= ALIKE && both * 2 >= Math.max(a.size, b.size);
 }

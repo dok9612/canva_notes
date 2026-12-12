@@ -324,6 +324,30 @@ describe('two boxes with the same text', () => {
     assert.deepEqual(afterwards(more, without(more, 'k'), without(more, 'a')), ['Else', 'Meet on Sunday'], 'one version is left');
   });
 
+  it('more than two versions: one that each side has kept is there', () => {
+    const only = (page, ...keep) => page.filter((b) => keep.includes(b.id));
+    const [a, k, l] = [note('a', 'Monday'), note('k', 'Friday', { x: 500, extra: ['conflict=a'] }), note('l', 'Sunday', { x: 900, extra: ['conflict=a'] })];
+    assert.deepEqual(afterwards([a, k, l], [k], [l]), ['Friday', 'Sunday'], 'both are versions of a note that is gone');
+    assert.deepEqual(afterwards([a, k, l], [l], [a, k]), ['Monday', 'Sunday']);
+    const chain = [a, k, { ...l, extra: ['conflict=k'] }];
+    assert.deepEqual(afterwards(chain, [a], only(chain, 'l')), ['Monday', 'Sunday'], 'a version of a version');
+    // Somebody changed the file by hand, and now each is a version of the other one.
+    const circle = [{ ...a, extra: ['conflict=k'] }, k];
+    assert.equal(merge(circle, only(circle, 'a'), only(circle, 'k')).boxes.length < 3, true, 'it comes to an end');
+    // The other title of a group is a note, and the group itself is not.
+    const titled = [frame('g', 'One'), note('k', 'Two', { x: 900, extra: ['conflict=g'] })];
+    assert.deepEqual(afterwards(titled, only(titled, 'g'), only(titled, 'k')), []);
+  });
+
+  it('a note from the same template is not a version of it', () => {
+    const form = (who) => `Weekly review. What went well, what did not, what to do next week, whom to thank: ${who}`;
+    const page = [note('a', form('Ann')), note('k', form('Ben'), { x: 500, extra: ['conflict=a'] }), note('t', form('Cleo'), { y: 900 })];
+    assert.deepEqual(afterwards(page, without(page, 'k'), without(page, 'a')), textsOf(page));
+    // Nothing says that these belong together, and there is another one like them.
+    const loose = page.map(({ extra, ...b }) => b);
+    assert.deepEqual(afterwards(loose, without(loose, 'k'), without(loose, 'a')), [form('Cleo')]);
+  });
+
   it('a note and a changed copy of it: the same', () => {
     const plan = 'Take the early train to the coast, walk along the cliffs and have lunch at the lighthouse';
     const page = [note('a', `${plan}. Bring sandwiches.`), note('b', `${plan}. Ask Ann to come, too.`, { x: 500 }), note('z', 'Else', { y: 900 })];
@@ -649,6 +673,40 @@ describe('thousands of random changes', () => {
       compared += 1;
     }
     assert.equal(compared, 4000);
+  });
+
+  it('a note that both sides still have in some version does not go', () => {
+    let saved = 0;
+    for (let seed = 1; seed <= 5000; seed += 1) {
+      const r = dice(seed + 300_000);
+      const page = randomPage(r);
+      // One note gets one to three other versions, also versions of versions.
+      const family = [note('v0', `${word()}\n${word()}`)];
+      for (let i = r.upTo(3); i >= 0; i -= 1) family.push(note(`v${i + 1}`, word(), { x: 500, extra: [`conflict=${r.one(family).id}`] }));
+      for (const b of family) page.splice(r.upTo(page.length + 1), 0, b);
+      const base = asInFile(page);
+      const some = () => {
+        const boxes = structuredClone(base);
+        const versions = () => boxes.filter((b) => /^v/.test(b.id));
+        for (let i = r.upTo(6); i > 0; i -= 1) {
+          const b = r.one(versions());
+          if (!b || r.chance(0.2)) changes[r.one(Object.keys(changes))](boxes, r);
+          else if (r.chance(0.8)) boxes.splice(boxes.indexOf(b), 1);
+          else if (r.chance(0.5)) delete b.extra; // “Keep both”
+          else b.text = r.one(versions()).text; // “Use this”
+        }
+        return asInFile(boxes);
+      };
+      const [mine, theirs] = [some(), some()];
+      const has = (boxes) => boxes.some((b) => /^v/.test(b.id) || b.extra?.some((raw) => /^conflict=v/.test(raw)));
+      for (const [one, other] of [[mine, theirs], [theirs, mine]]) {
+        const { boxes, conflicts } = merge(base, one, other);
+        checkResult(base, one, other, boxes);
+        if (has(one) && has(other)) assert.ok(has(boxes), `seed ${seed}: both had a version\n${[base, one, other].map(serializeBoxes).join('\n=======\n')}`);
+        if (conflicts.some((c) => c.kind === 'each')) saved += 1;
+      }
+    }
+    assert.ok(saved > 300, `it was like that now and then: ${saved}`);
   });
 
   it('several people saving in turns end up with the same page and every word', () => {
