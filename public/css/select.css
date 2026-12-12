@@ -30,7 +30,7 @@
    It is outside the canvas, so it keeps its size when that is zoomed. */
 .selection-bar {
   position: absolute; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 4px;
-  max-width: calc(100% - 16px); white-space: nowrap; font-size: 14px;
+  max-width: calc(100% - 16px); white-space: nowrap; font-size: .933rem;
   border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow);
 }
 .main:has(.surface.busy) .selection-bar { visibility: hidden; }

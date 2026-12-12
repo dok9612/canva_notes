@@ -1,5 +1,5 @@
 /* ---------- import and export ---------- */
-#transfer { width: 600px; max-width: calc(100vw - 24px); }
+#transfer { width: 40rem; max-width: calc(100vw - 24px); }
 #transfer[open] { display: flex; flex-direction: column; }
 #transfer > * { flex-shrink: 0; }
 #transfer :is(h1, h2, p, ul, form, fieldset) { margin: 0; padding: 0; }

@@ -71,6 +71,7 @@
 .group-bar > .icon-btn > svg { width: 62%; height: 62%; }
 .group-fold > svg { transition: rotate .15s; }
 .group-fold[aria-expanded="false"] > svg { rotate: -90deg; }
+@media (prefers-reduced-motion: reduce) { .group-fold > svg { transition: none; } }
 .group-bar > .box-handle { flex: 1 0 var(--grip); min-width: 0; height: 100%; }
 .group-bar > .box-handle > svg { width: calc(20px * var(--far)); height: calc(10px * var(--far)); }
 .group-bar > .group-add { margin-inline-start: auto; } /* at the far end, also when the grip does not fill the room */

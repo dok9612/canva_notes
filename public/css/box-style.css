@@ -41,7 +41,7 @@
 
 /* ---------- menus with more than plain items (js/menu.js) ---------- */
 .menu-pop hr { margin: 4px 8px; border: 0; border-top: 1px solid var(--line); }
-.menu-heading { padding: 4px 10px 2px; font-size: 12px; color: var(--muted); }
+.menu-heading { padding: 4px 10px 2px; font-size: .8rem; color: var(--muted); }
 .menu-row { display: flex; padding-inline: 4px; }
 .menu-pop .menu-row button { flex: 1; min-width: 24px; min-height: 28px; display: grid; place-items: center; padding: 0 4px; }
 .menu-pop .menu-row button:not(:has(span)) { flex: 1 0 auto; min-width: max-content; padding-inline: 8px; } /* words take the room they need */
@@ -64,7 +64,6 @@
 .menu-line[data-line="auto"]::before { content: "A"; border: 0; text-align: center; font: 700 12px/14px system-ui, -apple-system, sans-serif; }
 
 .menu-row [aria-checked="true"] > span { outline: 1.5px solid var(--text); outline-offset: 2px; }
-@media (forced-colors: active) { .menu-row [aria-checked="true"] > span { outline-color: Highlight; } }
 
 /* Room for fingers: five to a line, so ten colours take two. The row does not widen the menu. */
 @media (pointer: coarse) {

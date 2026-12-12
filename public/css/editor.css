@@ -34,7 +34,7 @@
 .box .cm-editor .inset { padding-inline-start: var(--in); text-indent: calc(-1 * var(--in)); }
 /* List markers and ">" stand where the rendered note has its bullets, in front of the text. */
 .cm-editor .lead {
-  display: inline-block; box-sizing: border-box; min-width: var(--in); padding-inline-end: .3rem;
+  display: inline-block; box-sizing: border-box; min-width: var(--in); padding-inline-end: 4.5px;
   text-align: end; text-indent: 0; color: var(--muted); font-variant-numeric: tabular-nums;
 }
 .cm-editor .lead.task { padding-inline-end: 0; letter-spacing: -.04em; }
@@ -66,7 +66,7 @@
 .cm-editor .code-room { padding: var(--gap, 0) 0 0 var(--in, 0); }
 .cm-editor .code-room[data-marker] { position: relative; }
 .cm-editor .code-room[data-marker]::before {
-  content: attr(data-marker); position: absolute; inset-inline-end: calc(100% - var(--in)); padding-inline-end: .3rem;
+  content: attr(data-marker); position: absolute; inset-inline-end: calc(100% - var(--in)); padding-inline-end: 4.5px;
   line-height: 33px; white-space: pre; color: var(--muted); font-variant-numeric: tabular-nums;
 }
 .cm-editor .code-frame { border: 1px solid var(--line); border-radius: 10px; overflow: clip; background: var(--code); }

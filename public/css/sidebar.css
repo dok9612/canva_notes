@@ -6,7 +6,7 @@
 .sidebar-edge, #toggle-sidebar { display: none; }
 @media (min-width: 768px) and (not ((max-height: 540px) and (max-width: 960px) and (pointer: coarse))) {
   /* The limits are in js/sidebar/panel.js as well. */
-  .app { grid-template-columns: clamp(190px, var(--sidebar-width, 250px), min(560px, 60vw)) minmax(0, 1fr); }
+  .app { grid-template-columns: clamp(190px, var(--sidebar-width, 16.6667rem), min(560px, 60vw)) minmax(0, 1fr); }
   .sidebar { position: relative; }
   :root.sidebar-hidden .app { grid-template-columns: minmax(0, 1fr); }
   :root.sidebar-hidden .sidebar { display: none; }
@@ -68,7 +68,7 @@
 
 .page-list li.folder-empty, .page-list li.folder-empty:hover {
   display: block; padding: 5px 8px; padding-inline-start: calc(8px + var(--chevron) + var(--depth) * 14px);
-  font-size: 13px; color: var(--muted); background: none;
+  font-size: .867rem; color: var(--muted); background: none;
 }
 :is(.page-link, .folder-toggle):focus-visible { outline-offset: -2px; }
 
@@ -112,22 +112,22 @@
 /* What Enter opens. */
 .filter:focus ~ nav .best-match { background: var(--hover); box-shadow: inset 0 0 0 1px var(--field); }
 .search-results { padding: 10px 2px 0; }
-.search-results h2 { margin: 0 6px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.search-results h2 { margin: 0 6px 4px; font-size: .8rem; font-weight: 600; color: var(--muted); }
 .search-results ul { list-style: none; margin: 0; padding: 0; }
 .hit-group + .hit-group { margin-top: 8px; }
 .hit-where { margin: 0; padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hit-page { font-weight: 600; }
-.hit-folder { font-size: 12px; color: var(--muted); }
+.hit-folder { font-size: .8rem; color: var(--muted); }
 .hit-folder::before { content: "in "; }
 .search-hit {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
-  padding: 4px 6px; border-radius: 6px; font-size: 13px; line-height: 1.45; color: var(--muted); text-decoration: none;
+  padding: 4px 6px; border-radius: 6px; font-size: .867rem; line-height: 1.45; color: var(--muted); text-decoration: none;
 }
 .search-hit:hover { background: var(--hover); }
 .search-hit:focus-visible, .more-hits:focus-visible { outline-offset: -2px; color: var(--text); }
 .search-hit mark { background: var(--mark); color: var(--text); border-radius: 3px; }
 .more-hits {
-  padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--accent); font-size: 13px; cursor: pointer;
+  padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--accent); font-size: .867rem; cursor: pointer;
 }
 .more-hits:hover { text-decoration: underline; }
 ::highlight(found) { background-color: var(--mark); color: var(--text); }
@@ -155,7 +155,7 @@
 }
 
 /* ---------- "Move to…" ---------- */
-#folder-picker { width: 360px; }
+#folder-picker { width: 24rem; }
 .folder-choices { list-style: none; margin: 0 -8px 16px; padding: 0; max-height: min(50vh, 420px); overflow-y: auto; }
 .folder-choice {
   display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px;
@@ -165,17 +165,17 @@
 .folder-choice:hover:not(:disabled) { background: var(--hover); }
 .folder-choice:focus-visible { outline-offset: -2px; background: var(--soft); }
 .folder-choice:disabled { color: var(--muted); opacity: 1; } /* it says why */
-.folder-choice small { font-size: 12px; white-space: nowrap; }
+.folder-choice small { font-size: .8rem; white-space: nowrap; }
 
 /* ---------- the trash ---------- */
-#trash { width: 560px; max-width: min(560px, 90vw); }
+#trash { width: min(37.33rem, 90vw); max-width: none; }
 .trash-list { list-style: none; margin: 0 0 16px; padding: 0; max-height: min(60vh, 520px); overflow-y: auto; }
 .trash-list:empty { display: none; }
 .trash-item { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
 .trash-item + .trash-item { border-top: 1px solid var(--line); }
 .trash-about { flex: 1; min-width: 0; display: grid; }
 .trash-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trash-from { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.trash-from { font-size: .867rem; color: var(--muted); overflow-wrap: anywhere; }
 .trash-item .btn.danger { border-color: transparent; }
 .trash-problem:empty { display: none; }
 #trash form { justify-content: space-between; }

@@ -9,6 +9,10 @@ const path = require('node:path');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
 const [app, login, snap, groups, boxes, editor] = ['app.css', 'login.css', 'css/snap.css', 'css/groups.css', 'css/box-style.css', 'css/editor.css'].map(read);
+// A few greys come twice: as they are, and stronger for who has asked the system for that.
+const strongerIn = (css) => /@media \(prefers-contrast: more\) \{[^}]*\}\s*\}/.exec(css)[0];
+const more = strongerIn(app);
+const plain = app.replace(more, '');
 const BOX_COLORS = ['gray', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
 
 /** The colours of a theme by name, from what is written as "--bg-l: #ffffff;". */
@@ -22,9 +26,9 @@ const light = (color) => color.map((v) => v / 255).map((v) => (v <= 0.04045 ? v 
   .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
 const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
-for (const [theme, letter] of [['light', 'l'], ['dark', 'd']]) {
-  test(`the ${theme} theme can be read`, () => {
-    const c = { ...colorsOf(app, letter), ...colorsOf(snap, letter) };
+for (const [theme, letter, css] of [['light', 'l', plain], ['dark', 'd', plain], ['light', 'l', app], ['dark', 'd', app]]) {
+  test(`the ${theme} theme can be read${css === app ? ', with more contrast' : ''}`, () => {
+    const c = { ...colorsOf(css, letter), ...colorsOf(snap, letter) };
     const low = [];
     const need = (least, names, on) => {
       for (const name of names) for (const [what, color] of Object.entries(on)) {
@@ -33,7 +37,8 @@ for (const [theme, letter] of [['light', 'l'], ['dark', 'd']]) {
       }
     };
     const pick = (...names) => Object.fromEntries(names.map((name) => [name, c[name]]));
-    const hovered = mix(c.text, share(app, /--hover: color-mix\(in srgb, currentColor (\d+)%/), c.panel);
+    const hover = share(app, /--hover: color-mix\(in srgb, currentColor (\d+)%/);
+    const hovered = mix(c.text, hover, c.panel);
     const activeLine = mix(c.text, share(editor, /\.code-line\.active \{ background-color: color-mix\(in srgb, var\(--text\) (\d+)%/), c.code);
     const sameWord = mix(c.accent, share(editor, /\.cm-selectionMatch[^}]*var\(--accent\) (\d+)%, var\(--code\)/), c.code);
 
@@ -41,6 +46,7 @@ for (const [theme, letter] of [['light', 'l'], ['dark', 'd']]) {
     need(4.5, ['text', 'muted'], { 'a row that is pointed at': hovered });
     need(4.5, ['text', 'muted', ...Object.keys(c).filter((name) => name.startsWith('tok-'))], { ...pick('code'), 'the line of the cursor': activeLine });
     need(4.5, Object.keys(c).filter((name) => name.startsWith('tok-')), { 'the same word elsewhere': sameWord });
+    need(4.5, ['danger'], { 'its button, pointed at': mix(c.danger, hover, c.bg) });
     need(4.5, ['text'], pick('mark'));
     need(4.5, ['on-accent'], pick('accent'));
     need(4.5, ['bg'], pick('text')); // messages
@@ -60,10 +66,21 @@ for (const [theme, letter] of [['light', 'l'], ['dark', 'd']]) {
   });
 }
 
+test('more contrast is more', () => {
+  for (const letter of ['l', 'd']) {
+    const usual = colorsOf(plain, letter);
+    for (const [name, color] of Object.entries(colorsOf(more, letter))) {
+      assert.ok(contrast(color, usual.bg) > 1.4 * contrast(usual[name], usual.bg), `${name}-${letter}`);
+    }
+  }
+});
+
 // It loads nothing that is behind the password, so it has its own copy.
 test('the sign-in page has the colours of the app', () => {
   for (const letter of ['l', 'd']) {
-    const theirs = colorsOf(app, letter);
-    for (const [name, color] of Object.entries(colorsOf(login, letter))) assert.deepEqual([name, color], [name, theirs[name]]);
+    const theirs = colorsOf(plain, letter);
+    const stronger = strongerIn(login);
+    for (const [name, color] of Object.entries(colorsOf(login.replace(stronger, ''), letter))) assert.deepEqual([name, color], [name, theirs[name]]);
+    assert.deepEqual(colorsOf(stronger, letter), colorsOf(more, letter));
   }
 });

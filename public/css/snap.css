@@ -1,5 +1,5 @@
 /* Snapping guides, and the sides and corners of a box that resize it. --zoom is the canvas
-   zoom (set in js/snap.js): what should be as large on screen at every zoom is divided by it. */
+   zoom (set in js/zoom.js): what should be as large on screen at every zoom is divided by it. */
 
 /* ---------- guides ---------- */
 /* A colour of their own: no box has it, and it stands out on both themes. */
@@ -97,8 +97,6 @@
 :root:not(.touch) .box:is(:hover, :focus-within, :has(:popover-open)):not(.box-group) > .box-side[data-side^="n"]::after { opacity: 0; }
 /* They make way for a drag. */
 .surface.busy .box-side::after { opacity: 0 !important; }
-
-@media (forced-colors: active) { .box-side::after { forced-color-adjust: none; } }
 
 /* A collapsed group is only its header. */
 .box-group.collapsed > .box-side { display: none; }

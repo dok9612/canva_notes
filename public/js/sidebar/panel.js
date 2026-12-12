@@ -6,7 +6,7 @@ import { CMD, isCommand, isKey } from './keys.js';
 import { isShown } from './dom.js';
 
 const KEY = 'canvas-notes:sidebar';
-const WIDTH = 250; // as in app.css
+const WIDTH = Math.round(16.6667 * parseFloat(getComputedStyle(document.documentElement).fontSize)); // as in sidebar.css: 250, or more with larger text
 const MIN = 190;
 const STEP = 16;   // one press of an arrow key
 
