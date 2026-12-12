@@ -11,4 +11,4 @@ export function make(tag, className = '', text = '') {
 }
 
 /** Whether an element takes up any room on screen. */
-export const isShown = (el) => el.getClientRects().length > 0;
+export const isShown = (el) => Boolean(el?.getClientRects().length);

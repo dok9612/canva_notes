@@ -9,8 +9,11 @@ const ROOM = 44; // px kept free around it; the bar of a box sits above the box
 
 // Marked with a highlight rather than with elements: the note itself stays untouched.
 const marks = globalThis.CSS?.highlights;
-export function clearFound() { marks?.delete('found'); }
+// The place to go to is in a group that is folded up. It waits here until that is opened.
+let folded = null;
+export function clearFound() { marks?.delete('found'); folded = null; }
 on('page', clearFound);
+on('change', () => { if (folded && isShown(state.boxes.get(folded.id)?.el)) focusBox(folded.id, folded); });
 
 /** Where some text stands in an element, as ranges. It may run on from one element to the next. */
 function findText(root, text) {
@@ -59,13 +62,16 @@ let flash = null;
  * @returns {boolean} whether there is such a box
  */
 export function focusBox(id, { text = '', nth = 0 } = {}) {
-  let record = state.boxes.get(id);
-  // A box in a group that is folded up cannot be seen: show the group instead.
-  if (record && !isShown(record.el)) record = state.boxes.get(record.box.group);
+  const target = state.boxes.get(id);
+  // A box in a group that is folded up cannot be seen: show the group, and the box once that is
+  // opened. (Opening it here would change the page.)
+  const isInside = target && !isShown(target.el);
+  const record = isInside ? state.boxes.get(target.box.group) : target;
   if (!record) return false;
   const { el } = record;
 
   clearFound();
+  if (isInside) folded = { id, text, nth };
   const body = el.querySelector('.box-body');
   let places = text && body ? findText(body, text) : [];
   if (text && !places.length) places = findText(el, text); // the title of a group is in its bar
@@ -77,6 +83,6 @@ export function focusBox(id, { text = '', nth = 0 } = {}) {
     [{ outline: '3px solid var(--accent)', outlineOffset: '2px' }, { outline: '3px solid transparent', outlineOffset: '2px' }],
     { duration: 1600, easing: 'ease-in' },
   );
-  (el.querySelector('.md') || el.querySelector('.box-handle') || el).focus({ preventScroll: true });
+  (el.querySelector(isInside ? '.group-fold' : '.md') || el.querySelector('.box-handle') || el).focus({ preventScroll: true });
   return true;
 }

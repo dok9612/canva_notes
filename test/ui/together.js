@@ -65,6 +65,15 @@ Beta
 Member
 `;
 
+const FOLDED = `<!-- box id=g x=80 y=900 w=460 h=1100 type=group title="Old ideas" collapsed=1 -->
+
+<!-- box id=m1 x=104 y=972 w=400 group=g -->
+Nothing of interest
+
+<!-- box id=m2 x=104 y=1900 w=400 group=g -->
+A xylophone is hidden in here
+`;
+
 // The note "half" starts in the frame, but most of it is outside: it is not in the group.
 const BESIDE = `<!-- box id=g x=96 y=96 w=440 h=300 type=group title="Week" color=blue border=dashed -->
 
@@ -95,6 +104,7 @@ run('together', {
     Old: OLD,
     Windows: OLD.replace(/\n/g, '\r\n'),
     Titled: '<!-- box id=d x=80 y=80 w=400 h=200 type=html -->\n![[assets/demo.html|A demo]]\n',
+    Folded: FOLDED,
     Foreign: '# Plain file\n\nNo box lines here.  \nTwo blanks at the end of the line above.',
   },
   files: { 'assets/demo.html': '<h1>Demo</h1>' },
@@ -322,6 +332,22 @@ run('together', {
   /** A page without what a copy has of its own: names and places. */
   const alike = (id) => t.read(id).replace(/ id=\S+ x=\d+ y=\d+/g, '').replace(/ group=\S+/g, ' group');
   is('a copy of everything on another page is the same, also who is in which group', alike('Blank'), alike('Beside'));
+
+  // ---------- a search that ends in a folded group ----------
+  await key('ControlOrMeta+k');
+  await page.keyboard.type('xylophone');
+  await page.locator('.search-hit').waitFor();
+  await key('ArrowDown');
+  await key('Enter');
+  await page.locator(t.boxSel('g')).waitFor();
+  const isOnScreen = (id) => page.locator(t.boxSel(id)).evaluate((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= 60 && r.bottom <= innerHeight; });
+  check('a search ends at the group that hides the note, and opens nothing', await until(() => isOnScreen('g')) && !(await isOnScreen('m2')) && t.read('Folded') === FOLDED);
+  await key('Enter');
+  check('…Enter opens it, and there is the note, with the word marked', await until(() => isOnScreen('m2')) && await page.evaluate(() => [...CSS.highlights.get('found') || []].join()) === 'xylophone'
+    && await page.evaluate(() => document.activeElement.closest('.box')?.dataset.id) === 'm2');
+  await key('ControlOrMeta+z');
+  check('…and undo folds it again', await until(() => t.read('Folded') === FOLDED) && !(await isOnScreen('m2')), t.read('Folded'));
+  await page.locator('#page-filter').fill('');
 
   // ---------- something new, and nobody said where ----------
   /** The boxes that cover each other. (The notes in a group lie on it, of course.) */
