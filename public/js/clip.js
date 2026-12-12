@@ -116,6 +116,12 @@ export function plainToMarkdown(text) {
 // of blanks, so a website that fills the clipboard could make the app stand still.
 const trimLines = (text) => text.trimEnd().replace(/^\n+/, '');
 const trimNewlines = (text) => text.replace(/(?<!\n)\n+$/, '');
+// This one gets all of a paragraph again at each line break, and looks at no more than its end.
+function trimBlanks(text) {
+  let end = text.length;
+  while (text[end - 1] === ' ') end -= 1;
+  return text.slice(0, end);
+}
 
 // ---------- HTML ----------
 export function htmlToMarkdown(html, { origin = '' } = {}) {
@@ -490,8 +496,9 @@ function escapeText(s) {
 
 // Turn runs into Markdown text, opening and closing emphasis only where it changes.
 // Spaces at the edge of an emphasised stretch are moved outside its markers.
+// (Exported for the tests: without a browser there is no HTML to make runs of.)
 const MARK = { b: '**', i: '*', s: '~~', m: '==' };
-function emit(runs) {
+export function emit(runs) {
   let out = '';
   const open = [];
   const closeTo = (want) => {
@@ -505,9 +512,9 @@ function emit(runs) {
     out += trailing;
   };
   for (const run of runs) {
-    if (run.t === 'br') { closeTo({}); out = out.replace(/ +$/, ''); out += '\n'; continue; }
+    if (run.t === 'br') { closeTo({}); out = `${trimBlanks(out)}\n`; continue; }
     let s = run.s;
-    if (run.t === 'text' && (!out || /[ \n]$/.test(out))) s = s.replace(/^ +/, '');
+    if (run.t === 'text' && (!out || ' \n'.includes(out.at(-1)))) s = s.replace(/^ +/, '');
     if (!s) continue;
     const want = run.f || {};
     closeTo(want);
