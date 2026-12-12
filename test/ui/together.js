@@ -65,11 +65,27 @@ Beta
 Member
 `;
 
+// The note "half" starts in the frame, but most of it is outside: it is not in the group.
+const BESIDE = `<!-- box id=g x=96 y=96 w=440 h=300 type=group title="Week" color=blue border=dashed -->
+
+<!-- box id=m x=120 y=168 w=380 color=green group=g -->
+Member
+
+<!-- box id=half x=120 y=360 w=380 -->
+One
+
+Two
+
+Three
+`;
+
 run('together', {
   pages: {
     Tasks: TASKS,
     Keys: BOARD,
     Keys2: BOARD,
+    Beside: BESIDE,
+    Blank: '',
     Paste: '<!-- box id=a x=80 y=600 w=500 -->\nBefore after\n',
     Old: OLD,
     Windows: OLD.replace(/\n/g, '\r\n'),
@@ -279,4 +295,20 @@ run('together', {
   await undo.click();
   check('then it goes on with the page', await editing() === 0 && moved !== '96,300' && await at('b') === '96,300', await at('b'));
   check('…and Redo no longer offers the typing', /Redo move/i.test(await redo.getAttribute('aria-label')), await redo.getAttribute('aria-label'));
+
+  // ---------- a group and what lies beside it, on another page ----------
+  await t.open('Beside');
+  await key('ControlOrMeta+a');
+  const board = await page.evaluateHandle(() => new DataTransfer());
+  const clip = (type) => page.evaluate(([data, type]) => {
+    document.activeElement.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }));
+  }, [board, type]);
+  await clip('copy');
+  await t.open('Blank');
+  await page.locator('#scroller').focus();
+  await clip('paste');
+  await until(() => t.read('Blank').includes('Three'));
+  /** A page without what a copy has of its own: names and places. */
+  const alike = (id) => t.read(id).replace(/ id=\S+ x=\d+ y=\d+/g, '').replace(/ group=\S+/g, ' group');
+  is('a copy of everything on another page is the same, also who is in which group', alike('Blank'), alike('Beside'));
 });

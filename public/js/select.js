@@ -457,8 +457,9 @@ function pasteBoxes(boxes, point) {
     if (b.group) copy.group = ids.get(b.group);
     mountBox(copy);
   }
-  // Boxes that brought no group along join the one they land in.
-  settle('add', new Set(boxes.filter((b) => b.type !== 'group' && !b.group).map((b) => ids.get(b.id))));
+  // Boxes that brought no group along join the one they land in, if that was there before: a
+  // group that came with them did not hold them.
+  settle('add', new Set(ids.values()));
   changed('Paste');
   setSelection(ids.values());
   announce(`${describe(state.selected)} pasted`);
