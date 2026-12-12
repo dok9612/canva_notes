@@ -4,7 +4,7 @@ import { clientToSurface, freeSpot, viewCorner } from './canvas.js';
 import { addTextBox, changed } from './boxes.js';
 import { activeEditor, commitEditing } from './editor.js';
 import { api } from './api.js';
-import { addTo, openDraft } from './save.js';
+import { addTo, awaited, openDraft } from './save.js';
 import { clipboardToMarkdown, htmlFileFromClipboard, htmlTitle } from './clip.js';
 
 const dropHint = $('drop-hint');
@@ -18,10 +18,10 @@ const mdLabel = (s) => s.replace(/[[\]\\]/g, ' ');
 
 /** Add files to the page at `point` (canvas units), or into the text being edited. */
 export async function addFiles(files, point, editor) {
-  if (!state.current || !files.length) return;
+  const page = openDraft(); // somebody may open another one before all of them are there
+  if (!page || !files.length) return;
+  awaited.push(page);
   let { x, y } = point || viewCorner();
-  // Meanwhile somebody may open another page, so this one is remembered.
-  const page = openDraft();
   const put = (box) => {
     addTo(page, { id: newId(), x: Math.max(0, Math.round(x)), y: Math.max(TOP_GAP, Math.round(y)), ...box });
     x += 32; y += 32;
@@ -48,6 +48,7 @@ export async function addFiles(files, point, editor) {
       toast(`Could not add ${file.name}: ${err.message}`);
     }
   }
+  awaited.splice(awaited.indexOf(page), 1);
   if (page === openDraft()) changed('Add files');
 }
 
