@@ -728,6 +728,24 @@ describe('revisions and conflicts', () => {
     assert.equal(s.read('Rev.md'), 'obsidian was here');
   });
 
+  test('a window from before an update cannot take groups, colours and edges out of a page', async () => {
+    const line = (more) => `<!-- box id=a x=80 y=80 w=300${more} -->\nText\n`;
+    await s.post('/api/page', { name: 'Old window', content: 'one' });
+    for (const more of [' color=blue', ' border=dashed', ' group=g', ' h=200 type=group title="T"']) {
+      await s.save('Old window', line(more));
+      const r = await s.save('Old window', line(''));
+      assert.equal(r.status, 409, more);
+      assert.match(r.json.error, /updated.*reload/i);
+      assert.equal(s.read('Old window.md'), line(more));
+      // Whoever knows the page as it is may take them out, and so may a text that has some.
+      assert.equal((await s.save('Old window', line(' color=red'))).status, 200);
+      assert.equal((await s.save('Old window', line(''), (await s.page('Old window')).json.rev)).status, 200);
+    }
+    // On any other page it goes on as before, also where a note only talks about such things.
+    await s.save('Old window', `${line('')}<!-- a box with color=blue -->\n`);
+    assert.equal((await s.save('Old window', line(''))).status, 200);
+  });
+
   test('no baseRev overwrites, as before; the same text again is never a conflict', async () => {
     const r = await s.save('Rev', 'old client');
     assert.equal(r.status, 200);
