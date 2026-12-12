@@ -67,6 +67,11 @@ export function learn(draft, { rev, content }) {
   return conflicts;
 }
 
+/** Something is added to the page while it is not on the canvas. */
+export function add(draft, box) {
+  draft.next = asInFile([...draft.next, box]);
+}
+
 /** A version that was sent is in the file now. */
 export function arrived(draft, version, rev) {
   Object.assign(draft, { rev, file: version, own: [] });
@@ -166,12 +171,12 @@ export function toShow(draft, live, held = new Set()) {
     changed = true;
     return structuredClone(box);
   });
-  // What is left was deleted elsewhere, or is an empty text box, which is in no file.
+  // What is left was deleted elsewhere. Or it is new here, and `take` has not seen it yet.
   let last = null;
   for (const box of live) {
     if (!next.has(box.id)) {
       const deleted = before.has(box.id);
-      if (!held.has(box.id) && !isEmpty(box)) { changed = true; continue; }
+      if (deleted && !held.has(box.id) && !isEmpty(box)) { changed = true; continue; }
       if (deleted) waiting = true;
       boxes.splice(boxes.findIndex((b) => b.id === last) + 1, 0, box);
     }

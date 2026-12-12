@@ -6,8 +6,8 @@
 import { emit, on, scroller, state, surface, toast } from './core.js';
 import { api, moves } from './api.js';
 import { movingWith } from './arrange.js';
-import { showBoxes } from './boxes.js';
-import { arrived, createDraft, isSaved, learn, opened, take, toShow, unanswered, wasShown } from './draft.js';
+import { addBox, showBoxes } from './boxes.js';
+import { add, arrived, createDraft, isSaved, learn, opened, take, toShow, unanswered, wasShown } from './draft.js';
 import { serializeBoxes } from './format.js';
 import { keep, leftBehind, letGo } from './kept.js';
 import { sessionEnded } from './session.js';
@@ -45,14 +45,19 @@ export const elsewhere = {
 //               an answer that was asked for before the last of them may be out of date
 //   lasting     the version on its way in a request that outlives the window
 //   moving      a rename or deletion that this window asked for, as a promise
+//   gone        this window deleted the page
+//   revived     … but somebody went on writing on it
 //   trouble     why the server does not take it, as the person was told
 const drafts = new Set(); // the open page's, and those of other pages until they are saved
 let open = null;          // the open page's
 let touched = false;      // the canvas was changed since the draft last took it in
 let live = [];            // the boxes that were on it at that change
 let savedHere = false;    // something was saved since the page was opened
+let last = null;          // the page on the screen, if it was deleted and no other one has opened yet
 
 export const openDraft = () => open;
+/** Whether the page on the screen was deleted, and no other one has opened yet. */
+export const isLeftOver = () => Boolean(last);
 const boxesNow = () => [...state.boxes.values()].map((record) => record.box);
 
 /** The open page as it would be saved now. */
@@ -65,7 +70,9 @@ export const isDirty = () => touched || Boolean(open && !isSaved(open));
 export function drop(draft) {
   drafts.delete(draft);
   letGo(draft);
-  if (draft === open) noneOpen();
+  if (draft !== open) return;
+  noneOpen();
+  last = draft;
 }
 function noneOpen() {
   open = null;
@@ -81,6 +88,7 @@ let waitingSince = 0;
 
 /** The person changed something on the open page: save it soon. */
 export function markDirty() {
+  if (!open) revive();
   if (!open) return;
   touched = true;
   live = boxesNow();
@@ -88,6 +96,38 @@ export function markDirty() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, Math.min(PAUSE, Math.max(0, waitingSince + LATEST - Date.now())));
   report();
+}
+
+// The open page was deleted, but it is still there, as the next one takes its time. It may never
+// come: the connection can be gone just then. Who goes on writing on it wants to keep it.
+function revive() {
+  if (!last || scroller.hidden) return;
+  const before = last.next;
+  take(last, boxesNow());
+  if (last.next === before || isSaved(last)) return;
+  open = Object.assign(last, { revived: last.gone, gone: false });
+  last = null;
+  drafts.add(open);
+  state.current = open.id;
+}
+
+/** The drafts of pages that something will be added to later: a file that is being uploaded, for
+ *  example. Push one, and take it out when that is done. */
+export const awaited = [];
+
+/** Put a new box on the page of a draft, whichever page is open by now. `anywhere`: see addBox. */
+export function addTo(draft, box, anywhere = false) {
+  // The page may have been opened again. But after it was deleted, one with its name is another.
+  const now = (!draft.gone && [...drafts].find(({ id }) => id === draft.id)) || draft;
+  if (now === open) {
+    addBox(box, anywhere);
+    markDirty();
+    return;
+  }
+  add(now, box);
+  drafts.add(now);
+  secure(now);
+  flush(now);
 }
 
 // The box that a finger or a mouse button is down on. A drag, a click or a selection may come
@@ -167,6 +207,7 @@ function keepFocus(change) {
 // ---------- pages come and go ----------
 on('page', () => {
   leave();
+  last = null;
   savedHere = false;
   const page = { rev: state.rev, content: state.saved };
   // Changes from before may still be on their way: go on with those.
@@ -205,7 +246,8 @@ function goOn(draft, { rev, content }) {
 on('renamed', ({ from, to }) => { if (open?.id === from) moveTo(open, to); });
 
 /** The drafts of a page, or of the pages in a folder. */
-const draftsOf = (kind, id) => [...drafts].filter((draft) => (kind === 'page' ? draft.id === id : draft.id.startsWith(`${id}/`)));
+const draftsOf = (kind, id) => [...new Set([...drafts, ...awaited])]
+  .filter((draft) => (kind === 'page' ? draft.id === id : draft.id.startsWith(`${id}/`)));
 
 // A page goes to the trash with everything that was written on it. On a slow connection the
 // deletion could overtake the last save, and who takes the page back out would miss that.
@@ -226,11 +268,19 @@ moves.push(({ kind, id }, answer) => {
     const done = answer.then((to) => {
       if (kind === 'page' && to.name) setId(draft, to.name);
       else if (kind === 'folder' && to.id) setId(draft, to.id + draft.id.slice(id.length));
-      else drop(draft);
+      else isDeleted(draft);
     }, () => { /* it did not happen */ }).then(() => { if (draft.moving === done) draft.moving = null; });
     draft.moving = done;
   }
 });
+
+function isDeleted(draft) {
+  if (draft === open) absorb();
+  // Something was written on it meanwhile. The save of that finds no page, and makes it again.
+  if (draft === open && !isSaved(draft)) { draft.revived = true; return; }
+  draft.gone = true;
+  drop(draft);
+}
 
 /** Remember which page a draft belongs to from now on. */
 export function setId(draft, id) {
@@ -343,7 +393,13 @@ async function send(draft) {
         hear(draft, found);
         return true;
       }
-      page = await elsewhere.putBack(draft, serializeBoxes(version));
+      const content = serializeBoxes(version);
+      // Everything was deleted here, and the page itself elsewhere. Is there anything new since?
+      if (!content) {
+        if (draft === open) absorb();
+        if (draft.next.length) return true;
+      }
+      page = await elsewhere.putBack(draft, content);
       if (isOver() || !page) return false;
     }
     arrived(draft, version, page.rev);

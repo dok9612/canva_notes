@@ -173,6 +173,12 @@ describe('files changed by another program', () => {
     assert.deepEqual(parsePage(text), boxes);
   });
 
+  it('…with the same id on every device, also where that is taken', () => {
+    const text = '<!-- box id=g x=40 y=40 w=400 h=200 type=group title="T" -->\nMore\n\n<!-- box id=g-text x=64 y=100 w=300 group=g -->\nOne\n';
+    assert.deepEqual(parsePage(text).map((b) => b.id), ['g', 'g-text-2', 'g-text']);
+    assert.deepEqual(parsePage(text), parsePage(text));
+  });
+
   it('text under an empty group starts at its top', () => {
     const { g, 'g-text': note } = byId(parsePage('<!-- box id=g x=40 y=40 w=400 h=300 type=group title="T" -->\nHello\n'));
     assert.ok(note.y >= g.y + 40 && note.y < g.y + 100);

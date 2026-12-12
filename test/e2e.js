@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { patient } = require('./harness');
+const { patient, free } = require('./harness');
 
 const PORT = Number(process.env.TEST_PORT) || 4790;
 const URL = `http://127.0.0.1:${PORT}/`;
@@ -129,6 +129,7 @@ async function main() {
   // No snapping here: these checks want a drag to move a box by exactly the distance dragged.
   fs.mkdirSync(path.join(vault, '.canvas-notes'));
   fs.writeFileSync(path.join(vault, '.canvas-notes', 'settings.json'), '{"snap":false}');
+  await free(PORT);
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--vault', vault, '--port', String(PORT)], { stdio: 'pipe' });
   await until(() => fetch(URL, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok), 20000);
 

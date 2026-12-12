@@ -5,7 +5,7 @@ import { roomFor } from './arrange.js';
 import { addBox, addTextBox, changed, renderText } from './boxes.js';
 import { activeEditor, commitEditing } from './editor.js';
 import { api, fileUrl } from './api.js';
-import { serializeBoxes } from './format.js';
+import { addTo, awaited, markDirty, openDraft } from './save.js';
 import { clipboardToMarkdown, contentsOf, htmlFileFromClipboard, htmlTitle } from './clip.js';
 
 const dropHint = $('drop-hint');
@@ -17,47 +17,31 @@ const isText = (f) => /\.(md|markdown|txt)$/i.test(f.name);
 const mdPath = (p) => encodeURI(p).replace(/\(/g, '%28').replace(/\)/g, '%29');
 const mdLabel = (s) => s.replace(/[[\]\\]/g, ' ');
 
-// The person went on to another page while a file was on its way: its box goes into the file of
-// the page it was meant for.
-async function addToFile(page, box, retry = true) {
-  const { content, rev } = await api.page(page);
-  try {
-    await api.save(page, [content.trimEnd(), serializeBoxes([box])].filter(Boolean).join('\n\n'), { baseRev: rev });
-  } catch (err) {
-    if (err.status !== 409 || !retry) throw err;
-    await addToFile(page, box, false); // somebody saved it in between
-  }
-}
-
 // A picture that is in the browser's memory has its size as soon as it is on the page.
 const loaded = (path) => Object.assign(new Image(), { src: fileUrl(path) }).decode().catch(() => { /* shown as broken */ });
 
 /** Add files to the page at `point` (canvas units) or where there is room, or into the text
  *  being edited. */
 export async function addFiles(files, point, editor) {
-  if (!state.current || !files.length) return;
-  const page = state.current;
+  const page = openDraft(); // somebody may open another one before all of them are there
+  if (!page || !files.length) return;
+  awaited.push(page);
   let { x, y } = point || roomFor({ w: 640, h: 420 });
   let added = false;
-  const put = async (box) => {
-    const placed = { id: newId(), x: Math.max(0, Math.round(x)), y: Math.max(TOP_GAP, Math.round(y)), ...box };
+  const put = (box) => {
+    addTo(page, { id: newId(), x: Math.max(0, Math.round(x)), y: Math.max(TOP_GAP, Math.round(y)), ...box }, !point);
     x += 32; y += 32;
-    if (state.current !== page) {
-      await addToFile(page, placed);
-      toast(`Added to “${page.split('/').pop()}”.`);
-      return;
-    }
-    addBox(placed, !point);
     added = true;
   };
   // Into the text it was meant for, also if that was closed in the meantime.
   const write = (snippet) => {
-    const record = editor && state.current === page && state.boxes.get(editor.box.id);
+    const record = editor && page === openDraft() && state.boxes.get(editor.box.id);
     if (!record) return false;
     const open = activeEditor();
     if (open?.box.id === record.box.id) { open.insertLine(snippet); return true; }
     record.box.text += `\n${snippet}`;
     renderText(record.box);
+    markDirty();
     added = true;
     return true;
   };
@@ -66,22 +50,23 @@ export async function addFiles(files, point, editor) {
     try {
       if (isHtml(file)) {
         const { path } = await api.upload(file);
-        await put({ type: 'html', w: 640, h: 420, src: path });
+        put({ type: 'html', w: 640, h: 420, src: path });
       } else if (isText(file) && !editor) {
-        await put({ type: 'text', w: 520, text: (await file.text()).replace(/\r\n?/g, '\n').trim() });
+        put({ type: 'text', w: 520, text: (await file.text()).replace(/\r\n?/g, '\n').trim() });
       } else {
         const { path, name } = await api.upload(file);
         const label = mdLabel(name.replace(/\.[^.]+$/, ''));
         const snippet = isImage(file) ? `![${label}](${mdPath(path)})` : `[${mdLabel(name)}](${mdPath(path)})`;
         if (write(snippet)) continue;
         if (isImage(file) && !point) await loaded(path);
-        await put({ type: 'text', w: isImage(file) ? 420 : 320, text: snippet });
+        put({ type: 'text', w: isImage(file) ? 420 : 320, text: snippet });
       }
     } catch (err) {
       toast(`Could not add ${file.name}: ${err.message}`);
     }
   }
-  if (added) changed('Add files');
+  awaited.splice(awaited.indexOf(page), 1);
+  if (added && page === openDraft()) changed('Add files');
   else if (statusEl.textContent === 'Adding…') statusEl.textContent = '';
 }
 

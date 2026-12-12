@@ -6,7 +6,7 @@ import { api } from './api.js';
 import { boxesIn, isSamePage } from './draft.js';
 import { onLeft } from './kept.js';
 import { follow, refreshPages, route } from './pages.js';
-import { drop, elsewhere, flush, hear, isAway, isDirty, lost, openDraft, reached, read, rescue, save, setId, signedOut, wake } from './save.js';
+import { drop, elsewhere, flush, hear, isAway, isDirty, isLeftOver, lost, openDraft, reached, read, rescue, save, setId, signedOut, wake } from './save.js';
 import { tellConflicts } from './versions.js';
 
 const QUIET = 200;       // look once nothing else has changed for this long (ms) …
@@ -25,6 +25,7 @@ let waitingSince = 0;
 let turn = null;       // the look going on
 let again = false;     // something changed since it began
 let patience = 5000;   // a look that takes longer than this may hang on a dead connection (ms)
+let isBack = false;    // the connection was made anew, and nobody has looked since
 
 /** Something changed in the notes folder: look what it is, once for a burst of changes. */
 export function onExternalChange() {
@@ -70,9 +71,14 @@ async function lookOnce(isOver) {
   await refreshPages();
   if (isOver()) return;
   const draft = openDraft();
-  // There were no pages, and now there are some.
-  if (!draft && !$('empty').hidden && state.pages.length) await route();
-  if (!draft) return;
+  const wasAway = isBack;
+  isBack = false;
+  if (!draft) {
+    // There were no pages, and now there are some. Or the open one was deleted, and without a
+    // connection no other one could open in its place.
+    if ($('empty').hidden ? wasAway && isLeftOver() : state.pages.length) await openNext();
+    return;
+  }
   await draft.moving;
   while (draft.sending) await draft.sending;
   const isOpen = () => !isOver() && openDraft() === draft;
@@ -111,6 +117,7 @@ async function settled(draft, here) {
  */
 async function locate(draft, here) {
   if (here && isSamePage(draft, here.content)) return here;
+  if (draft.gone) return null; // it was deleted in this window, and is not back from the trash
   if (draft.file.length) {
     const found = await findByBoxes(draft);
     if (found) return found;
@@ -154,7 +161,7 @@ async function findByBoxes(draft) {
 
 /** The page is gone, but there are changes to it that are nowhere else: make it again. */
 async function putBack(draft, content) {
-  if (!content) { await pageGone(draft); return null; }
+  if (!content || draft.gone) { await pageGone(draft); return null; }
   const from = draft.id;
   const { folders = [] } = await api.pages();
   let home = '';
@@ -166,7 +173,7 @@ async function putBack(draft, content) {
   setId(draft, name);
   if (draft === openDraft() && state.current === from && name !== from) follow({ kind: 'page', from, to: name });
   toast(name === from
-    ? `“${leafOf(from)}” was deleted on another device. It is back, because your last changes were not saved yet.`
+    ? `“${leafOf(from)}” was deleted${draft.revived ? '' : ' on another device'}. It is back, because your last changes were not saved yet.`
     : `“${leafOf(from)}” was replaced on another device. Your version of it is now “${leafOf(name)}”.`);
   onExternalChange();
   return { taken: true, name, rev, content };
@@ -178,9 +185,14 @@ function pageGone(draft) {
   drop(draft);
   if (!isOpen) return null;
   toast(`“${leafOf(draft.id)}” was deleted on another device.`);
+  return openNext();
+}
+
+// Another page opens in the place of one that is gone.
+function openNext() {
+  if (state.current) history.replaceState(null, '', '#');
   state.current = null;
   state.dirty = false;
-  history.replaceState(null, '', '#');
   return route();
 }
 
@@ -234,6 +246,7 @@ async function listen() {
     tries = 0;
     reached();
     // Whatever happened while nobody listened.
+    isBack = true;
     wake();
     look(true);
     await hearEvents(res.body.getReader(), mine);
