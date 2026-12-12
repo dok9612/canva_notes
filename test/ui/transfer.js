@@ -380,7 +380,7 @@ run('transfer', { pages, files, allow }, async (t) => {
   await other.close();
 
   // ---------- printing ----------
-  const wide = Array.from({ length: 6 }, (_, i) => `<!-- box id=w${i} x=${100 + i * 500} y=100 w=420 -->\n# Column ${i}\n\ntext\n`).join('\n');
+  const wide = Array.from({ length: 6 }, (_, i) => `<!-- box id=w${i} x=${100 + i * 500} y=100 w=420${i ? '' : ' color=red'} -->\n# Column ${i}\n\ntext\n`).join('\n');
   const tall = Array.from({ length: 12 }, (_, i) => `<!-- box id=h${i} x=100 y=${100 + i * 420} w=420 h=260 type=html -->\n![[assets/widget.html]]\n`).join('\n');
   t.write('Wide', wide);
   t.write('Tall', tall);
@@ -434,6 +434,13 @@ run('transfer', { pages, files, allow }, async (t) => {
   await open('Wide');
   const layouts = [await layout(0.4), await layout(3), await layout(1)];
   check('the zoom of the canvas makes no difference on paper', new Set(layouts).size === 1 && layouts[0].length > 60, layouts.join('\n'));
+  const lines = await page.evaluate(() => {
+    const box = document.querySelector('.box[data-edge]');
+    box.querySelector('.md').focus();
+    const style = getComputedStyle(box, '::before');
+    return ['Top', 'Right', 'Bottom', 'Left'].map((side) => style[`border${side}Width`]);
+  });
+  check('an edge is whole on paper, also around the box one is in', new Set(lines).size === 1 && parseFloat(lines[0]) > 0, lines.join(' '));
   if (await page.evaluate(async () => Boolean((await import('/js/boxes.js')).kinds.group))) {
     t.write('Grouped', ['<!-- box id=g x=100 y=1300 w=1000 h=600 type=group title="Sorting" -->',
       '<!-- box id=above x=100 y=100 w=420 h=300 type=html -->\n![[assets/widget.html]]',
