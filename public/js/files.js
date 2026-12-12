@@ -1,9 +1,10 @@
 // Getting things onto the page: files, drag and drop, and paste.
 import { $, TOP_GAP, announce, newId, scroller, state, statusEl, surface, toast } from './core.js';
 import { clientToSurface, freeSpot, viewCorner } from './canvas.js';
-import { addBox, addTextBox, changed } from './boxes.js';
+import { addTextBox, changed } from './boxes.js';
 import { activeEditor, commitEditing } from './editor.js';
 import { api } from './api.js';
+import { addTo, openDraft } from './save.js';
 import { clipboardToMarkdown, htmlFileFromClipboard, htmlTitle } from './clip.js';
 
 const dropHint = $('drop-hint');
@@ -19,16 +20,20 @@ const mdLabel = (s) => s.replace(/[[\]\\]/g, ' ');
 export async function addFiles(files, point, editor) {
   if (!state.current || !files.length) return;
   let { x, y } = point || viewCorner();
+  // Meanwhile somebody may open another page, so this one is remembered.
+  const page = openDraft();
+  const put = (box) => {
+    addTo(page, { id: newId(), x: Math.max(0, Math.round(x)), y: Math.max(TOP_GAP, Math.round(y)), ...box });
+    x += 32; y += 32;
+  };
   statusEl.textContent = 'Adding…';
   for (const file of files) {
     try {
       if (isHtml(file)) {
         const { path } = await api.upload(file);
-        addBox({ id: newId(), type: 'html', x: Math.max(0, Math.round(x)), y: Math.max(TOP_GAP, Math.round(y)), w: 640, h: 420, src: path });
-        x += 32; y += 32;
+        put({ type: 'html', w: 640, h: 420, src: path });
       } else if (isText(file) && !editor) {
-        addTextBox(x, y, (await file.text()).replace(/\r\n?/g, '\n').trim(), 520);
-        x += 32; y += 32;
+        put({ type: 'text', w: 520, text: (await file.text()).replace(/\r\n?/g, '\n').trim() });
       } else {
         const { path, name } = await api.upload(file);
         const label = mdLabel(name.replace(/\.[^.]+$/, ''));
@@ -36,15 +41,14 @@ export async function addFiles(files, point, editor) {
         if (editor?.dom.isConnected) {
           editor.insertLine(snippet);
         } else {
-          addTextBox(x, y, snippet, isImage(file) ? 420 : 320);
-          x += 32; y += 32;
+          put({ type: 'text', w: isImage(file) ? 420 : 320, text: snippet });
         }
       }
     } catch (err) {
       toast(`Could not add ${file.name}: ${err.message}`);
     }
   }
-  changed('Add files');
+  if (page === openDraft()) changed('Add files');
 }
 
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
