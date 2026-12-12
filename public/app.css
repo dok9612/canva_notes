@@ -331,8 +331,9 @@ select { padding: 5px 8px; border: 1px solid var(--field); border-radius: 8px; b
 .md pre code { font: 13px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: none; padding: 0; }
 .md .table-wrap { overflow-x: auto; }
 .md table { border-collapse: collapse; font-size: .95em; }
-.md th, .md td { border: 1px solid var(--line); padding: 6px 12px; text-align: start; vertical-align: top; }
+.md th, .md td { border: 1px solid var(--line); padding: 6px 12px; vertical-align: top; }
 .md th { background: var(--panel); font-weight: 600; }
+.md th:not([align]) { text-align: start; }
 .md tbody tr:nth-child(even) { background: color-mix(in srgb, var(--panel) 55%, transparent); }
 .md summary { cursor: pointer; }
 .md .math-block { display: block; margin: 0 0 .8em; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
