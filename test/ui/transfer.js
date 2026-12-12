@@ -458,11 +458,11 @@ run('transfer', { pages, files, allow }, async (t) => {
   await openDialog();
   await t.stopServer();
   await press('everything');
-  check('an export without a server says what is wrong', await until(async () => (await note()).startsWith('Cannot reach the notes server')), await note());
+  check('an export without a server says what is wrong', await until(async () => (await note()).startsWith('Cannot reach Canvas Notes')), await note());
   await page.setInputFiles('#transfer-files', [loose, mine]);
   await page.click('#transfer [data-part="go"]');
   const offline = await summary();
-  check('…and so does an import, which then leaves the other files out', /server broke off/.test(await page.textContent('.transfer-failed')) && offline === 'Nothing was added. 1 file was left out: “Ideas.md”.', offline);
+  check('…and so does an import, which then leaves the other files out', /connection to Canvas Notes broke off/.test(await page.textContent('.transfer-failed')) && offline === 'Nothing was added. 1 file was left out: “Ideas.md”.', offline);
   await closeDialog();
 
   // ---------- everything, out of one notes folder and into another ----------

@@ -639,7 +639,7 @@ const server = http.createServer((req, res) => {
     const status = err instanceof HttpError ? err.status : 500;
     if (status === 500) console.error(err);
     if (res.headersSent) return res.destroy();
-    sendJson(res, status, { error: err instanceof HttpError ? err.message : 'Something went wrong on the server.' });
+    sendJson(res, status, { error: err instanceof HttpError ? err.message : 'Something went wrong in Canvas Notes.' });
   }));
 });
 

@@ -31,7 +31,7 @@ async function call(method, url, body, init = {}) {
     res = await fetch(url, opts);
     data = await res.json().catch((err) => { if (err.name === 'AbortError') throw err; return {}; });
   } catch {
-    const err = new Error('Cannot reach the notes server. Is it still running?');
+    const err = new Error('Cannot reach Canvas Notes. Is it still running?');
     err.offline = true;
     throw err;
   } finally {
