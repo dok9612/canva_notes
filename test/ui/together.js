@@ -80,10 +80,12 @@ Three
 `;
 
 run('together', {
+  allow: /status of 409 .*name=Shared/, // two windows save the same page at once
   pages: {
     Tasks: TASKS,
     Keys: BOARD,
     Keys2: BOARD,
+    Shared: BOARD,
     Beside: BESIDE,
     Blank: '',
     Paste: '<!-- box id=a x=80 y=600 w=500 -->\nBefore after\n',
@@ -311,4 +313,73 @@ run('together', {
   /** A page without what a copy has of its own: names and places. */
   const alike = (id) => t.read(id).replace(/ id=\S+ x=\d+ y=\d+/g, '').replace(/ group=\S+/g, ' group');
   is('a copy of everything on another page is the same, also who is in which group', alike('Blank'), alike('Beside'));
+
+  // ---------- undo, while another window works on the same page ----------
+  await t.open('Shared');
+  const there = t.on(await t.newPage());
+  await there.open('Shared');
+  const wroteThere = async (id, text) => {
+    await there.page.locator(`${t.boxSel(id)} .md`).click();
+    await there.page.locator('.cm-editor').waitFor();
+    await there.page.keyboard.press('ControlOrMeta+End');
+    await there.page.keyboard.type(text);
+    await there.page.keyboard.press('Escape');
+  };
+  const here = async (id, text) => (await page.locator(`${t.boxSel(id)} .md`).textContent()).includes(text);
+  await t.dragBox('a', 45, 30);
+  await wroteThere('b', ' one');
+  await until(() => here('b', 'one'));
+  await key('ControlOrMeta+z');
+  check('undo takes back a move here, and not what another window wrote since', await at('a') === '96,96' && await here('b', 'one'), await at('a'));
+  await key('ControlOrMeta+Shift+z');
+  check('…and redo makes it again', await at('a') === '141,126' && await here('b', 'one'), await at('a'));
+  await page.locator(t.boxSel('a')).hover();
+  const bar = await page.locator(`${t.boxSel('a')} .box-handle`).boundingBox();
+  const from = { x: bar.x + bar.width / 2, y: bar.y + bar.height / 2 };
+  await t.drag(from, { x: from.x + 60, y: from.y + 45 }, { hold: async () => { await wroteThere('b', ' two'); await until(() => here('b', 'two')); } });
+  is('a drag ends where it should if another window writes meanwhile', await at('a'), '201,171');
+  await key('ControlOrMeta+z');
+  check('…and undo puts the box back to where the drag began', await at('a') === '141,126' && await here('b', 'two'), await at('a'));
+
+  await page.locator(t.boxSel('a')).click({ modifiers: ['Shift'] });
+  await page.locator(t.boxSel('b')).click({ modifiers: ['Shift'] });
+  await key('ControlOrMeta+g');
+  await page.locator('.group-name').waitFor();
+  await key('Enter');
+  await until(async () => await there.page.locator('.box-group').count() === 2);
+  await there.dragBox('b', 15, 40);
+  await until(async () => await at('b') === '111,340');
+  await key('ControlOrMeta+z');
+  check('a group made here can be undone after another window moved a note in it',
+    await page.locator('.box-group').count() === 1 && await at('b') === '111,340' && await until(() => !/group=(?!g )/.test(t.read('Shared'))), t.read('Shared'));
+
+  await page.locator('#add-text').click();
+  await page.keyboard.type('Added here');
+  await key('Escape');
+  const added = (await t.boxIds()).at(-1);
+  await until(() => t.read('Shared').includes('Added here'));
+  await there.page.locator(t.boxSel(added)).waitFor();
+  await wroteThere(added, ', words from there');
+  await until(() => here(added, 'words from there'));
+  await key('ControlOrMeta+z');
+  check('a note added here stays if somebody else has written in it since', await page.locator(t.boxSel(added)).count() === 1 && await here(added, 'Added here, words from there'), t.read('Shared'));
+  await t.boxMenu(added, 'Delete');
+  await key('ControlOrMeta+z');
+  await until(() => t.read('Shared').includes('words from there'));
+  await wroteThere(added, ', and more');
+  await until(() => here(added, 'and more'));
+  await key('ControlOrMeta+Shift+z');
+  check('…and is not deleted again by redo', await page.locator(t.boxSel(added)).count() === 1 && await here(added, 'and more'), t.read('Shared'));
+
+  await t.open('Blank');
+  await wroteThere('m', ' three');
+  await until(() => t.read('Shared').includes('three'));
+  await t.open('Shared');
+  await key('ControlOrMeta+z');
+  check('a page that was changed while it was not open here still has its steps', await at('a') === '96,96' && await here('m', 'three'), await at('a'));
+  check('…and both windows show the same in the end', await until(async () => {
+    const [mine, theirs] = await Promise.all([page, there.page].map((p) => p.evaluate(async () => (await import('/js/save.js')).pageText())));
+    return mine === theirs && mine === t.read('Shared');
+  }), t.read('Shared'));
+  await there.page.context().close();
 });

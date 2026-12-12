@@ -994,7 +994,14 @@ async function otherPages(t) {
   const changed = moved.replace('Gamma', 'Gamma, changed by hand');
   t.write('Renamed', changed);
   await t.open('Renamed');
-  check('but not if the file was changed meanwhile', await t.until(async () => await h.text() === changed) && !(await h.undoable()).undo);
+  check('…also if the file was changed meanwhile', await t.until(async () => await h.text() === changed) && (await h.undoable()).undo);
+  await h.key('Meta+z', 2);
+  const both = BOARD.replace('Gamma', 'Gamma, changed by hand');
+  check('…and that change stays', await h.text() === both && await h.file('Renamed', both), await h.text());
+  await t.open('Other');
+  t.write('Renamed', '<!-- box id=z x=80 y=80 w=300 -->\nAnother page by that name\n');
+  await t.open('Renamed');
+  check('but not if it is another page altogether', await t.until(async () => (await h.text()).includes('by that name')) && !(await h.undoable()).undo);
 
   // Another editor changes the page that is open.
   await t.open('Outside');
@@ -1007,9 +1014,11 @@ async function otherPages(t) {
   const theirs = mine.replace('Echo', 'Echo, from my phone');
   t.write('Outside', theirs);
   await t.until(async () => await h.text() === theirs);
-  check('a change made elsewhere cannot be undone by accident', !(await h.undoable()).undo, JSON.stringify(await h.undoable()));
   await h.key('Meta+z', 3);
-  check('…the keys leave it alone', await h.text() === theirs && await h.count() === '1');
+  const onlyTheirs = BOARD.replace('Echo', 'Echo, from my phone');
+  check('a change made elsewhere cannot be undone by accident, only what was done here', await h.text() === onlyTheirs && !(await h.undoable()).undo && await h.count() === '1', await h.text());
+  await h.key('Shift+Meta+z', 3);
+  check('…and that can be redone', await h.text() === theirs && !(await h.undoable()).redo && await h.count() === '1', await h.text());
   await t.dragBox('a', 30, 0);
   await h.key('Meta+z');
   check('…and what is done after it can be undone', await h.text() === theirs && await h.file('Outside', theirs), await h.text());

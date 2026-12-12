@@ -5,7 +5,7 @@ import { $, announce, letterOf, on, state, surface } from './core.js';
 import { arrange, boundsOf, rectOf } from './arrange.js';
 import { changed, showBoxes } from './boxes.js';
 import { activeEditor, commitEditing } from './editor.js';
-import { parsePage, serializeBoxes } from './format.js';
+import { alsoChanged, parsePage, serializeBoxes } from './format.js';
 import { inView, isTyping, reveal } from './select.js';
 
 const MAX_STEPS = 200; // for one page
@@ -42,8 +42,19 @@ function isSame(a, b) {
 }
 
 const differing = (a, b) => [...new Set([...a.keys(), ...b.keys()])].filter((id) => a.get(id) !== b.get(id));
-const sizeOf = ({ before, after }) => differing(before, after)
-  .reduce((sum, id) => sum + (before.get(id)?.length || 0) + (after.get(id)?.length || 0), 0);
+const sizeOf = ({ before, after }, ids = differing(before, after)) => ids
+  .reduce((sum, id) => sum + (before.get(id) === after.get(id) ? 0 : (before.get(id)?.length || 0) + (after.get(id)?.length || 0)), 0);
+
+/** These texts in the order of `now`. What is not there now stays behind what it came after. */
+function inOrderOf(now, texts) {
+  const ids = [...now.keys()].filter((id) => texts.has(id));
+  let previous = null;
+  for (const id of texts.keys()) {
+    if (!now.has(id)) ids.splice(ids.indexOf(previous) + 1, 0, id);
+    previous = id;
+  }
+  return new Map(ids.map((id) => [id, texts.get(id)]));
+}
 
 // ---------- taking down steps ----------
 let nudged = false; // the change that follows came from the arrow keys
@@ -157,16 +168,10 @@ function takeBack(step) {
   if (state.busy) return;
   catchUp();
   if (page.past.at(-1) === step) { undo(); return; }
-  const missing = [...step.before.keys()].filter((id) => !step.after.has(id) && !page.now.has(id));
-  if (!missing.length) return;
-  const order = [...step.before.keys()];
-  const ids = [...page.now.keys()];
-  for (const id of missing) {
-    // Back to its place in the file: after the nearest box before it that is still there.
-    const previous = order.slice(0, order.indexOf(id)).findLast((other) => ids.includes(other));
-    ids.splice(ids.indexOf(previous) + 1, 0, id);
-  }
-  show(new Map(ids.map((id) => [id, page.now.get(id) ?? step.before.get(id)])));
+  const missing = new Set([...step.before.keys()].filter((id) => !step.after.has(id) && !page.now.has(id)));
+  if (!missing.size) return;
+  const there = [...step.before, ...page.now].filter(([id]) => missing.has(id) || page.now.has(id));
+  show(inOrderOf(page.now, new Map(there)));
   record('Restore');
   announce('Brought back');
 }
@@ -182,26 +187,60 @@ function flash(ids) {
 surface.addEventListener('animationend', (e) => { if (e.animationName === 'undone') e.target.classList.remove('undone'); });
 
 // ---------- pages ----------
-// A page that was open before has its steps back, as long as it reads the same as then.
+// A page that was open before has its steps back, unless none of its boxes are there any more:
+// then it is another page by the same name.
 on('page', ({ name }) => {
   page?.past.forEach(withdrawOffer);
-  const texts = writeDown();
+  const now = writeDown();
   const kept = pages.find((p) => p.name === name);
-  page = kept && isSame(kept.now, texts) ? kept : { name, past: [], future: [], now: texts, run: null };
-  page.run = null;
+  if (kept && (!kept.now.size || [...now.keys()].some((id) => kept.now.has(id)))) {
+    page = kept;
+    page.run = null;
+    follow(differing(page.now, now), now);
+  } else page = { name, past: [], future: [], now, run: null };
   pages = [...pages.filter((p) => p !== kept && (p.past.length || p.future.length)), page];
   showButtons();
 });
 // Its boxes are taken down when another page opens. If it was renamed, this is the new name.
 on('unmount', () => { if (page && state.current) page.name = state.current; });
 
-// Someone else changed the page. Undo puts back whole texts of boxes, so a step from before
-// that could take their change away. It starts afresh from here.
-on('external', () => {
+const wordsOf = (text) => text?.slice(text.indexOf('\n')); // without the line that says where it is
+
+// Somebody else changed these boxes. A step puts back the page as it was, and would take that
+// change away. So it is made in all the steps, as if it had been there from the start: undo takes
+// back what was done here, and nothing else. (A box that was not there yet, or not any more, is
+// from now on if they wrote in it.)
+function follow(ids, now) {
+  const was = new Map(ids.map((id) => [id, page.now.get(id)]));
+  const makeIn = (texts) => {
+    let isLonger = false;
+    for (const id of ids) {
+      if (!now.has(id)) texts.delete(id);
+      else if (was.get(id) && texts.has(id)) texts.set(id, alsoChanged(texts.get(id), was.get(id), now.get(id)));
+      else if (wordsOf(was.get(id)) !== wordsOf(now.get(id))) {
+        texts.set(id, now.get(id));
+        isLonger = true;
+      }
+    }
+    return isLonger ? inOrderOf(now, texts) : texts;
+  };
+  const done = new Map(); // a step begins with the very page that the one before it ended with
+  const bringUp = (texts) => done.get(texts) || done.set(texts, makeIn(texts)).get(texts);
+
+  const steps = [...page.past, ...page.future];
+  for (const step of steps) step.size -= sizeOf(step, ids);
+  for (const step of steps) Object.assign(step, { before: bringUp(step.before), after: bringUp(step.after) });
+  for (const step of steps) step.size += sizeOf(step, ids);
+  page.now = bringUp(page.now);
+
+  const empty = steps.filter((step) => !step.size); // nothing of it is left
+  if (empty.includes(page.past.at(-1))) page.run = null;
+  empty.forEach(withdrawOffer);
+  for (const side of ['past', 'future']) page[side] = page[side].filter((step) => step.size);
+}
+on('external', (ids) => {
   if (!page) return;
-  const texts = writeDown();
-  if (isSame(page.now, texts)) return;
-  Object.assign(page, { past: [], future: [], now: texts, run: null });
+  follow([...ids], writeDown(page.now));
   showButtons();
 });
 

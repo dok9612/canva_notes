@@ -6,9 +6,10 @@ const assert = require('node:assert/strict');
 let parsePage;
 let serializeBoxes;
 let cleanTitle;
+let alsoChanged;
 let util;
 before(async () => {
-  ({ parsePage, serializeBoxes, cleanTitle } = await import('../public/js/format.js'));
+  ({ parsePage, serializeBoxes, cleanTitle, alsoChanged } = await import('../public/js/format.js'));
   util = await import('../public/js/util.js');
 });
 
@@ -220,4 +221,18 @@ describe('files changed by another program', () => {
     const [box] = parsePage(serializeBoxes([{ id: 'a', type: 'text', x: 72, y: 64, w: 300, text }]));
     assert.equal(box.text, text);
   });
+});
+
+describe('a change made in an earlier version of a box too', () => {
+  const box = (attrs, text) => `<!-- box id=a ${attrs} -->\n${text}${text ? '\n' : ''}`;
+  for (const [what, old, from, to, expected] of [
+    ['moved there, written here', ['x=80 y=80 w=400', 'A'], ['x=80 y=80 w=400', 'A, b'], ['x=200 y=90 w=400', 'A, b'], ['x=200 y=90 w=400', 'A']],
+    ['written there, moved here', ['x=80 y=80 w=400', 'A'], ['x=140 y=80 w=400', 'A'], ['x=140 y=80 w=400', 'A, b'], ['x=80 y=80 w=400', 'A, b']],
+    ['moved there only sideways: the place is one thing', ['x=80 y=80 w=400', 'A'], ['x=80 y=300 w=400 group=g', 'A'], ['x=90 y=300 w=400 group=g', 'A'], ['x=90 y=300 w=400 group=g', 'A']],
+    ['made wider there, coloured here', ['x=80 y=80 w=400', 'A'], ['x=80 y=80 w=400 color=red', 'A'], ['x=80 y=80 w=500 h=90 color=red', 'A'], ['x=80 y=80 w=500 h=90', 'A']],
+    ['colour taken off there', ['x=80 y=80 w=400 color=red', 'A'], ['x=90 y=80 w=400 color=red', 'A'], ['x=90 y=80 w=400', 'A'], ['x=80 y=80 w=400', 'A']],
+    ['a title with spaces, and what this version does not know', ['x=80 y=80 w=400 h=300 type=group title="Week 1" pin=1', ''], ['x=90 y=80 w=400 h=300 type=group title="Week 1" pin=1', ''],
+      ['x=90 y=80 w=400 h=300 type=group title="Week 2" collapsed=1 pin=1', ''], ['x=80 y=80 w=400 h=300 type=group title="Week 2" collapsed=1 pin=1', '']],
+    ['nothing was done here since', ['x=80 y=80 w=400', 'A'], ['x=80 y=80 w=400', 'A'], ['x=90 y=80 w=400', 'B\n\nC'], ['x=90 y=80 w=400', 'B\n\nC']],
+  ]) it(what, () => { assert.equal(alsoChanged(box(...old), box(...from), box(...to)), box(...expected)); });
 });

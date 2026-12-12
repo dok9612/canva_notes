@@ -147,3 +147,23 @@ export function serializeBoxes(boxes) {
   }
   return out.join('\n');
 }
+
+// ---------- one box as text ----------
+function split(text) {
+  const end = text.indexOf('\n');
+  const attrs = new Map([...MARKER.exec(text.slice(0, end))[1].matchAll(ATTR)].map(([raw, name]) => [name, raw]));
+  return { attrs, body: text.slice(end + 1) };
+}
+
+/** A box as it was once, with a later change made in it too: `from` and `to` are the box before
+ *  and after that change. Where it is, how large, its text and every other attribute count by
+ *  themselves. All three are one box's text, as serializeBoxes writes it. */
+export function alsoChanged(text, from, to) {
+  if (text === from) return to;
+  const [old, was, is] = [text, from, to].map(split);
+  const together = [['x', 'y', 'group'], ['w', 'h']];
+  const differs = (name) => (together.find((names) => names.includes(name)) || [name]).some((n) => was.attrs.get(n) !== is.attrs.get(n));
+  const names = new Set([...KNOWN, ...old.attrs.keys(), ...is.attrs.keys()]);
+  const attrs = [...names].map((name) => (differs(name) ? is : old).attrs.get(name)).filter(Boolean);
+  return `<!-- box ${attrs.join(' ')} -->\n${(was.body === is.body ? old : is).body}`;
+}
