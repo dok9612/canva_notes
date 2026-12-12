@@ -5,7 +5,7 @@ import { iconButton, textButton } from './input.js';
 import { narrow } from './drawer.js';
 import { fitToScreen } from './pinch.js';
 
-const TITLE = 16 * parseFloat(getComputedStyle(document.documentElement).fontSize); // room the title needs next to the tools
+const TITLE = 18 * parseFloat(getComputedStyle(document.documentElement).fontSize); // room the title needs next to the tools
 
 const bar = document.querySelector('.topbar');
 const tools = document.querySelector('.tools');
