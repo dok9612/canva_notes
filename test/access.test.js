@@ -710,10 +710,20 @@ describe('the password', () => {
       assert.match(r.out, says, args.join(' '));
       assert.equal(r.code, 1, args.join(' '));
     };
-    for (const args of [['--valut', '/some/folder'], ['--help'], ['-h'], ['/some/folder'], ['--open=yes'], ['--open', 'yes'], ['--Port=4800']]) {
+    for (const args of [['--valut', '/some/folder'], ['/some/folder'], ['--open=yes'], ['--open', 'yes'], ['--Port=4800']]) {
       await stops(args, /^ {2}There is no option "[^"]+"\. The options: --open, --vault <folder>, .*\n$/);
     }
     for (const port of ['abc', '-5', '4747.5', '99999']) await stops(['--port', port], new RegExp(`^ {2}A port is a number up to 65535, not "${port}"\\.\\n$`));
+    assert.ok(!fs.existsSync(usual));
+  });
+
+  test('--help lists the options, and starts nothing', async () => {
+    const usual = path.join(home, 'never made by help');
+    for (const args of [['--help'], ['-h'], ['--open', '--help']]) {
+      const r = await command(args, { env: { NOTES_DIR: usual } });
+      assert.equal(r.code, 0, r.out);
+      for (const option of ['--open', '--vault <folder>', '--port <number>', '--set-password', '--help']) assert.ok(r.out.includes(`  ${option} `), option);
+    }
     assert.ok(!fs.existsSync(usual));
   });
 

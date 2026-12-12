@@ -100,7 +100,7 @@ Everything in Docker, and help when something goes wrong: [docs/tailscale.md](do
 | Group notes | **Add group**, or select some boxes and press Cmd+G. Drag notes in and out. Click the title to rename it, and the arrow to fold it. **Ungroup** keeps the notes; deleting the group deletes them too. |
 | Select several | Hold Shift, Cmd or Ctrl and drag a rectangle over them, or click them one by one. Drag one to move them all. With two or more you can align them, with three or more space them evenly. |
 | Get around | Scroll, or drag empty canvas. The page grows to the right and down. |
-| Zoom | Pinch, or Cmd+scroll, or Cmd+plus and minus. Over an embedded file the same zooms that file. Cmd+0 goes back to 100%. |
+| Zoom | Pinch, or Cmd+scroll, or Cmd+plus and minus. Cmd+0 goes back to 100%. Pinch or Cmd+scroll over an embedded file zooms only that file. |
 | Add an image | Drop it on the page, or paste it. |
 | Embed a web page | Drop a `.html` file on the page, or paste the file or its source. It runs in the box. |
 | Paste text | Text copied from another app becomes Markdown: headings, lists, tables, code and math stay. |
@@ -141,8 +141,8 @@ device, snapping, the edges of boxes, and the editor.
   ⋯ menu of a page, or a right-click, has the rest: duplicate, move, export, delete.
 - **Folders** can be nested three deep. Drag pages and folders to reorder them, or into another folder.
 - **Search** (Cmd+K) looks in the names and in the text of all pages, and takes you to the box.
-- **Links.** `[[Name]]` opens the nearest page with that name, `[[Folder/Name]]` exactly that one.
-  Links keep working when you rename or move a page.
+- **Links.** `[[Name]]` opens the page with that name outside all folders, or else the nearest one.
+  `[[Folder/Name]]` opens exactly that one. Links keep working when you rename or move a page.
 - **The trash** is at the foot of the sidebar. Deleted pages stay there until you empty it.
 
 ### Shortcuts
