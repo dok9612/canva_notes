@@ -581,6 +581,14 @@ test('from a character of the rendered text to its place in the Markdown', async
   assert.equal(map('| aa | bb |', 'b|b', 7, 9), '| aa | b|b |');
   assert.equal(map('nothing alike', 'xyz| xyz'), null);
   for (const line of ['a `b` $c$ ![d](e) [f](g) [[h]] <i> &amp; \\*', '`` ` `` <https://x.y> [a][b]']) assert.equal(bare(line).length, line.length);
+  // A number that no character has is shown as one that stands for it.
+  assert.equal(map('a &#99999999; b', 'a \ufffd |b'), 'a &#99999999; |b');
+  assert.equal(map('a &#xFFFFFFFF; b', 'a \ufffd |b'), 'a &#xFFFFFFFF; |b');
+  // A formula that goes on in the next line. (Thirty of these would take a minute if each
+  // of them could be read in two ways, and forty a day.)
+  const from = Date.now();
+  assert.equal(bare(`$$ ${'\\pi'.repeat(28)}`), `$$ ${'\\pi'.repeat(28)}`);
+  assert.ok(Date.now() - from < 1000, `${Date.now() - from} ms`);
 });
 
 test('Python: what is in front of a dot', async () => {

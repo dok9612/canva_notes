@@ -9,10 +9,13 @@ const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
 
 // What is in a line of Markdown besides its text, the strongest first: code, escapes,
 // formulas, images, [[links]], links, tags, entities. All of it becomes blanks or an ATOM.
+// In a formula a backslash can only be read together with what follows it. If it could also
+// be read by itself, a formula that goes on in the next line would be tried in every mix of
+// the two, and with thirty commands in it that takes for ever.
 const PIECES = new RegExp([
   '(?<ticks>`+)(?<code>(?:(?!\\k<ticks>(?!`)).)+?)\\k<ticks>(?!`)',
   '\\\\(?<escaped>[!-/:-@[-`{-~])',
-  '(?<math>\\$\\$(?:\\\\.|[^$])+\\$\\$|\\$(?!\\s)(?:\\\\.|[^$\\\\])+?\\$(?!\\d))',
+  '(?<math>\\$\\$(?:\\\\.|[^$\\\\])+\\$\\$|\\$(?!\\s)(?:\\\\.|[^$\\\\])+?\\$(?!\\d))',
   '(?<image>!\\[(?:[^\\]\\\\]|\\\\.)*\\]\\([^)]*\\)|!\\[\\[[^\\]]*\\]\\])',
   '\\[\\[(?:[^\\]|]*\\|)?(?<page>[^\\]|]*)\\]\\]',
   '\\]\\((?:[^()]|\\([^()]*\\))*\\)|\\]\\[[^\\]]*\\]',
@@ -33,7 +36,7 @@ export function bare(line) {
     if (url) return blank(1) + url + blank(1);
     if (entity) {
       const code10 = /^#x/i.test(entity) ? parseInt(entity.slice(2), 16) : parseInt(entity.slice(1), 10);
-      const char = ENTITIES[entity] || (entity[0] === '#' && String.fromCodePoint(code10 || 32)) || '&';
+      const char = ENTITIES[entity] || (entity[0] === '#' && String.fromCodePoint(code10 <= 0x10ffff ? code10 || 32 : 0xfffd)) || '&';
       return (char + blank(all.length)).slice(0, all.length);
     }
     return blank(all.length);
@@ -81,11 +84,12 @@ export function sourceOffset(view, { clientX: x, clientY: y, target }, source) {
   return startOf(note.lines, line) + ch;
 }
 
-const lineOf = (el) => { const n = Number(el.dataset.line); return Number.isInteger(n) ? n : 0; };
+// HTML in a note may say anything here, and code inside of HTML has no number.
+const lineOf = (el) => { const n = Number(el.dataset.line); return Number.isInteger(n) && n >= 0 ? n : 0; };
 
 function findPlace(view, note, x, y, target) {
   const code = target.closest('.codeblock');
-  if (code && view.contains(code)) return inCode(note, code, x, y, target);
+  if (code && view.contains(code) && Number(code.dataset.code) >= 0) return inCode(note, code, x, y, target);
   const math = target.closest('.math-block[data-line]');
   if (math) return { line: lineOf(math) + (/^\s*(?:>\s*)*(\$\$|\\\[)\s*$/.test(note.lines[lineOf(math)]) ? 1 : 0) };
 
