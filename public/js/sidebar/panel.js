@@ -2,7 +2,7 @@
 // browser (early.js puts them back when the page loads). Only where the sidebar stands
 // beside the page: on a phone it is a drawer, with a button of its own (css/mobile.css).
 import { $, announce, clamp } from '../core.js';
-import { MAC, isCommand, isKey } from './keys.js';
+import { CMD, isCommand, isKey } from './keys.js';
 import { isShown } from './dom.js';
 
 const KEY = 'canvas-notes:sidebar';
@@ -84,7 +84,7 @@ function show(shown) {
   button.setAttribute('aria-expanded', String(shown));
   const label = shown ? 'Hide the sidebar' : 'Show the sidebar';
   button.setAttribute('aria-label', label);
-  button.title = `${label} (${MAC ? 'Cmd' : 'Ctrl'}+\\)`;
+  button.title = `${label} (${CMD}+\\)`;
   describe();
 }
 show(!saved.hidden);

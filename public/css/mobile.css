@@ -231,7 +231,7 @@
 .touch .group-bar > .box-handle { min-width: var(--icon, 44px); }
 /* What groups.js tells a mouse. */
 .touch .group-hint { font-size: 0; }
-.touch .group-hint::after { content: "Double-tap here to write, or drag notes in."; font-size: calc(14px * var(--far, 1)); }
+.touch .group-hint::after { content: "Double-tap here to write, or drag boxes in."; font-size: calc(14px * var(--far, 1)); }
 
 /* With several boxes selected a finger moves them instead of scrolling. */
 .touch .many-selected > .box:is(.selected, .with-group) { touch-action: none; }

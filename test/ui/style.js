@@ -86,7 +86,7 @@ run('style', {
 
   await t.open('Styles');
   const colors = await page.evaluate(() => import('/js/util.js').then((m) => m.COLORS));
-  const nameOf = (color) => (color === 'gray' ? 'Grey' : color[0].toUpperCase() + color.slice(1));
+  const nameOf = (color) => color[0].toUpperCase() + color.slice(1);
 
   // ---- a colour ----
   const still = await content('a');
@@ -120,7 +120,7 @@ run('style', {
   check('"No edge" hides the edge and keeps the colour', await edge('a') === 'none' && await saved('a', 'color=pink', 'border=none'), await edge('a'));
   await pick('a', 'Blue');
   check('choosing a colour then shows the edge again', await edge('a') === `solid ${await tint('blue')}` && await saved('a', 'color=blue', '!border='), await edge('a'));
-  await pick('a', 'No colour');
+  await pick('a', 'No color');
   await pick('a', 'Dotted');
   check('a line without a colour is a neutral grey', /^dotted /.test(await edge('a')) && await saved('a', '!color=', 'border=dotted'), await edge('a'));
   await page.keyboard.press('Escape');
@@ -154,7 +154,7 @@ run('style', {
   await choice('Dotted').hover();
   check('…pointing at a line shows that instead', await until(async () => /^dotted /.test(await edge('b'))), await edge('b'));
   const spots = new Set();
-  for (const name of ['No colour', 'Blue', 'Automatic', 'Dashed', 'No edge']) { await choice(name).hover(); spots.add(JSON.stringify(await rect(OPEN))); }
+  for (const name of ['No color', 'Blue', 'Automatic', 'Dashed', 'No edge']) { await choice(name).hover(); spots.add(JSON.stringify(await rect(OPEN))); }
   check('…while the menu itself holds still', spots.size === 1, [...spots].join(' | '));
   await page.mouse.move(5, 700);
   check('…and leaving the menu ends it', await until(async () => await edge('b') === 'none'), await edge('b'));
@@ -235,9 +235,9 @@ run('style', {
   check('End goes to the last item, Home to the first', await press('End') === 'Delete' && await press('Home') === 'Edit');
   check('a letter goes to the next item that starts with it', await press('b') === 'Blue', await focused());
   check('right and left go along a row', await press('ArrowRight') === 'Purple' && await press('ArrowLeft', 'ArrowLeft') === 'Teal', await focused());
-  check('…and around its end', await press('p', 'p') === 'Pink' && await press('ArrowRight') === 'No colour' && await press('ArrowLeft') === 'Pink', await focused());
+  check('…and around its end', await press('p', 'p') === 'Pink' && await press('ArrowRight') === 'No color' && await press('ArrowLeft') === 'Pink', await focused());
   check('down leaves the row, to the choice that is on in the next', await press('ArrowDown') === 'Automatic', await focused());
-  check('…and up comes back', await press('ArrowUp') === 'No colour', await focused());
+  check('…and up comes back', await press('ArrowUp') === 'No color', await focused());
   await t.sleep(800); // a pause starts a new word
   check('several letters make a word', await press('d', 'a') === 'Dashed', await focused());
   check('moving along a row tries the choices on', await until(async () => /^dashed /.test(await edge('a'))));
@@ -321,7 +321,7 @@ run('style', {
     check('…all of it in the page file', await until(() => / color=blue border=none -->/.test(read('Frames'))), read('Frames'));
     check('…and without moving the note inside', await content('in') === note);
     await choice('Automatic').click();
-    await choice('No colour').click();
+    await choice('No color').click();
     check('…until both are gone again', await inTheEnd(thin) && await until(() => read('Frames') === FRAMES), `${await panel()} ${read('Frames')}`);
     await page.keyboard.press('Escape');
     await t.open('Styles');
@@ -410,7 +410,7 @@ run('style', {
   await p.choice('Orange').tap();
   check('…and a tap picks one', await until(async () => await p.edge('a') === `solid ${await p.tint('orange')}`) && await saved('a', 'color=orange') && await p.menuOf('a').count() === 1, await p.edge('a'));
   await phone.shot('phone');
-  await p.choice('No colour').tap();
+  await p.choice('No color').tap();
   await untouched();
   await phone.page.context().close();
 
@@ -433,7 +433,7 @@ run('style', {
   await old.page.keyboard.press('Enter');
   for (const key of ['t', 'ArrowRight', 'Enter']) await old.page.keyboard.press(key);
   check('…and the keyboard picks a colour there too', await o.focused() === 'Blue' && await o.edge('a') === `solid ${await o.tint('blue')}` && await o.marked() === 'Blue, Automatic', await o.focused());
-  await o.choice('No colour').click();
+  await o.choice('No color').click();
   await old.page.keyboard.press('Escape');
   check('…and takes it away again', await untouched(), read('Styles'));
   await context.close();

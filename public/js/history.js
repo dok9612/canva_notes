@@ -7,6 +7,7 @@ import { changed, showBoxes } from './boxes.js';
 import { activeEditor, commitEditing } from './editor.js';
 import { parsePage, serializeBoxes } from './format.js';
 import { inView, isTyping, letterOf, reveal } from './select.js';
+import { CMD } from './sidebar/keys.js';
 
 const MAX_STEPS = 200; // for one page
 const MAX_TEXT = 20_000_000; // characters, in the steps of all pages together
@@ -217,8 +218,8 @@ function showButton(button, word, keys, step) {
 }
 function showButtons() {
   const focused = document.activeElement;
-  showButton(undoButton, 'Undo', 'Cmd+Z', page.past.at(-1));
-  showButton(redoButton, 'Redo', 'Shift+Cmd+Z', page.future.at(-1));
+  showButton(undoButton, 'Undo', `${CMD}+Z`, page.past.at(-1));
+  showButton(redoButton, 'Redo', `Shift+${CMD}+Z`, page.future.at(-1));
   // A button that goes out of use hands the focus to its neighbour.
   if (focused === undoButton && undoButton.disabled) redoButton.focus();
   else if (focused === redoButton && redoButton.disabled) undoButton.focus();

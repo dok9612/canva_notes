@@ -4,11 +4,12 @@
 import { STEP, TOP_GAP, announce, emit, newId, on, scroller, state, surface } from './core.js';
 import { clientToSurface, endedDrag, fitNow, freeSpot } from './canvas.js';
 import { arrange, beginMove, boundsOf, edgeScroller, nudge, rectOf, settle } from './arrange.js';
-import { changed, deleteBoxes, duplicateBoxes, kinds, mountBox, removeBox, selectionParts } from './boxes.js';
+import { ARROWS, changed, deleteBoxes, duplicateBoxes, kinds, mountBox, removeBox, selectionParts } from './boxes.js';
 import { activeEditor, commitEditing, startEdit } from './editor.js';
 import { parsePage, serializeBoxes } from './format.js';
 import { pastePoint } from './files.js';
 import { createMenu } from './menu.js';
+import { CMD } from './sidebar/keys.js';
 
 const modified = (e) => e.shiftKey || e.metaKey || e.ctrlKey;
 const boxOf = (id) => state.boxes.get(id)?.box;
@@ -361,9 +362,6 @@ export function duplicateSelection() {
   focusCanvas();
 }
 
-const ARROWS = {
-  ArrowLeft: [-1, 0, 'left'], ArrowRight: [1, 0, 'right'], ArrowUp: [0, -1, 'up'], ArrowDown: [0, 1, 'down'],
-};
 function nudgeSelection([dx, dy, way], step) {
   const [first] = state.selected;
   reveal(boundsOf(nudge(first, dx * step, dy * step)));
@@ -502,7 +500,7 @@ function barNodes() {
   return [
     count,
     ...buttons.map((item) => barButton(item)),
-    barButton({ label: 'Duplicate', action: duplicateSelection }, 'Cmd+D'),
+    barButton({ label: 'Duplicate', action: duplicateSelection }, `${CMD}+D`),
     barButton({ label: 'Delete', action: deleteSelection, danger: true }, 'Backspace'),
     ...(rest.some((item) => item.action || item.choices) ? more.nodes : []),
   ];

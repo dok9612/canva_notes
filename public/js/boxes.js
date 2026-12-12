@@ -4,6 +4,7 @@ import { clientToSurface, endedDrag, fitSurface, freeSpot, place, viewCorner } f
 import { beginMove, beginResize, nudge, nudgeSize, settle } from './arrange.js';
 import { buildEmbed, embedItems } from './embed.js';
 import { commitEditing, startEdit } from './editor.js';
+import { firstWords } from './format.js';
 import { markDirty } from './save.js';
 import { renderMarkdown, toggleTask } from './md.js';
 import { createMenu } from './menu.js';
@@ -42,6 +43,28 @@ on('paint', ({ box, el }) => {
   }
 });
 
+/** All boxes have the same parts. Their names say whose they are, for those who hear the page
+ *  instead of seeing it: "Move Shopping list", "Actions for chart.html". */
+export function nameBox({ el, handle, menu, grip }, name, label = name) {
+  el.setAttribute('aria-label', label);
+  handle.setAttribute('aria-label', `Move ${name}`);
+  menu.trigger.setAttribute('aria-label', `Actions for ${name}`);
+  grip.setAttribute('aria-label', `Resize ${name}`);
+}
+
+export const ARROWS = {
+  ArrowLeft: [-1, 0, 'left'], ArrowRight: [1, 0, 'right'], ArrowUp: [0, -1, 'up'], ArrowDown: [0, 1, 'down'],
+};
+function moveStep(box, [dx, dy, way], by) {
+  nudge(box.id, dx * by, dy * by);
+  state.boxes.get(box.id).el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  announce(`Moved ${way}`);
+}
+function sizeStep(box, [dx, dy], by) {
+  nudgeSize(box.id, dx * by, dy * by);
+  announce(dx + dy > 0 ? 'Made larger' : 'Made smaller');
+}
+
 // The usual frame: a bar with a handle and a menu above the box, its body, and a grip.
 function frameBox(box, kind) {
   const el = document.createElement('article');
@@ -53,11 +76,11 @@ function frameBox(box, kind) {
   const handle = document.createElement('button');
   handle.type = 'button';
   handle.className = 'box-handle';
-  handle.setAttribute('aria-label', `Move this ${kind.label}. Drag, or use the arrow keys. Delete removes it.`);
-  handle.title = 'Drag to move (arrow keys also work)';
+  handle.title = 'Drag to move, or use the arrow keys. Space selects it, Delete removes it.';
   handle.innerHTML = '<svg viewBox="0 0 20 10" width="20" height="10" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="2.5" r="1.3"/><circle cx="10" cy="2.5" r="1.3"/><circle cx="16" cy="2.5" r="1.3"/><circle cx="4" cy="7.5" r="1.3"/><circle cx="10" cy="7.5" r="1.3"/><circle cx="16" cy="7.5" r="1.3"/></g></svg>';
 
-  const menu = createMenu({ label: `Actions for this ${kind.label}`, items: () => boxMenuItems(box) });
+  const menu = createMenu({ label: `Actions for this ${kind.label}`, items: () => (stepping === box ? stepItems(box) : boxMenuItems(box)) });
+  menu.popover.addEventListener('beforetoggle', (e) => { if (e.newState === 'closed') stepping = null; });
   bar.append(handle, ...menu.nodes);
   bar.addEventListener('contextmenu', (e) => { e.preventDefault(); menu.openAt(e.clientX, e.clientY); });
 
@@ -67,8 +90,7 @@ function frameBox(box, kind) {
   const grip = document.createElement('button');
   grip.type = 'button';
   grip.className = 'box-resize';
-  grip.setAttribute('aria-label', `Resize this ${kind.label}. Drag, or use the arrow keys.`);
-  grip.title = 'Drag to resize (arrow keys also work)';
+  grip.title = 'Drag to resize, or use the arrow keys.';
 
   el.append(bar, body, grip);
 
@@ -76,13 +98,9 @@ function frameBox(box, kind) {
     beginMove(box.id, handle, e, (ids) => announce(ids.size > 1 ? `${ids.size} boxes moved` : `${kind.label} moved`));
   });
   handle.addEventListener('keydown', (e) => {
-    const dir = { ArrowLeft: [-1, 0, 'left'], ArrowRight: [1, 0, 'right'], ArrowUp: [0, -1, 'up'], ArrowDown: [0, 1, 'down'] }[e.key];
-    if (dir) {
+    if (e.key in ARROWS) {
       e.preventDefault();
-      const step = e.shiftKey ? 1 : STEP;
-      nudge(box.id, dir[0] * step, dir[1] * step);
-      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      announce(`Moved ${dir[2]}`);
+      moveStep(box, ARROWS[e.key], e.shiftKey ? 1 : STEP);
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       deleteBox(box);
@@ -91,14 +109,11 @@ function frameBox(box, kind) {
 
   grip.addEventListener('pointerdown', (e) => beginResize(box.id, grip, e, null, () => announce(`${kind.label} resized`)));
   grip.addEventListener('keydown', (e) => {
-    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (!dir) return;
+    if (!(e.key in ARROWS)) return;
     e.preventDefault();
-    const step = e.shiftKey ? 1 : STEP;
-    nudgeSize(box.id, dir[0] * step, dir[1] * step);
-    announce(dir[0] + dir[1] > 0 ? 'Made larger' : 'Made smaller');
+    sizeStep(box, ARROWS[e.key], e.shiftKey ? 1 : STEP);
   });
-  return { box, el, bar, menu, body, grip };
+  return { box, el, bar, handle, menu, body, grip };
 }
 
 /** Put a box on the canvas. Changes nothing else: call `changed()` if the person did it. */
@@ -117,9 +132,14 @@ export function mountBox(box) {
 
 export function renderText(box) {
   const record = state.boxes.get(box.id);
+  const name = firstWords(box.text) || 'empty text box';
+  nameBox(record, name);
   const view = document.createElement('div');
   view.className = 'md';
   view.tabIndex = 0;
+  view.setAttribute('role', 'group');
+  view.setAttribute('aria-label', name);
+  view.setAttribute('aria-describedby', 'edit-hint');
   renderMarkdown(view, box.text, {
     onTask(index, checked) {
       box.text = toggleTask(box.text, index, checked);
@@ -143,10 +163,26 @@ export function renderText(box) {
   return view;
 }
 
+// For those who cannot drag: one line of the menu makes room for buttons that do the same.
+const BIG_STEP = 4 * STEP;
+let stepping = null; // the box whose menu shows them
+function stepItems(box) {
+  const row = (name, step, labels) => [{ heading: name }, {
+    row: name,
+    keepOpen: true,
+    choices: Object.values(ARROWS).map((way, i) => ({ label: labels[i], action: () => step(box, way, BIG_STEP) })),
+  }];
+  return [
+    ...row('Move', moveStep, ['Left', 'Right', 'Up', 'Down']),
+    ...(box.collapsed ? [] : row('Resize', sizeStep, ['Narrower', 'Wider', 'Shorter', 'Taller'])),
+  ];
+}
+
 export function boxMenuItems(box) {
   return [
     ...kinds[box.type].items(box),
     { label: 'Duplicate', action: () => (kinds[box.type].duplicate ? kinds[box.type].duplicate(box) : duplicateBoxes([box.id])) },
+    { label: 'Move or resize…', keepOpen: true, action: () => { stepping = box; } },
     ...menuParts.flatMap((part) => part(box)),
     { label: 'Delete', danger: true, action: () => deleteBox(box) },
   ];
