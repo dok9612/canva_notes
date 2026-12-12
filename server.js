@@ -597,9 +597,10 @@ async function answer(req, res) {
 const WELCOME = `<!-- box id=welcome1 x=72 y=64 w=520 -->
 # Welcome to Canvas Notes
 
-Click **anywhere** on the page to start a text box, like OneNote. Click a box to edit it; click away and it renders as Markdown.
+Click **anywhere** on the page and write. Click away, and your Markdown is shown finished; click a box to change it.
 
-- Drag the grip above a box to move it; drag an edge to resize it.
+- Drag the grip above a box to move it; drag a side or a corner to resize it.
+- Hold Shift and drag over some boxes to select them, then choose **Group these**.
 - Scroll right and down as far as you like. The page keeps growing.
 - Drop **images** onto the page, or paste them into a box.
 - Drop a standalone **.html** file to embed it as a live, resizable frame.
