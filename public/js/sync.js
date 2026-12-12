@@ -3,7 +3,7 @@
 // also notices when the line to the server has gone dead, and catches up when it is back.
 import { $, state, toast } from './core.js';
 import { api } from './api.js';
-import { boxesIn, isSamePage, isSaved } from './draft.js';
+import { boxesIn, isSamePage } from './draft.js';
 import { onLeft } from './kept.js';
 import { follow, refreshPages, route } from './pages.js';
 import { drop, elsewhere, flush, hear, isAway, isDirty, lost, openDraft, reached, read, rescue, save, setId, signedOut, wake } from './save.js';

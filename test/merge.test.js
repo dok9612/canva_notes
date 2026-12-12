@@ -194,7 +194,7 @@ describe('text', () => {
     const started = Date.now();
     assert.equal(mergeText(lines.join('\n'), `${lines.join('\n')}\nmine`, `theirs\n${lines.join('\n')}`), `theirs\n${lines.join('\n')}\nmine`);
     // Too many differences to compare them one by one: both versions stay whole.
-    assert.equal(mergeText(lines.join('\n'), mine, lines.with(15_001, 'theirs').join('\n')), null);
+    assert.equal(mergeText(lines.join('\n'), mine, lines.map((line, i) => (i === 15_001 ? 'theirs' : line)).join('\n')), null);
     assert.ok(Date.now() - started < 3000);
   });
 });
@@ -304,6 +304,41 @@ describe('two boxes with the same text', () => {
     assert.deepEqual(afterwards(page, change(page, 'a', { text: 'Rewritten' }), without(page, 'b')), [SAME, 'Rewritten']);
     const more = `${SAME}\nand more`;
     assert.deepEqual(afterwards(page, change(page, 'a', { text: more }), without(page, 'b')), [more], 'nothing is missing');
+  });
+
+  it('two versions of a note: when each side has deleted another one, both stay', () => {
+    const page = [note('a', 'Meet on Monday'), note('k', 'Meet on Friday', { x: 500, extra: ['conflict=a'] }), note('z', 'Else', { y: 900 })];
+    const [k, a] = [without(page, 'k'), without(page, 'a')];
+    assert.deepEqual(afterwards(page, k, a), ['Else', 'Meet on Friday', 'Meet on Monday']);
+    assert.deepEqual(merge(page, k, a).conflicts, [{ id: 'k', kind: 'each' }]);
+    assert.deepEqual(merge(page, a, k).conflicts, [{ id: 'a', kind: 'each' }]);
+    assert.deepEqual(ids(merge(page, k, a).boxes), ['a', 'k', 'z'], 'where they were');
+    assert.deepEqual(merge(page, k, a).boxes[1].extra, ['conflict=a'], 'and which is which');
+    assert.deepEqual(merge(page, change(page, 'k', { text: ' ' }), a).conflicts, [{ id: 'k', kind: 'each' }], 'a note without text counts as deleted');
+    assert.deepEqual(afterwards(page, k, without(page, 'a', 'k')), ['Else'], 'one side wanted none');
+    assert.deepEqual(afterwards(page, k, k), ['Else', 'Meet on Monday'], 'both wanted the same');
+    const more = [...page, note('l', 'Meet on Sunday', { x: 900, extra: ['conflict=a'] })];
+    assert.deepEqual(afterwards(more, without(more, 'k'), without(more, 'a')), ['Else', 'Meet on Sunday'], 'one version is left');
+  });
+
+  it('a note and a changed copy of it: the same', () => {
+    const plan = 'Take the early train to the coast, walk along the cliffs and have lunch at the lighthouse';
+    const page = [note('a', `${plan}. Bring sandwiches.`), note('b', `${plan}. Ask Ann to come, too.`, { x: 500 }), note('z', 'Else', { y: 900 })];
+    assert.deepEqual(afterwards(page, without(page, 'a'), without(page, 'b')), textsOf(page));
+    const third = [...page, note('c', `${plan}!`, { x: 900 })];
+    assert.deepEqual(afterwards(third, without(third, 'a'), without(third, 'b')), ['Else', `${plan}!`], 'one version is left');
+    // In a group that was deleted with everything in it.
+    const framed = [frame('g', 'One'), { ...page[0], group: 'g' }, frame('h', 'Two'), { ...page[1], group: 'h' }, page[2]];
+    const { boxes } = merge(framed, without(framed, 'g', 'a'), without(framed, 'h', 'b'));
+    assert.deepEqual(boxes.map(({ id, group }) => [id, group]), [['a', undefined], ['b', undefined], ['z', undefined]]);
+  });
+
+  it('short notes, and ones that only have some words in common, are just two notes', () => {
+    const page = [note('a', 'Buy milk at the corner shop'), note('b', 'Buy bread at the corner shop', { x: 500 })];
+    assert.deepEqual(afterwards(page, without(page, 'a'), without(page, 'b')), []);
+    const long = [note('a', 'The report about the second quarter has to be sent to Ann before she leaves for her holidays in the mountains'),
+      note('b', 'The cat has to go to the vet before we leave, and somebody has to look after the plants in the garden', { x: 500 })];
+    assert.deepEqual(afterwards(long, without(long, 'a'), without(long, 'b')), []);
   });
 
   it('two copies of a template that are filled in do not bring the empty one back', () => {

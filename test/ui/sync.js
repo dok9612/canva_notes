@@ -713,10 +713,18 @@ async function putAway(t) {
   await closes();
   await t.sleep(300);
   t.check('and is not sent again when the window closes then', lasting(await puts('one')), JSON.stringify(await puts('one')));
+  // Seen again, it looks at once whether there is anything to save. Let it.
+  const line = page.waitForResponse((response) => response.url().endsWith('/api/events'));
   await hide(page, false);
+  await line;
+  await t.sleep(200);
   await type(' two');
-  await closes();
-  await hide(page);
+  // When a window closes, the browser says so and that it is hidden, in one go.
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
   await t.sleep(300);
   t.check('nor when it is hidden as it closes', lasting(await puts('two')), JSON.stringify(await puts('two')));
 

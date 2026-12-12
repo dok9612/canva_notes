@@ -9,7 +9,8 @@
 //   text, the same lines     mine stays, and theirs goes into a new box beside it that says
 //                            conflict=<id of the box>
 //   changed and deleted      the box stays, with the changed text
-// Two boxes can have the same text. If each side gave up one of them, one stays.
+// Two boxes can have the same text. If each side gave up one of them, one stays. And if each
+// side deleted another one of two versions of a note, both stay.
 import { TOP_GAP } from './util.js';
 
 const GAP = 24;        // between a box and the other version of it
@@ -33,16 +34,22 @@ const isBlank = (box) => box.type === 'text' && !box.text.trim();
  * @param {object[]} theirs  what it became elsewhere
  * @param {object[]} sure    the last version that both sides had for certain, where `base` is
  *                           partly a guess (see startOf in draft.js)
- * @returns {{ boxes: object[], conflicts: { id: string, kind: 'both'|'kept'|'back', copy?: string }[] }}
+ * @returns {{ boxes: object[], conflicts: { id: string, kind: 'both'|'kept'|'back'|'each', copy?: string }[] }}
  *   `conflicts` is what a person should hear about: 'both' = the text was changed on both
  *   sides and `copy` is the box with their version; 'kept' = changed here, deleted there;
- *   'back' = deleted here, changed there.
+ *   'back' = deleted here, changed there; 'each' = deleted here, and its other version there.
  */
 export function mergePages(base, mine, theirs, sure = base) {
   const result = mergeOnce(base, mine, theirs, sure);
+  // Merged as if it had not been in `base`, a box counts as added by the side that still has it.
+  const keeping = (...lost) => mergePages(base.filter((box) => !lost.includes(box)), mine, theirs, sure);
+  const pair = deletedInTurn(base, mine, theirs, result.boxes);
+  if (pair) {
+    const { boxes, conflicts } = keeping(...pair);
+    return { boxes, conflicts: [...conflicts, { id: pair[0].id, kind: 'each' }] };
+  }
   const lost = givenUpTwice(base, mine, theirs, result.boxes);
-  // Merged as if it had not been in `base`, it counts as added by the side that still has it.
-  return lost ? mergePages(base.filter((box) => box !== lost), mine, theirs, sure) : result;
+  return lost ? keeping(lost) : result;
 }
 
 function mergeOnce(base, mine, theirs, sure) {
@@ -87,6 +94,33 @@ function mergeOnce(base, mine, theirs, sure) {
     conflicts.push({ id, kind: 'both', copy });
   }
   return { boxes: order.map((id) => tidy(merged.get(id))), conflicts };
+}
+
+// Of two versions of a note, one side deleted the first and the other side the second, each
+// because there was another one. Returns both, the one that was deleted here first, if no version
+// of the note would be left.
+function deletedInTurn(base, mine, theirs, merged) {
+  const [m, t, now] = [mine, theirs, merged].map((boxes) => new Set(boxes.filter((box) => !isBlank(box)).map((box) => box.id)));
+  const gone = base.filter((box) => !now.has(box.id) && m.has(box.id) !== t.has(box.id));
+  for (const one of gone) {
+    const other = gone.find((box) => m.has(box.id) !== m.has(one.id) && contentOf(box) !== contentOf(one) && isVersion(one, box));
+    if (!other || merged.some((box) => isVersion(box, one) || isVersion(box, other))) continue;
+    return m.has(one.id) ? [other, one] : [one, other];
+  }
+  return undefined;
+}
+
+// One is marked as the other version of the other, or they have most of a longer text in common,
+// as a copy that was changed has. Two short notes ("Buy milk", "Buy bread") are just two notes.
+const ALIKE = 10; // words
+function isVersion(one, other) {
+  if (one.type === 'group' || other.type === 'group') return false;
+  if (one.extra?.includes(note(other.id)) || other.extra?.includes(note(one.id))) return true;
+  if (one.type !== 'text' || other.type !== 'text') return false;
+  const [a, b] = [one, other].map((box) => new Set(box.text.split(/\s+/).filter(Boolean)));
+  if (Math.min(a.size, b.size) < ALIKE) return false;
+  const both = [...a].filter((word) => b.has(word)).length;
+  return both >= ALIKE && both * 2 >= Math.max(a.size, b.size);
 }
 
 // A note and the other version of it can have the same text, and so can two notes. When one side
