@@ -340,7 +340,8 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   // ---------- addresses ----------
   const tall = box('# Top') + box('Further down', 'far', 1900, 2600);
   await fresh({ ...PAGES, 'DSA/Tall': tall });
-  const flashing = (id, p = page) => p.locator(`.box[data-id="${id}"]`).evaluate((el) => el.getAnimations().length > 0);
+  const flashing = (id, p = page) => p.locator(`.box[data-id="${id}"]`)
+    .evaluate((el) => [el, ...el.querySelectorAll(':scope > .box-bar')].every((part) => part.getAnimations().length > 0));
   const inView = (id) => page.locator(`.box[data-id="${id}"]`).evaluate((el) => {
     const r = el.getBoundingClientRect();
     const v = document.getElementById('scroller').getBoundingClientRect();
