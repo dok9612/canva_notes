@@ -217,8 +217,24 @@ function escapeUnknownTags(html) {
     (ALLOWED.has(tag.toLowerCase()) ? all : `&lt;${slash}${tag}`));
 }
 
+// An address without <> around it becomes a link, too. To find them, every place in a word is
+// tried: with a word of twenty thousand letters that took Safari ten seconds and more. In a word
+// longer than this, only the end is looked at. (In <> or as [text](address), an address that long
+// is still a link.)
+const LONGEST_WORD = 2000;
+function skipLongWords(linkify) {
+  const { test, matchAtStart } = linkify;
+  const isShort = (word) => word.length <= LONGEST_WORD;
+  linkify.test = (text) => text.split(/\s/).every(isShort) && test.call(linkify, text);
+  linkify.matchAtStart = (text) => {
+    const [word] = text.slice(0, LONGEST_WORD + 1).split(/\s/, 1);
+    return isShort(word) ? matchAtStart.call(linkify, text) : null;
+  };
+}
+
 function setup() {
   md = window.markdownit({ html: true, linkify: true, breaks: true });
+  skipLongWords(md.linkify);
   const esc = md.utils.escapeHtml;
 
   md.inline.ruler.before('escape', 'math', mathInline);

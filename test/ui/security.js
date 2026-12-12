@@ -31,6 +31,7 @@ run('security', {
     Code: box('a', 80, `\`\`\`ini\nsize = 1\n\`\`\`\n\n\`\`\`ini\n${LONG}\n\`\`\`\n\n\`\`\`php\n$${LONG} = 1;\n\`\`\`\n\n\`\`\`ini\n${'size = 1\n'.repeat(4000)}\`\`\``),
     Stars: box('a', 80, `\`\`\`ts\n${'*'.repeat(40000)}\n\`\`\``),
     Quotes: box('a', 80, `\`\`\`ini\n${'\\"'.repeat(40000)}\n\`\`\``),
+    Addresses: box('a', 80, `See http://notes.invalid/one and\n${'http://a.b/('.repeat(14000)}${'x'.repeat(2000)} www.example.org/two\nand www.example.org/three`),
     Clicks: Object.values(HARD).map((text, i) => box(`c${i}`, 80 + i * 150, text)).join(''),
     Links: box('a', 80, 'Go to [[A new idea]]'),
     Covers: box('a', 80, `A note
@@ -126,6 +127,9 @@ run('security', {
   check('…without colours, which other code still has', colours.join() === 'true,false,false,true', colours.join());
   await quick('code that is nothing but stars opens like any note', () => t.open('Stars'));
   await quick('…and so does code that is nothing but quotes', () => t.open('Quotes'));
+  await quick('a long word made of addresses opens like any note', () => t.open('Addresses'));
+  const links = await page.locator(t.boxSel('a')).locator('.md a').evaluateAll((all) => all.map((a) => a.textContent));
+  check('…with links for the others', links.join() === 'http://notes.invalid/one,www.example.org/three', links.join().slice(0, 200));
 
   // ---- notes that are hard to click into ----
   await t.open('Clicks');
