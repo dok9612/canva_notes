@@ -47,17 +47,27 @@ export function parsePage(content) {
       (current ? current.lines : loose).push(line.startsWith('\\<!-- box ') ? line.slice(1) : line);
     }
   }
+  // A box that has no id, or the id of a box before it (a copy made in another program), gets
+  // one that is the same every time the file is read, on every device: that is how a change
+  // made elsewhere finds the box it belongs to.
+  const taken = new Set(blocks.map(({ attrs }) => attrs.id));
+  const idLike = (name) => {
+    let id = name;
+    for (let n = 2; taken.has(id); n += 1) id = `${name}-${n}`;
+    taken.add(id);
+    return id;
+  };
   const boxes = [];
   const seen = new Set();
   const times = new Map();  // an id in the file -> how many boxes had it so far
   const groups = new Map(); // an id in the file -> the groups that have it
   const members = [];       // boxes that name a group
   const looseText = loose.join('\n').trim();
-  if (looseText) boxes.push({ id: newId(), type: 'text', x: 72, y: 64, w: 560, text: looseText });
+  if (looseText) boxes.push({ id: idLike('note'), type: 'text', x: 72, y: 64, w: 560, text: looseText });
   for (const { attrs, extra, lines } of blocks) {
     const text = lines.join('\n').replace(/^\n+/, '').replace(/\s+$/, '');
     const box = {
-      id: attrs.id && !seen.has(attrs.id) ? attrs.id : newId(),
+      id: attrs.id && !seen.has(attrs.id) ? attrs.id : idLike(attrs.id || 'box'),
       type: 'text',
       x: num(attrs.x, 72, 0), y: num(attrs.y, 64, TOP_GAP), w: num(attrs.w, 480, MIN_W), text,
     };
