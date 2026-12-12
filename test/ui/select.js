@@ -306,6 +306,8 @@ async function clicks(t) {
   for (const [times, want] of [['once', 'd'], ['again', '']]) {
     await page.keyboard.down('Meta');
     await passedOn();
+    // What the browser may send now that something else is under the pointer.
+    await page.locator('.box[data-id="d"] .box-body').dispatchEvent('pointerover', { bubbles: true, metaKey: false });
     await page.mouse.click(frame.x, frame.y);
     await page.keyboard.up('Meta');
     check(`…and it does not with the keyboard in the file, ${times}`, await h.selected() === want && await h.count() === '1', `${await h.selected()} / ${await h.count()}`);

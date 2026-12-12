@@ -161,9 +161,13 @@ export function reveal(rect) {
 // While one of them is down, embedded files let the pointer through to their box. Every event
 // says which keys are down, so a key let go in another window is noticed at the next move.
 const setPicking = (is) => surface.classList.toggle('picking', is);
-for (const type of ['keydown', 'keyup', 'pointermove', 'pointerover', 'pointerdown']) {
+for (const type of ['keydown', 'keyup', 'pointermove', 'pointerdown']) {
   window.addEventListener(type, (e) => setPicking(modified(e)), { capture: true, passive: true });
 }
+// The pointer goes into an embedded file without a move that shows here. (That no key is down
+// is not for this event to say: the browser also sends it by itself when what is under a still
+// pointer changes, and then does not know of keys that a program presses.)
+window.addEventListener('pointerover', (e) => { if (modified(e)) setPicking(true); }, { capture: true, passive: true });
 // An embedded file that has the keyboard passes this on (EMBED_HELPER in server.js).
 window.addEventListener('message', ({ data, source }) => {
   if (data?.canvasNotes !== 1 || typeof data.held !== 'boolean') return;
