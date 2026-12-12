@@ -46,6 +46,8 @@ export function mergePages(base, mine, theirs, sure = base) {
   const pair = deletedInTurn(base, mine, theirs, result.boxes);
   if (pair) {
     const { boxes, conflicts } = keeping(...pair);
+    const [one, two] = base.filter((box) => pair.includes(box)).map(({ id }) => boxes.findIndex((box) => box.id === id));
+    if (one > two) [boxes[one], boxes[two]] = [boxes[two], boxes[one]]; // in the order they had
     return { boxes, conflicts: [...conflicts, { id: pair[0].id, kind: 'each' }] };
   }
   const lost = givenUpTwice(base, mine, theirs, result.boxes);

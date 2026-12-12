@@ -265,6 +265,18 @@ async function conflicts(t) {
   await disagree(t, laptop, phone, 'Conflict');
   await label(laptop, 'Delete').click();
   t.check('“Delete” leaves the version that is in place', await t.until(() => /Meet on Monday on Monday/.test(t.read('Conflict')) && !/conflict=/.test(t.read('Conflict'))), t.read('Conflict'));
+
+  // The one device deletes the one version, and the other device the other one.
+  await disagree(t, laptop, phone, 'Conflict');
+  await phone.page.locator('.version-label').waitFor();
+  await laptop.offline(true);
+  await label(laptop, 'Delete').click();
+  await phone.boxMenu('a', 'Delete');
+  await t.until(() => !/ id=a /.test(t.read('Conflict')));
+  await laptop.offline(false);
+  t.check('two versions that were each deleted on another device are both back', await t.until(() => / id=a [^]*Monday[^]*conflict=a[^]*Friday/.test(t.read('Conflict'))), t.read('Conflict'));
+  t.check('on both devices', await t.until(async () => (await Promise.all([laptop, phone].map((d) => d.page.locator('.version-label').count()))).join() === '1,1' && await phone.text('a') === await laptop.text('a')));
+  t.check('and the person is told why', (await laptop.toasts()).some((text) => /Both are back/.test(text)), JSON.stringify(await laptop.toasts()));
   await Promise.all([laptop.close(), phone.close()]);
 }
 

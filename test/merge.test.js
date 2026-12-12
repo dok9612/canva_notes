@@ -312,7 +312,10 @@ describe('two boxes with the same text', () => {
     assert.deepEqual(afterwards(page, k, a), ['Else', 'Meet on Friday', 'Meet on Monday']);
     assert.deepEqual(merge(page, k, a).conflicts, [{ id: 'k', kind: 'each' }]);
     assert.deepEqual(merge(page, a, k).conflicts, [{ id: 'a', kind: 'each' }]);
-    assert.deepEqual(ids(merge(page, k, a).boxes), ['a', 'k', 'z'], 'where they were');
+    for (const id of ['k', '1']) { // whatever the other version is called
+      const named = page.map((b) => (b.id === 'k' ? { ...b, id } : b));
+      for (const [one, two] of [['a', id], [id, 'a']]) assert.deepEqual(ids(merge(named, without(named, one), without(named, two)).boxes), ['a', id, 'z']);
+    }
     assert.deepEqual(merge(page, k, a).boxes[1].extra, ['conflict=a'], 'and which is which');
     assert.deepEqual(merge(page, change(page, 'k', { text: ' ' }), a).conflicts, [{ id: 'k', kind: 'each' }], 'a note without text counts as deleted');
     assert.deepEqual(afterwards(page, k, without(page, 'a', 'k')), ['Else'], 'one side wanted none');
