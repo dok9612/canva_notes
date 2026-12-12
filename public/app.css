@@ -164,11 +164,10 @@ select { padding: 5px 8px; border: 1px solid var(--field); border-radius: 8px; b
 .page-link[aria-current="page"] { font-weight: 600; }
 .no-match { padding: 8px; color: var(--muted); }
 .sidebar-foot { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; border-top: 1px solid var(--line); }
-/* A long path is cut where it begins: the end tells one folder from another. */
-.vault {
-  flex: 1; min-width: 0; margin: 0; font-size: .8rem; color: var(--muted);
-  direction: rtl; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+/* A long path is cut before its last part: the name tells one folder from another. */
+.vault { flex: 1; display: flex; min-width: 0; margin: 0; font-size: .8rem; color: var(--muted); white-space: nowrap; }
+.vault > span { overflow: hidden; text-overflow: ellipsis; }
+.vault > :last-child { flex-shrink: 0; max-width: calc(100% - 1.8em); } /* "~…" is always there */
 
 .main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .topbar {

@@ -55,7 +55,8 @@ async function takeList(ticket, list) {
   taken = Math.max(taken, ticket);
   ({ tree, folders, pages: state.pages } = list);
   written = times;
-  $('vault-path').textContent = list.vault;
+  const parts = /^(.*?)([/\\]?[^/\\]*)$/.exec(list.vault); // the way to the notes folder, and its name
+  [...$('vault-path').children].forEach((el, i) => { el.textContent = parts[i + 1]; });
   $('vault-path').title = `Notes are saved in ${list.vault}`;
   sidebar.setTree(tree);
   trash.refresh();
