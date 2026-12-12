@@ -277,7 +277,8 @@ Some text.
 You can edit these files in another app while Canvas Notes is open. The page follows. A `.md` file
 without such comments opens as one text box.
 
-**Back up** this folder as you would any other.
+**Back up** this folder as you would any other. When you share your notes, or keep them in Git, leave
+`.canvas-notes` out: with it, somebody could sign in without the password.
 
 ## Options
 
@@ -296,9 +297,11 @@ without such comments opens as one text box.
 
 - Canvas Notes listens only on your own computer unless you change that, and it refuses requests that
   come from other websites.
-- Embedded HTML files run their scripts in a sandbox, without access to the app, to your notes or to
-  other files. They can reach the internet, as any web page can.
-- HTML inside a note is cleaned before it is shown.
+- Embedded HTML files run their scripts in a sandbox. They cannot read your notes, change anything or
+  act as the app. They can load scripts, styles and pictures that lie in the notes folder, and reach
+  the internet as any web page can. So embed only files you trust.
+- HTML inside a note is cleaned before it is shown. A picture from another website is loaded from
+  there, so its owner can see that the note was opened.
 - The app itself loads nothing from the internet, and sends nothing to anybody.
 - Deleted pages go to the trash. Saves are written to a new file first, so a crash does not leave half
   a note.
