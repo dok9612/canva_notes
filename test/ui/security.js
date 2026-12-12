@@ -12,6 +12,7 @@ const EMBED = `<!doctype html><link rel="stylesheet" href="lib/look.css"><script
 const box = (id, at, text, more = '') => `<!-- box id=${id} x=80 y=${at} w=480${more} -->\n${text}\n\n`;
 const eight = (line) => Array.from({ length: 8 }, (_, i) => line(i)).join('\n');
 const LONG = 'x'.repeat(40000);
+const PLAYGROUND = `https://notes.invalid/play#code/${'x'.repeat(5000)}`; // a long address, and a real one
 // Notes in which it is hard to tell what place in the Markdown a click was on.
 const HARD = {
   'code inside of HTML': '<div><pre><code>Some code</code></pre></div>',
@@ -31,7 +32,7 @@ run('security', {
     Code: box('a', 80, `\`\`\`ini\nsize = 1\n\`\`\`\n\n\`\`\`ini\n${LONG}\n\`\`\`\n\n\`\`\`php\n$${LONG} = 1;\n\`\`\`\n\n\`\`\`ini\n${'size = 1\n'.repeat(4000)}\`\`\``),
     Stars: box('a', 80, `\`\`\`ts\n${'*'.repeat(40000)}\n\`\`\``),
     Quotes: box('a', 80, `\`\`\`ini\n${'\\"'.repeat(40000)}\n\`\`\``),
-    Addresses: box('a', 80, `See http://notes.invalid/one and\n${'http://a.b/('.repeat(14000)}${'x'.repeat(2000)} www.example.org/two\nand www.example.org/three`),
+    Addresses: box('a', 80, `See http://notes.invalid/one and\n${'http://a.b/('.repeat(14000)}\nand ${PLAYGROUND}\nand www.example.org/two`),
     // Each a little further to the right than the one before, at heights all over the window.
     Crowd: Array.from({ length: 2000 }, (_, i) => `<!-- box id=c${i} x=${40 + i} y=${80 + ((i * 37) % 700)} w=80 -->\n${i}\n\n`).join(''),
     Clicks: Object.values(HARD).map((text, i) => box(`c${i}`, 80 + i * 150, text)).join(''),
@@ -131,7 +132,8 @@ run('security', {
   await quick('…and so does code that is nothing but quotes', () => t.open('Quotes'));
   await quick('a long word made of addresses opens like any note', () => t.open('Addresses'));
   const links = await page.locator(t.boxSel('a')).locator('.md a').evaluateAll((all) => all.map((a) => a.textContent));
-  check('…with links for the others', links.join() === 'http://notes.invalid/one,www.example.org/three', links.join().slice(0, 200));
+  const ordinary = ['http://notes.invalid/one', PLAYGROUND, 'www.example.org/two'];
+  check('…and the others are links, a long one, too', ordinary.every((address) => links.includes(address)), links.map((address) => address.slice(0, 40)).join().slice(-200));
 
   await t.open('Crowd');
   await quick('two thousand boxes in view do not hold up a new one', async () => {

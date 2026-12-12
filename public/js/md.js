@@ -227,18 +227,15 @@ function escapeUnknownTags(html) {
 }
 
 // An address without <> around it becomes a link, too. To find them, every place in a word is
-// tried: with a word of twenty thousand letters that took Safari ten seconds and more. In a word
-// longer than this, only the end is looked at. (In <> or as [text](address), an address that long
-// is still a link.)
-const LONGEST_WORD = 2000;
+// tried: with a word of twenty thousand letters, made of addresses, that took Safari ten seconds
+// and more. In a word of more than 2,000 letters only those are looked for that begin with http://
+// and the like, as a long address does that somebody copied, and not if five or more are in it.
+const LONG_WORD = /(?<!\S)\S{2001}/;
+const FULL_WORD = /^(?=\S{2001})(?:\S*?:\/\/){5}/;
 function skipLongWords(linkify) {
   const { test, matchAtStart } = linkify;
-  const isShort = (word) => word.length <= LONGEST_WORD;
-  linkify.test = (text) => text.split(/\s/).every(isShort) && test.call(linkify, text);
-  linkify.matchAtStart = (text) => {
-    const [word] = text.slice(0, LONGEST_WORD + 1).split(/\s/, 1);
-    return isShort(word) ? matchAtStart.call(linkify, text) : null;
-  };
+  linkify.test = (text) => !LONG_WORD.test(text) && test.call(linkify, text);
+  linkify.matchAtStart = (text) => (FULL_WORD.test(text) ? null : matchAtStart.call(linkify, text));
 }
 
 function setup() {
