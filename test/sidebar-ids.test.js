@@ -58,6 +58,9 @@ test('a link means the exact page, or else the nearest one of that name', async 
   assert.equal(find('BFS#How it works', 'DSA'), 'DSA/Graphs/BFS');
   assert.equal(find('Nowhere/Trees', 'DSA'), null, 'a link with a folder is a path');
   for (const nothing of ['', ' ', '?', '#Top', 'Tree']) assert.equal(find(nothing, 'DSA'), null);
+  const from = performance.now();
+  assert.equal(find(`BFS${'.'.repeat(100000)}x`, 'DSA'), null);
+  assert.ok(performance.now() - from < 2000, 'a link made to be slow');
 });
 
 test('when something goes away the page beside it comes next', async () => {

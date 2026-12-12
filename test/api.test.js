@@ -1975,6 +1975,7 @@ describe('texts made to be slow', () => {
         fs.writeFileSync(path.join(vault, 'Accents.md'), `a needle ${ACCENTS}\n`);
         fs.writeFileSync(path.join(vault, 'Blanks.md'), `[[Target]] [[a${' '.repeat(300000)}b]] [[ Target ]]`);
         fs.writeFileSync(path.join(vault, 'Brackets.md'), `[[Target]] ${'\\('.repeat(200000)} [[Target]]`);
+        fs.writeFileSync(path.join(vault, 'Names.md'), `[[Target]] [[a${ACCENTS}]] [[a${'.'.repeat(100000)}b]] [[Target]]`);
         for (const [name, piece] of Object.entries(EMBEDS)) fs.writeFileSync(path.join(vault, 'assets', `${name}.html`), piece.repeat(300000 / piece.length));
       },
     });
@@ -1995,6 +1996,7 @@ describe('texts made to be slow', () => {
     assert.equal((await quick('the rename', () => s.post('/api/page/rename', { from: 'Target', to: 'Goal' }))).status, 200);
     assert.equal(s.read('Blanks.md'), `[[Goal]] [[a${' '.repeat(300000)}b]] [[ Goal ]]`);
     assert.equal(s.read('Brackets.md'), `[[Goal]] ${'\\('.repeat(200000)} [[Goal]]`);
+    assert.equal(s.read('Names.md'), `[[Goal]] [[a${ACCENTS}]] [[a${'.'.repeat(100000)}b]] [[Goal]]`);
   });
 
   test('names with a heap of accents', async () => {
