@@ -194,9 +194,13 @@ On Windows and Linux, Cmd is Ctrl and Option is Alt.
 What you change on one device appears on the others within about a second, also on the same page.
 
 If the connection goes, keep writing on the page that is open. The browser keeps your changes and
-saves them when your computer can be reached again. If the same note was changed on another device
-meanwhile, nothing is lost: both versions are there side by side, and you choose. Opening the app or
-another page does need the connection: there is no offline mode.
+saves them when your computer can be reached again. (Clearing the browser's data before that would
+delete them.) Opening the app or another page does need the connection: there is no offline mode.
+
+If two devices changed different notes, or different lines of one note, the changes simply come
+together. If they changed the same line, the second version appears beside the note as **Other
+version**: use it, keep both, or delete it. A page that was deleted on one device while you were
+writing on it on another comes back with what you wrote.
 
 ## Import and export
 
