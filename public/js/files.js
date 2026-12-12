@@ -101,7 +101,7 @@ window.addEventListener('drop', (e) => {
   if (!md.trim()) return;
   if (editor) {
     editor.caretAt(e.clientX, e.clientY);
-    editor.insert(md);
+    editor.insert(md, text);
     return;
   }
   commitEditing();

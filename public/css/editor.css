@@ -1,1 +1,194 @@
-/* Editing a text box. */
+/* ---------- code blocks of the rendered note ---------- */
+/* The same sizes as below, in the editor, so that nothing moves when a box is clicked. */
+.md pre { font: 13px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; padding: 12px 14px; color: var(--text); }
+.md .codeblock-head { box-sizing: border-box; min-height: 33px; padding-block: 4px; line-height: 16px; }
+.md .copy-btn { line-height: 16px; }
+.md .codeblock-body { display: flex; }
+.md .codeblock-body pre { flex: 1; min-width: 0; }
+.md .code-numbers { display: none; }
+.numbered-code .md .code-numbers {
+  display: block; box-sizing: border-box; flex: none; width: calc(var(--digits) * 1ch + 26px); padding: 12px 16px 12px 0;
+  font: 13px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre; text-align: end;
+  color: color-mix(in srgb, var(--muted) 70%, transparent); cursor: text; -webkit-user-select: none; user-select: none;
+}
+.numbered-code .md .codeblock-body pre { padding-inline-start: 0; }
+/* A quote is as high as its text, and nothing keeps a distance below the end of the note. */
+.md blockquote > :last-child, .md > :is(.codeblock, .table-wrap, .math-block):last-child { margin-block-end: 0; }
+
+/* ---------- the editor ---------- */
+/* Editing a text box. The editor looks like the note it edits: same fonts, sizes and places.
+   look.js says what every line is; the numbers here are those of the rendered note (app.css).
+   CodeMirror brings styles of its own, so the rules for its parts begin with ".box .cm-editor". */
+
+.box-text.editing > .box-body { padding: 0; }
+.box .cm-editor { outline: none; cursor: text; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.box .cm-editor .cm-scroller { font: inherit; line-height: inherit; overflow: visible; }
+.box .cm-editor .cm-content {
+  padding: 6px 12px; font: inherit; caret-color: var(--text); white-space: pre-wrap; overflow-wrap: break-word; word-break: normal;
+}
+.box .cm-editor .cm-placeholder { color: var(--muted); }
+
+/* ---------- lines of text ---------- */
+.box .cm-editor .cm-line { padding: var(--gap, 0) 0 0; }
+.box .cm-editor .blank { line-height: var(--h); }
+.box .cm-editor .inset { padding-inline-start: var(--in); text-indent: calc(-1 * var(--in)); }
+/* List markers and ">" stand where the rendered note has its bullets, in front of the text. */
+.cm-editor .lead {
+  display: inline-block; box-sizing: border-box; min-width: var(--in); padding-inline-end: .3rem;
+  text-align: end; text-indent: 0; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.cm-editor .lead.task { padding-inline-end: 0; letter-spacing: -.04em; }
+.cm-editor .quoted .lead { padding-inline-end: 0; }
+.cm-editor .quoted { color: var(--muted); }
+.cm-editor .done { color: var(--muted); text-decoration: line-through; }
+.cm-editor .h1, .cm-editor .h2, .cm-editor .h3, .cm-editor .h4, .cm-editor .h5, .cm-editor .h6 { line-height: 1.3; font-weight: 650; }
+.cm-editor .h1 { font-size: 1.7em; } .cm-editor .h2 { font-size: 1.4em; } .cm-editor .h3 { font-size: 1.2em; }
+.cm-editor .h4 { font-size: 1.05em; } .cm-editor .h5, .cm-editor .h6 { color: var(--muted); }
+.cm-editor .rule { background: linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; color: var(--muted); }
+.box .cm-editor .table-row { font: 13px/22.8px var(--mono); padding-block: 6.5px; }
+.box .cm-editor .table-rule { font: 7px/10px var(--mono); color: var(--muted); }
+.box .cm-editor .math-line { font: 13px/1.6 var(--mono); }
+
+.cm-editor .md-strong { font-weight: 700; }
+.cm-editor .md-em { font-style: italic; }
+.cm-editor .math-line .md-em { font-style: normal; }
+.cm-editor .md-strike { text-decoration: line-through; }
+.cm-editor .md-link, .cm-editor .md-wiki { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.cm-editor .md-wiki { text-decoration-style: dotted; }
+.cm-editor .md-url { color: var(--muted); text-decoration: none; }
+.cm-editor .md-code, .cm-editor .md-math { font-family: var(--mono); font-size: .88em; }
+.cm-editor .md-code { border-radius: 4px; background: var(--code); box-shadow: 0 0 0 1px var(--line); }
+.cm-editor .md-highlight:not(.md-mark) { background: color-mix(in srgb, #ffd43b 55%, transparent); }
+.cm-editor .md-mark { color: color-mix(in srgb, var(--muted) 75%, transparent); font-weight: 400; text-decoration: none; }
+.tok-escape { color: var(--tok-number); }
+
+/* ---------- code blocks ---------- */
+.cm-editor .code-room { padding: var(--gap, 0) 0 0 var(--in, 0); }
+.cm-editor .code-room[data-marker] { position: relative; }
+.cm-editor .code-room[data-marker]::before {
+  content: attr(data-marker); position: absolute; inset-inline-end: calc(100% - var(--in)); padding-inline-end: .3rem;
+  line-height: 33px; white-space: pre; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.cm-editor .code-frame { border: 1px solid var(--line); border-radius: 10px; overflow: clip; background: var(--code); }
+.box .cm-editor .code-head {
+  position: relative; padding: 0 12px; font: 12px/32px var(--mono); color: var(--muted);
+  background: var(--panel); border-block-end: 1px solid var(--line);
+}
+.cm-editor .code-head .md-word { color: var(--text); }
+.cm-editor .code-scroll { overflow: auto hidden; overscroll-behavior-x: contain; }
+.cm-editor .code-sheet { box-sizing: border-box; width: max-content; min-width: 100%; padding-block-start: 12px; }
+.box .cm-editor .code-line {
+  --gutter: 14px; --guide: color-mix(in srgb, var(--text) 11%, transparent);
+  font: 13px/1.55 var(--mono); white-space: pre; padding: 0 14px 0 var(--gutter);
+  background: repeating-linear-gradient(to right, var(--guide) 0 1px, transparent 1px calc(var(--unit) * 1ch))
+    content-box 0 0 / calc(var(--guides, 0) * var(--unit) * 1ch) 100% no-repeat;
+}
+.box .cm-editor .code-line.active { background-color: color-mix(in srgb, var(--text) 6%, transparent); background-clip: border-box; }
+.numbered-code .box .cm-editor .code-line { --gutter: calc(var(--digits) * 1ch + 26px); }
+.numbered-code .cm-editor .code-line::before {
+  content: attr(data-n); float: left; position: sticky; left: 0; z-index: 1; box-sizing: border-box;
+  width: var(--gutter); margin-inline-start: calc(-1 * var(--gutter)); padding-inline-end: 16px;
+  text-align: end; color: color-mix(in srgb, var(--muted) 70%, transparent); background: var(--code);
+  -webkit-user-select: none; user-select: none; pointer-events: none;
+}
+.numbered-code .cm-editor .code-line.active::before { color: var(--text); background: color-mix(in srgb, var(--text) 6%, var(--code)); }
+.cm-editor .unclosed .code-sheet { padding-block-end: 12px; }
+/* The closing fence takes the place of the empty space below the code. */
+.box .cm-editor .code-foot { padding: 0 12px; font: 8px/12px var(--mono); letter-spacing: 1px; color: var(--muted); }
+.cm-editor .code-line .md-code { all: unset; }
+
+/* The language, at the right end of the first line, where the rendered note has "Copy". */
+.cm-editor .code-lang {
+  position: absolute; inset-block: 3px; inset-inline-end: 4px; padding: 0 22px 0 8px; border: 0; border-radius: 6px;
+  font: 12px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--muted); cursor: pointer; background: transparent;
+}
+.cm-editor .code-lang::after {
+  content: ""; position: absolute; inset-inline-end: 9px; top: calc(50% - 4px); width: 5px; height: 5px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg;
+}
+.cm-editor .code-lang:hover, .cm-editor .code-lang[aria-expanded=true] { color: var(--text); background: var(--soft); }
+.cm-editor .code-lang:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; color: var(--text); }
+
+/* What belongs to the cursor: brackets, the same word elsewhere, further cursors, where a drop goes. */
+.box .cm-editor .cm-dropCursor { border-inline-start: 2px solid var(--accent); }
+.box .cm-editor .cm-selectionMatch, .box .cm-editor .cm-matchingBracket, .box .cm-editor .cm-nonmatchingBracket { background: none; color: inherit; }
+.box .cm-editor .code-line .cm-selectionMatch { background: color-mix(in srgb, var(--accent) 24%, transparent); border-radius: 2px; }
+.box .cm-editor .code-line .cm-matchingBracket { background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 2px; }
+.box .cm-editor .code-line .cm-nonmatchingBracket { color: var(--danger); }
+.cm-editor .extra-selection { background: Highlight; }
+.cm-editor .extra-cursor {
+  display: inline-block; width: 0; height: 1.2em; vertical-align: text-bottom; box-shadow: 0 0 0 .75px var(--text);
+  animation: extra-cursor 1.1s steps(1) infinite;
+}
+@keyframes extra-cursor { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cm-editor .extra-cursor { animation: none; } }
+.box .cm-editor .cm-snippetField { background: color-mix(in srgb, var(--accent) 18%, transparent); border-radius: 2px; }
+.box .cm-editor .cm-snippetFieldPosition { border-color: var(--accent); }
+
+/* ---------- suggestions ---------- */
+/* They live in the page, not in the box: no box covers them or cuts them off. */
+.editor-popups { position: fixed; z-index: 50; }
+.cm-tooltip.suggestions {
+  padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text);
+  box-shadow: 0 8px 28px rgb(0 0 0 / .28); overflow: hidden;
+}
+.cm-tooltip.cm-tooltip-autocomplete.suggestions > ul {
+  min-width: 240px; max-width: min(480px, 94vw); max-height: min(268px, 45vh); scrollbar-width: thin;
+  font: 13px/20px ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+.cm-tooltip.cm-tooltip-autocomplete.suggestions > ul > li { display: flex; align-items: center; gap: 8px; padding: 3px 8px 3px 4px; border-radius: 6px; line-height: 20px; }
+.cm-tooltip.cm-tooltip-autocomplete.suggestions > ul > li[aria-selected] { background: var(--soft); color: var(--text); }
+.suggestions .cm-completionMatchedText { text-decoration: none; color: var(--accent); font-weight: 600; }
+.suggestions .cm-completionDetail {
+  flex: 0 1 auto; min-width: 0; margin: 0 0 0 auto; padding-inline-start: 18px; overflow: hidden; text-overflow: ellipsis;
+  font-style: normal; font-size: 12px; color: var(--muted);
+}
+.sign {
+  --sign: var(--muted); flex: none; width: 18px; height: 18px; border-radius: 5px; font-size: 11px; line-height: 18px; text-align: center;
+  color: var(--sign); background: color-mix(in srgb, var(--sign) 15%, transparent);
+}
+.sign-keyword { --sign: var(--tok-keyword); }
+.sign-function, .sign-method { --sign: var(--tok-title); }
+.sign-class, .sign-type, .sign-constant { --sign: var(--tok-number); }
+.sign-variable, .sign-parameter, .sign-property { --sign: var(--tok-attr); }
+.sign-snippet, .sign-language, .sign-page, .sign-module { --sign: var(--accent); }
+
+/* ---------- the list of languages ---------- */
+.lang-picker {
+  box-sizing: border-box; width: 230px; padding: 6px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg); color: var(--text); box-shadow: 0 8px 28px rgb(0 0 0 / .28);
+}
+.lang-picker input {
+  box-sizing: border-box; width: 100%; padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); outline-offset: 0;
+}
+.lang-picker ul { margin: 6px 0 0; padding: 0; max-height: min(264px, 45vh); overflow: auto; overscroll-behavior: contain; list-style: none; scrollbar-width: thin; }
+.lang-picker li { padding: 5px 10px; border-radius: 6px; line-height: 20px; cursor: pointer; }
+.lang-picker li:hover { background: var(--panel); }
+.lang-picker li[aria-selected=true] { background: var(--soft); }
+.lang-picker li.current::after { content: "\2713"; float: inline-end; color: var(--accent); }
+.lang-picker li.none { color: var(--muted); cursor: default; background: none; }
+@supports (position-area: block-end) {
+  .lang-picker:not(.js-pos) {
+    inset: auto; margin: 4px 0; position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+.lang-picker.js-pos { position: fixed; inset: auto; margin: 0; }
+/* Room for a finger; and where the keyboard takes half of the screen, the list is at the top. */
+@media (pointer: coarse) {
+  .cm-tooltip.cm-tooltip-autocomplete.suggestions > ul > li { padding-block: 9px; }
+  .lang-picker li { padding-block: 11px; }
+  .lang-picker input { font-size: 16px; padding-block: 9px; }
+  .cm-editor .code-lang { padding-inline: 18px 28px; }
+  .cm-editor .code-lang::after { inset-inline-end: 13px; }
+  /* The first line of a block is as high as the button to copy it. */
+  .md .codeblock-head { padding-block: 0; }
+  .box .cm-editor .code-head { line-height: 44px; }
+  .cm-editor .code-room[data-marker]::before { line-height: 45px; }
+}
+@media (pointer: coarse) and (max-width: 640px) {
+  .lang-picker, .lang-picker:not(.js-pos) {
+    position: fixed; position-area: none; inset: calc(8px + env(safe-area-inset-top, 0px) + var(--app-top, 0px)) 8px auto; width: auto; margin: 0;
+  }
+  .lang-picker ul { max-height: 34vh; }
+}

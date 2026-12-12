@@ -588,6 +588,3 @@ scroller.addEventListener('scroll', placeSoon, { passive: true });
 new ResizeObserver(refresh).observe(scroller);
 // The end of a drag, also of one that was called off.
 new MutationObserver(placeSoon).observe(surface, { attributes: true, attributeFilter: ['class'] });
-
-// Lines that keep their width on screen (select.css) need the canvas zoom.
-on('zoom', (z) => surface.style.setProperty('--zoom', z));

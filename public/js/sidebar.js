@@ -1,551 +1,407 @@
-// The sidebar: the tree of folders and pages, the search box above it and the
-// "Move to…" folder picker. This module draws and listens; the work itself
-// (creating, renaming, moving, deleting) is done by the `ops` that app.js hands in.
-import { api } from './api.js';
+// The sidebar's list of pages and folders: drawing it, its menus, renaming in place, and
+// moving around in it with the keyboard. It only shows and asks. The work itself (creating,
+// renaming, moving, deleting) is done by the `ops` that pages.js hands in.
+import { $, clamp } from './core.js';
+import { createMenu } from './menu.js';
+import {
+  MAX_DEPTH, bestMatch, childrenOf, depthOf, filterTree, folderOf, foldersAround, idAfter, isInside, nameOf, pageHash,
+  plainName, sameNode, wordsOf,
+} from './sidebar/ids.js';
+import { isShown, make } from './sidebar/dom.js';
+import { listKeys } from './sidebar/keys.js';
+import { enableDrag } from './sidebar/drag.js';
+import { enableSearch } from './sidebar/search.js';
+import { hasElsewhere, pickFolder } from './sidebar/folder-picker.js';
 
-// ---------- page ids ----------
-// A page id is its path in the notes folder without ".md": "DSA/Binary Search".
-export const folderOf = (id) => (id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '');
-export const nameOf = (id) => id.slice(id.lastIndexOf('/') + 1);
-export const joinId = (folder, name) => (folder ? `${folder}/${name}` : name);
-export const pageHash = (id, box) => `#/page/${encodeURIComponent(id)}${box ? `&box=${encodeURIComponent(box)}` : ''}`;
+export * from './sidebar/ids.js';
 
-/** The page (and box) an address like "#/page/DSA%2FTrees&box=ab12" points at. */
-export function parseHash(hash) {
-  const m = /^#\/page\/([^&]+)(?:&box=([^&]*))?/.exec(hash);
-  if (!m) return null;
-  try { return { id: decodeURIComponent(m[1]), box: m[2] ? decodeURIComponent(m[2]) : null }; } catch { return null; }
+/** Other modules add to the menu of a page or a folder by pushing a function
+ *  (id) => [menu items]. They go just above Delete. */
+export const pageMenuParts = [];
+export const folderMenuParts = [];
+
+const CHEVRON = '<svg class="chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const keyOf = (node) => (node.type === 'folder' ? `${node.id}/` : node.id);
+const keysIn = (nodes) => nodes.flatMap((n) => (n.type === 'folder' ? [keyOf(n), ...keysIn(n.children)] : keyOf(n)));
+// A page that was only written to looks the same in the list.
+const looks = (tree) => JSON.stringify(tree, (key, value) => (key === 'mtime' ? undefined : value));
+
+// ---------- which folders are closed (remembered in this browser) ----------
+const CLOSED_KEY = 'canvas-notes:closed-folders';
+function closedFolders() {
+  try { return new Set(JSON.parse(localStorage.getItem(CLOSED_KEY))); } catch { return new Set(); }
 }
-
-/** The children of a folder ("" is the top level), or null when there is no such folder. */
-export function childrenOf(tree, folder) {
-  let nodes = tree;
-  let path = '';
-  for (const part of folder ? folder.split('/') : []) {
-    path = joinId(path, part);
-    const next = nodes.find((n) => n.type === 'folder' && n.id === path);
-    if (!next) return null;
-    nodes = next.children || [];
-  }
-  return nodes;
+// Other windows share the list, so it is read again for every change to it.
+function rememberClosed(change) {
+  try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...change(closedFolders())])); } catch { /* private mode: not remembered */ }
 }
-
-/** How a child is written in an order list: a folder ends in "/". */
-export const orderName = (node) => (node.type === 'folder' ? `${node.name}/` : node.name);
-
-export function countPages(nodes) {
-  let n = 0;
-  for (const node of nodes || []) n += node.type === 'folder' ? countPages(node.children) : 1;
-  return n;
-}
-
-const COLLAPSED_KEY = 'canvas-notes:collapsed';
-const MAX_DEPTH = 3; // folders nest this deep and no deeper
-const CHEVRON = '<svg class="chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const plainClick = (e) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 
 /**
- * @param {{ops: object, createMenu: Function, announce: (text: string) => void, current: () => string|null}} config
+ * @param {{ current: () => string|null, ops: {
+ *   newPage(folder: string): void, newFolder(parent: string): void, duplicate(id: string): void,
+ *   rename(node: object, name: string): Promise<void>, remove(node: object): void,
+ *   move(node: object, folder: string, index?: number): void, shift(node: object, by: number): void,
+ *   open(id: string, spot?: object): void, leave(back?: boolean): void }}} config
  */
-export function createSidebar({ ops, createMenu, announce, current }) {
-  const $ = (id) => document.getElementById(id);
+export function createSidebar({ current, ops }) {
   const list = $('page-list');
   const filter = $('page-filter');
   const nav = list.closest('nav');
-  const hitsEl = $('search-results');
-  const hitsList = $('search-list');
-  const picker = $('folder-picker');
 
-  let tree = [];
-  let pages = [];
-  let folders = [];
-  let shape = '';      // what is drawn, so a refresh that changes nothing costs nothing
-  let stale = false;   // a redraw is waiting for a drag or an inline rename to finish
-  let drag = null;     // { id } while a page is being dragged
-  let renaming = null;
-  let groupIds = 0;
+  // A row is { node, el, line, main, label, menu, group, open }: its <li>, the strip that
+  // is seen as the row, the link or button in it, the text in that, and for a folder the
+  // list inside it. Rows live as long as their page or folder, so that a change made
+  // elsewhere does not disturb the focus, the scroll position or anything in progress.
+  const rows = new Map();          // key of a node -> row
+  const byLine = new WeakMap();    // the strip -> row
+  const rowOf = (el) => byLine.get(el?.closest('.page-item, .folder-row'));
+  const folderRow = (id) => rows.get(`${id}/`);
 
-  // ---------- which folders are closed (remembered in this browser) ----------
-  const collapsed = new Set();
-  try {
-    for (const id of JSON.parse(localStorage.getItem(COLLAPSED_KEY)) || []) if (typeof id === 'string') collapsed.add(id);
-  } catch { /* nothing remembered */ }
-  function rememberCollapsed() {
-    try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed].filter((id) => folders.includes(id)))); } catch { /* private mode */ }
-  }
-
-  const query = () => filter.value.normalize('NFC').trim().toLowerCase();
-  const pageItem = (id) => [...list.querySelectorAll('.page-item')].find((el) => el.dataset.id === id);
-  const folderItem = (id) => [...list.querySelectorAll('.folder-item')].find((el) => el.dataset.folder === id);
+  let tree = [];       // what is drawn
+  let latest = null;   // a newer tree, waiting for a menu, a drag or a rename to be over
+  let stop = null;     // the row that Tab goes to
+  let renaming = null; // { node, input } while a name is being edited
+  let groups = 0;
 
   // ---------- drawing ----------
-  function render() {
-    if (drag || renaming) { stale = true; return; }
-    stale = false;
-    const focus = focusKey();
-    const text = query();
-    list.replaceChildren(...rows(tree, text, false));
-    if (!list.children.length && (pages.length || folders.length)) {
-      const none = document.createElement('li');
-      none.className = 'no-match';
-      none.textContent = 'No page or folder has that name.';
-      list.append(none);
+  function makeRow(node) {
+    const isFolder = node.type === 'folder';
+    const el = make('li', isFolder ? 'folder-item' : 'page-item');
+    const main = isFolder ? make('button', 'folder-toggle') : make('a', 'page-link');
+    const label = make('span', 'row-name');
+    const menu = createMenu({ label: '', items: () => menuOf(row.node) });
+    const row = { node, el, line: isFolder ? make('div', 'folder-row') : el, main, label, menu, group: null, open: true };
+    if (isFolder) {
+      row.open = !closedFolders().has(node.id);
+      row.group = make('ul', 'folder-children');
+      row.group.id = `folder-${groups += 1}`;
+      main.innerHTML = CHEVRON;
+      main.setAttribute('aria-controls', row.group.id);
+      // A search shows everything it finds open; what is closed then is not remembered.
+      main.addEventListener('click', () => setOpen(row, row.group.hidden, !searching()));
+      el.append(row.line, row.group);
     }
-    restoreFocus(focus);
+    main.append(label);
+    main.tabIndex = menu.trigger.tabIndex = -1;
+    row.line.append(main, ...menu.nodes);
+    row.line.addEventListener('contextmenu', (e) => { e.preventDefault(); menu.openAt(e.clientX, e.clientY); });
+    byLine.set(row.line, row);
+    return row;
   }
 
-  // With a filter, a folder shows when its name matches (then with everything in it)
-  // or when something inside it matches.
-  function rows(nodes, text, all) {
-    const out = [];
-    for (const node of nodes) {
-      const hit = Boolean(text) && (text.includes('/') ? node.id : node.name).toLowerCase().includes(text);
-      if (node.type === 'folder') {
-        const kids = rows(node.children || [], text, all || hit);
-        if (text && !all && !hit && !kids.length) continue;
-        out.push(folderRow(node, kids, Boolean(text)));
-      } else if (!text || all || hit) {
-        out.push(pageRow(node));
+  function showNode(node) {
+    const row = rows.get(keyOf(node)) || makeRow(node);
+    rows.set(keyOf(node), row);
+    row.node = node;
+    if (row.label.textContent !== node.name) {
+      row.label.textContent = node.name;
+      row.menu.trigger.setAttribute('aria-label', `Actions for ${row.group ? 'the folder ' : ''}${node.name}`);
+    }
+    if (row.group) {
+      row.el.dataset.folder = node.id;
+      row.group.setAttribute('aria-label', node.name);
+      row.group.style.setProperty('--depth', depthOf(node.id));
+      showOpen(row, row.open || searching());
+      fill(row.group, node.children);
+    } else {
+      row.el.dataset.id = node.id;
+      row.main.setAttribute('href', pageHash(node.id));
+    }
+    return row.el;
+  }
+
+  // Make a list hold exactly these, moving as little as possible.
+  function fill(group, nodes) {
+    const items = nodes.map(showNode);
+    if (!items.length && group !== list) items.push(group.querySelector(':scope > .folder-empty') || make('li', 'folder-empty', 'No pages here yet'));
+    const keep = new Set(items);
+    for (const el of [...group.children]) if (!keep.has(el)) el.remove();
+    items.forEach((el, i) => {
+      const there = group.children[i] || null;
+      if (there === el) return;
+      // moveBefore() leaves the focus in what it moves; not every browser has it yet.
+      if (group.moveBefore && el.isConnected && group.isConnected) group.moveBefore(el, there);
+      else group.insertBefore(el, there);
+    });
+  }
+
+  const searching = () => wordsOf(filter.value).length > 0;
+  const busy = () => Boolean(renaming) || drag.active() || Boolean(list.querySelector(':popover-open'));
+
+  function draw() {
+    if (busy()) return;
+    if (latest) {
+      tree = latest;
+      latest = null;
+      const there = new Set(keysIn(tree));
+      for (const key of rows.keys()) if (!there.has(key)) rows.delete(key);
+    }
+    const focused = list.contains(document.activeElement) ? document.activeElement : null;
+    const place = focused ? shownRows().findIndex((row) => row.line.contains(focused)) : -1;
+
+    const words = wordsOf(filter.value);
+    const found = words.length ? filterTree(tree, words) : tree;
+    fill(list, found);
+    list.classList.toggle('has-folders', tree.some((n) => n.type === 'folder'));
+    const best = words.length ? bestMatch(found, words) : null;
+    for (const row of rows.values()) row.line.classList.toggle('best-match', row.node === best);
+    markCurrent();
+
+    if (focused && document.activeElement !== focused) {
+      // It was moved, or it is gone and the row that took its place gets the focus.
+      focused.focus({ preventScroll: true });
+      if (document.activeElement !== focused) {
+        const now = shownRows();
+        (now[clamp(place, 0, now.length - 1)]?.main || filter).focus({ preventScroll: true });
       }
     }
-    return out;
   }
+  // What had to wait is drawn when the menu that was in the way closes.
+  list.addEventListener('toggle', (e) => { if (e.newState === 'closed' && latest) draw(); }, true);
 
-  function pageRow(node) {
-    const item = document.createElement('li');
-    item.className = 'page-item';
-    item.dataset.id = node.id;
-    item.draggable = true;
-    const link = document.createElement('a');
-    link.className = 'page-link';
-    link.href = pageHash(node.id);
-    link.textContent = node.name;
-    if (node.id === current()) link.setAttribute('aria-current', 'page');
-    const menu = createMenu({ label: `Actions for ${node.name}`, items: () => pageMenu(node) });
-    item.append(link, ...menu.nodes);
-    item.addEventListener('contextmenu', (e) => { e.preventDefault(); menu.openAt(e.clientX, e.clientY); });
-    return item;
-  }
+  const shownRows = () => [...list.querySelectorAll('.page-item, .folder-row')].filter(isShown).map(rowOf);
 
-  function folderRow(node, kids, forcedOpen) {
-    const open = forcedOpen || !collapsed.has(node.id);
-    const item = document.createElement('li');
-    item.className = 'folder-item';
-    item.dataset.folder = node.id;
-
-    const row = document.createElement('div');
-    row.className = 'folder-row';
-    const group = document.createElement('ul');
-    group.className = 'folder-children';
-    group.id = `folder-group-${++groupIds}`;
-    group.setAttribute('aria-label', `Pages in ${node.name}`);
-    group.hidden = !open;
-
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'folder-toggle';
-    toggle.setAttribute('aria-expanded', String(open));
-    toggle.setAttribute('aria-controls', group.id);
-    toggle.innerHTML = CHEVRON;
-    const label = document.createElement('span');
-    label.className = 'folder-name';
-    label.textContent = node.name;
-    toggle.append(label);
-    toggle.addEventListener('click', () => setOpen(item, toggle.getAttribute('aria-expanded') !== 'true'));
-
-    const menu = createMenu({ label: `Actions for the folder ${node.name}`, items: () => folderMenu(node) });
-    row.append(toggle, ...menu.nodes);
-    row.addEventListener('contextmenu', (e) => { e.preventDefault(); menu.openAt(e.clientX, e.clientY); });
-
-    if (kids.length) {
-      group.append(...kids);
-    } else {
-      const empty = document.createElement('li');
-      empty.className = 'folder-empty';
-      empty.textContent = 'No pages here yet';
-      group.append(empty);
+  function markCurrent() {
+    const id = current();
+    for (const { node, main, line } of rows.values()) {
+      if (node.type === 'folder') line.classList.toggle('has-current', Boolean(id) && isInside(id, node.id));
+      else if (node.id === id) main.setAttribute('aria-current', 'page');
+      else main.removeAttribute('aria-current');
     }
-    const here = current();
-    if (here && here.startsWith(`${node.id}/`)) row.classList.add('has-current');
-    item.append(row, group);
-    return item;
+    // One row at a time is a stop for the Tab key; the arrow keys go to the others.
+    if (list.contains(document.activeElement) && stop && isShown(stop.line)) return;
+    const shown = shownRows();
+    setStop(shown.find(({ node }) => node.id === id && node.type === 'page')
+      || shown.findLast(({ line }) => line.classList.contains('has-current')) || shown[0]);
   }
 
-  /** Open or close a folder in place (no redraw, so focus and a drag in progress survive). */
-  function setOpen(item, open) {
-    const id = item.dataset.folder;
-    item.querySelector(':scope > .folder-row > .folder-toggle').setAttribute('aria-expanded', String(open));
-    item.querySelector(':scope > .folder-children').hidden = !open;
-    if (query()) return; // while filtering, everything is shown open; nothing to remember
-    if (open) collapsed.delete(id); else collapsed.add(id);
-    rememberCollapsed();
+  function setStop(row) {
+    if (stop) stop.main.tabIndex = stop.menu.trigger.tabIndex = -1;
+    stop = row || null;
+    if (stop) stop.main.tabIndex = stop.menu.trigger.tabIndex = 0;
+  }
+  list.addEventListener('focusin', (e) => { const row = rowOf(e.target); if (row) setStop(row); });
+
+  // ---------- opening and closing folders ----------
+  function showOpen(row, open) {
+    row.group.hidden = !open;
+    row.main.setAttribute('aria-expanded', String(open));
   }
 
-  // Keep the keyboard where it was across a redraw.
-  function focusKey() {
-    const el = document.activeElement;
-    const item = el && list.contains(el) ? el.closest('.page-item, .folder-item') : null;
-    if (!item) return null;
-    return { page: item.dataset.id, folder: item.dataset.folder, menu: el.classList.contains('menu-trigger') };
+  function setOpen(row, open, remember = true) {
+    showOpen(row, open);
+    if (!remember) return;
+    row.open = open;
+    rememberClosed((all) => {
+      if (open) all.delete(row.node.id); else all.add(row.node.id);
+      return [...all].filter((id) => folderRow(id));
+    });
   }
-  function restoreFocus(key) {
-    if (!key) return;
-    const item = key.page !== undefined ? pageItem(key.page) : folderItem(key.folder);
-    const target = key.menu ? ':scope > .menu-trigger, :scope > .folder-row > .menu-trigger'
-      : ':scope > .page-link, :scope > .folder-row > .folder-toggle';
-    item?.querySelector(target)?.focus({ preventScroll: true });
+
+  function openAround(id) {
+    for (const row of foldersAround(id).map(folderRow)) if (row && !row.open) setOpen(row, true);
+  }
+
+  function bringIntoView({ line }) {
+    const view = nav.getBoundingClientRect();
+    const r = line.getBoundingClientRect();
+    nav.scrollTop += Math.min(0, r.top - view.top) + Math.max(0, r.bottom - view.bottom);
   }
 
   // ---------- menus ----------
-  const siblingsOf = (node) => childrenOf(tree, folderOf(node.id)) || [];
-  const indexIn = (siblings, node) => siblings.findIndex((n) => n.type === node.type && n.id === node.id);
+  const menuOf = (node) => (node.type === 'folder' ? folderMenu : pageMenu)(node);
 
-  function pageMenu(node) {
-    const siblings = siblingsOf(node);
-    const i = indexIn(siblings, node);
+  const moveItems = (node) => {
+    const siblings = childrenOf(tree, folderOf(node.id)) || [];
+    const at = siblings.findIndex((n) => sameNode(n, node));
     return [
-      { label: 'Rename', action: () => ops.renamePage(node.id) },
-      { label: 'Duplicate', action: () => ops.duplicatePage(node.id) },
-      { label: 'Move to…', disabled: !folders.length, action: async () => {
-        const to = await pickFolder({ title: `Move “${node.name}” to…`, here: folderOf(node.id) });
-        if (to !== null) ops.movePage(node.id, to);
-      } },
-      { label: 'Move up', disabled: i <= 0, action: () => ops.shift(node, -1) },
-      { label: 'Move down', disabled: i < 0 || i === siblings.length - 1, action: () => ops.shift(node, 1) },
-      { label: 'Delete', danger: true, action: () => ops.deletePage(node.id) },
+      { label: 'Move to…', disabled: !hasElsewhere(node, tree), action: () => moveTo(node) },
+      // Among search results, up and down would mean nothing.
+      { label: 'Move up', disabled: at <= 0 || searching(), action: () => ops.shift(node, -1) },
+      { label: 'Move down', disabled: at < 0 || at === siblings.length - 1 || searching(), action: () => ops.shift(node, 1) },
     ];
+  };
+
+  const pageMenu = (node) => [
+    { label: 'Rename', action: () => startRename(node) },
+    { label: 'Duplicate', action: () => ops.duplicate(node.id) },
+    ...moveItems(node),
+    ...pageMenuParts.flatMap((part) => part(node.id)),
+    { label: 'Delete', danger: true, action: () => ops.remove(node) },
+  ];
+
+  const folderMenu = (node) => [
+    { label: 'New page here', action: () => ops.newPage(node.id) },
+    { label: 'New folder here', disabled: depthOf(node.id) >= MAX_DEPTH, action: () => ops.newFolder(node.id) },
+    { label: 'Rename', action: () => startRename(node) },
+    ...moveItems(node),
+    ...folderMenuParts.flatMap((part) => part(node.id)),
+    { label: 'Delete', danger: true, action: () => ops.remove(node) },
+  ];
+
+  async function moveTo(node) {
+    const folder = await pickFolder(node, tree);
+    if (folder !== null) ops.move(node, folder);
   }
 
-  function folderMenu(node) {
-    const siblings = siblingsOf(node);
-    const i = indexIn(siblings, node);
-    const depth = node.id.split('/').length;
-    const inside = (id) => id === node.id || id.startsWith(`${node.id}/`);
-    return [
-      { label: 'New page here', action: () => ops.newPage(node.id) },
-      { label: 'New folder here', disabled: depth >= MAX_DEPTH, action: () => ops.newFolder(node.id) },
-      { label: 'Rename', action: () => renameFolder(node.id) },
-      { label: 'Move to…', action: async () => {
-        const to = await pickFolder({ title: `Move the folder “${node.name}” to…`, here: folderOf(node.id), blocked: inside });
-        if (to !== null) ops.moveFolder(node.id, to);
-      } },
-      { label: 'Move up', disabled: i <= 0, action: () => ops.shift(node, -1) },
-      { label: 'Move down', disabled: i < 0 || i === siblings.length - 1, action: () => ops.shift(node, 1) },
-      { label: 'Delete', danger: true, action: () => ops.deleteFolder(node.id) },
-    ];
-  }
-
-  // ---------- "Move to…": choose a folder ----------
-  /** Resolves with the chosen folder id ("" is the top level), or null if cancelled. */
-  function pickFolder({ title, here, blocked = () => false }) {
-    $('folder-picker-title').textContent = title;
-    const choices = $('folder-picker-list');
-    choices.replaceChildren();
-    let chosen = null;
-    const add = (id, label, depth) => {
-      const item = document.createElement('li');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'folder-choice';
-      button.dataset.folder = id;
-      button.style.paddingInlineStart = `${10 + depth * 16}px`;
-      button.textContent = id === here ? `${label} (where it is now)` : label;
-      button.disabled = id === here || blocked(id);
-      if (id === here) button.setAttribute('aria-current', 'true');
-      button.addEventListener('click', () => { chosen = id; picker.close(); });
-      item.append(button);
-      choices.append(item);
-    };
-    add('', 'Top level', 0);
-    for (const id of folders) add(id, nameOf(id), id.split('/').length);
-    picker.showModal();
-    (choices.querySelector('button:not(:disabled)') || picker.querySelector('button[value="cancel"]')).focus();
-    return new Promise((resolve) => {
-      picker.addEventListener('close', () => resolve(chosen), { once: true });
-    });
-  }
-
-  // ---------- renaming a folder in place ----------
-  function renameFolder(id) {
-    const item = folderItem(id);
-    if (!item || renaming) return;
-    const row = item.querySelector(':scope > .folder-row');
-    const toggle = row.querySelector('.folder-toggle');
-    const input = document.createElement('input');
+  // ---------- renaming in place ----------
+  function startRename(node) {
+    const row = rows.get(keyOf(node));
+    if (!row || renaming) return;
+    const input = make('input', 'row-rename');
     input.type = 'text';
-    input.className = 'folder-rename';
-    input.value = nameOf(id);
+    input.value = node.name;
     input.maxLength = 120;
     input.autocomplete = 'off';
     input.spellcheck = false;
-    input.setAttribute('aria-label', `Name of the folder ${nameOf(id)}`);
-    renaming = id;
-    const finish = (commit) => {
-      if (renaming !== id) return;
+    input.setAttribute('aria-label', `New name for ${row.group ? 'the folder ' : ''}${node.name}`);
+    renaming = { node, input };
+    row.line.classList.add('renaming');
+    row.main.after(input);
+    bringIntoView(row);
+    input.focus({ preventScroll: true });
+    input.select();
+
+    const finish = async (commit) => {
+      if (renaming?.input !== input) return;
       renaming = null;
-      const name = input.value.replace(/[\\/]/g, ' ').trim();
+      const name = plainName(input.value);
       const typing = document.activeElement === input;
       input.remove();
-      toggle.hidden = false;
-      if (stale) render();
-      if (commit && name && name !== nameOf(id)) ops.renameFolder(id, name);
-      else if (typing) focusFolder(id);
+      row.line.classList.remove('renaming');
+      if (typing) row.main.focus({ preventScroll: true });
+      if (commit && name && name !== node.name) {
+        row.label.textContent = name; // already, while the server does it
+        await ops.rename(row.node, name); // it may have moved in the meantime
+        row.label.textContent = row.node.name;
+      }
+      draw();
     };
     input.addEventListener('keydown', (e) => {
-      e.stopPropagation(); // the arrow keys belong to the text here, not to the tree
-      if (e.isComposing) return;
-      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-      if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      // Enter that ends the writing of a Korean or Japanese syllable is not the end of the name.
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      finish(e.key === 'Enter');
     });
-    input.addEventListener('blur', () => finish(true));
-    toggle.hidden = true;
-    row.insertBefore(input, toggle);
-    input.focus();
-    input.select();
+    // Clicking elsewhere keeps the new name; going to another window leaves it being edited.
+    input.addEventListener('blur', () => { if (document.activeElement !== input) finish(true); });
+  }
+  list.addEventListener('dblclick', (e) => {
+    const row = rowOf(e.target);
+    if (row?.main.contains(e.target)) startRename(row.node);
+  });
+
+  // ---------- keyboard ----------
+  const nextRow = listKeys();
+
+  /** What a key does to the row that has the focus, or null. */
+  function rowAction(e, row) {
+    const { node, main, group } = row;
+    if (e.altKey) return { ArrowUp: () => ops.shift(node, -1), ArrowDown: () => ops.shift(node, 1) }[e.key];
+    if (e.key === 'Delete' || (e.key === 'Backspace' && (e.metaKey || e.ctrlKey))) return () => ops.remove(node);
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return null;
+    if (e.key === 'F2') return () => startRename(node);
+    if (e.key === ' ' && !group) return () => main.click(); // as Enter does
+    if (e.key === 'ArrowRight' && group?.hidden) return () => main.click();
+    if (e.key === 'ArrowRight' && group) return () => rowOf(group.querySelector('.page-item, .folder-row'))?.main.focus();
+    if (e.key === 'ArrowLeft' && group && !group.hidden) return () => main.click();
+    if (e.key === 'ArrowLeft') return () => folderRow(folderOf(node.id))?.main.focus();
+    return null;
   }
 
-  function focusFolder(id) {
-    folderItem(id)?.querySelector(':scope > .folder-row > .folder-toggle')?.focus({ preventScroll: true });
-  }
-  function focusPage(id) {
-    pageItem(id)?.querySelector(':scope > .page-link')?.focus({ preventScroll: true });
-  }
-
-  // ---------- keyboard: arrow keys walk the tree and the search results ----------
-  const STOPS = '.page-link, .folder-toggle, .search-hit';
-  const stops = () => [...nav.querySelectorAll(STOPS)].filter((el) => el.getClientRects().length);
+  // The rows and, below them, what was found in the text of pages are one list to walk through.
+  const stops = () => [...nav.querySelectorAll('.page-link, .folder-toggle, .search-hit, .more-hits')].filter(isShown);
 
   nav.addEventListener('keydown', (e) => {
     const el = e.target;
-    if (!el.matches?.(STOPS) || e.metaKey || e.ctrlKey) return;
-    const item = el.closest('.page-item, .folder-item');
-    const isFolder = el.classList.contains('folder-toggle');
-    // Alt+Up and Alt+Down move the page or folder itself, as dragging would.
-    if (e.altKey) {
-      const delta = { ArrowUp: -1, ArrowDown: 1 }[e.key];
-      const node = item && nodeOf(item);
-      if (!delta || !node) return;
-      e.preventDefault();
-      ops.shift(node, delta);
+    if (el === renaming?.input || el.closest('.menu-pop')) return;
+    if (e.key === 'Escape' && searching()) { e.preventDefault(); search.clear(); ops.leave(); return; }
+    const row = rowOf(el);
+    if (row && el !== row.main) { // on the row's menu button
+      if (e.key === 'ArrowLeft') { e.preventDefault(); row.main.focus(); }
       return;
     }
     const all = stops();
-    const i = all.indexOf(el);
-    let next = null;
-    if (e.key === 'ArrowDown') next = all[i + 1];
-    else if (e.key === 'ArrowUp') next = all[i - 1] || filter;
-    else if (e.key === 'Home') next = all[0];
-    else if (e.key === 'End') next = all[all.length - 1];
-    else if (e.key === 'ArrowRight' && isFolder) {
-      if (el.getAttribute('aria-expanded') === 'true') next = item.querySelector(':scope > .folder-children').querySelector(STOPS);
-      else setOpen(item, true);
-    } else if (e.key === 'ArrowLeft' && item) {
-      if (isFolder && el.getAttribute('aria-expanded') === 'true') setOpen(item, false);
-      else next = item.parentElement.closest('.folder-item')?.querySelector(':scope > .folder-row > .folder-toggle');
-    } else if (e.key === 'F2' && item) {
-      if (isFolder) renameFolder(item.dataset.folder); else ops.renamePage(item.dataset.id);
-    } else return;
+    const next = e.key === 'ArrowUp' && !e.altKey && el === all[0] ? filter : nextRow(e, all, el);
+    const action = next ? () => next.focus() : row && rowAction(e, row);
+    if (!action) return;
     e.preventDefault();
-    next?.focus();
+    action();
   });
 
-  function nodeOf(item) {
-    const folder = item.dataset.folder;
-    const id = folder !== undefined ? folder : item.dataset.id;
-    const type = folder !== undefined ? 'folder' : 'page';
-    return (childrenOf(tree, folderOf(id)) || []).find((n) => n.type === type && n.id === id) || null;
-  }
-
-  // ---------- drag a page to reorder it or to put it in another folder ----------
-  // (Every move a drag can make is also in the menus: Move up, Move down, Move to…)
-  let dropMark = null;
-  let springTimer;
-  function markDrop(el, cls) {
-    if (dropMark && (dropMark.el !== el || dropMark.cls !== cls)) dropMark.el.classList.remove(dropMark.cls);
-    dropMark = el ? { el, cls } : null;
-    el?.classList.add(cls);
-  }
-
-  function dropTarget(e) {
-    const row = e.target.closest?.('.page-item, .folder-row');
-    if (row?.classList.contains('page-item')) {
-      const id = row.dataset.id;
-      if (id === drag.id) return null;
-      const r = row.getBoundingClientRect();
-      const after = e.clientY > r.top + r.height / 2;
-      return { folder: folderOf(id), ref: { type: 'page', id }, after, el: row, cls: after ? 'drop-after' : 'drop-before' };
-    }
-    const inFolder = e.target.closest?.('.folder-item');
-    if (row) {
-      // The top edge of a folder's row means "just above the folder"; the rest means "into it".
-      const id = inFolder.dataset.folder;
-      const r = row.getBoundingClientRect();
-      if (e.clientY < r.top + r.height * 0.25) return { folder: folderOf(id), ref: { type: 'folder', id }, after: false, el: row, cls: 'drop-before' };
-      return { folder: id, el: row, cls: 'drop-into', closed: inFolder.querySelector(':scope > .folder-children').hidden ? inFolder : null };
-    }
-    if (inFolder) return { folder: inFolder.dataset.folder, el: inFolder.querySelector(':scope > .folder-row'), cls: 'drop-into' };
-    return { folder: '', el: list, cls: 'drop-end' }; // below everything: the end of the top level
-  }
-
-  function endDrag() {
-    if (!drag) return;
-    pageItem(drag.id)?.classList.remove('dragging');
-    drag = null;
-    markDrop(null);
-    clearTimeout(springTimer);
-    if (stale) render();
-  }
-
-  list.addEventListener('dragstart', (e) => {
-    const item = e.target.closest?.('.page-item');
-    if (!item || renaming) return;
-    drag = { id: item.dataset.id };
-    e.dataTransfer.effectAllowed = 'move';
-    item.classList.add('dragging');
-  });
-  list.addEventListener('dragend', endDrag);
-  nav.addEventListener('dragover', (e) => {
-    if (!drag) return;
-    const target = dropTarget(e);
-    markDrop(target?.el, target?.cls);
-    clearTimeout(springTimer);
-    if (!target) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    // Hovering over a closed folder for a moment opens it.
-    if (target.closed) springTimer = setTimeout(() => setOpen(target.closed, true), 700);
-  });
-  nav.addEventListener('dragleave', (e) => {
-    if (drag && !nav.contains(e.relatedTarget)) markDrop(null);
-  });
-  nav.addEventListener('drop', (e) => {
-    if (!drag) return;
-    e.preventDefault();
-    const target = dropTarget(e);
-    const { id } = drag;
-    endDrag();
-    if (!target) return;
-    const siblings = (childrenOf(tree, target.folder) || []).filter((n) => !(n.type === 'page' && n.id === id));
-    let index = siblings.length;
-    if (target.ref) {
-      const at = siblings.findIndex((n) => n.type === target.ref.type && n.id === target.ref.id);
-      if (at >= 0) index = at + (target.after ? 1 : 0);
-    }
-    ops.movePage(id, target.folder, index);
+  // A name that does not fit is shown in full when the pointer rests on it.
+  list.addEventListener('pointerover', (e) => {
+    const row = rowOf(e.target);
+    if (row) row.main.title = row.main.scrollWidth > row.main.clientWidth ? row.node.name : '';
   });
 
-  // ---------- search: names at once, the text of pages a moment later ----------
-  let searchTimer;
-  let searchRun = 0;
-  let searching = false;
-  let enterWaiting = false;
+  // ---------- drag and drop, and the search box ----------
+  const drag = enableDrag({
+    nav, list, rowOf,
+    rowFor: folderRow,
+    childrenOf: (folder) => childrenOf(tree, folder) || [],
+    canDrag: () => !renaming && !searching(),
+    peek: (row) => showOpen(row, true),
+    drop(node, folder, index) {
+      // A folder that opened for this stays open if something was put in it.
+      const row = folderRow(folder);
+      if (row && !row.group.hidden) { openAround(folder); setOpen(row, true); }
+      ops.move(node, folder, index);
+    },
+    ended: draw,
+  });
 
-  function onFilter() {
-    render();
-    clearTimeout(searchTimer);
-    const text = filter.value.normalize('NFC').trim();
-    const run = ++searchRun;
-    enterWaiting = false;
-    searching = Boolean(text);
-    if (!text) { showHits([], ''); return; }
-    searchTimer = setTimeout(async () => {
-      let results = [];
-      try { results = (await api.search(text)).results || []; } catch { /* offline, or an older server: names still filter */ }
-      if (run !== searchRun) return;
-      searching = false;
-      // Name matches are in the tree above already.
-      showHits(results.filter((r) => !r.title && pages.includes(r.page)), text);
-      if (enterWaiting) { enterWaiting = false; openBest(); }
-    }, 180);
-  }
-
-  function showHits(results, text) {
-    hitsList.replaceChildren();
-    hitsEl.hidden = !results.length;
-    if (!results.length) return;
-    const parts = new RegExp(`(${escapeRe(text)})`, 'gi');
-    for (const r of results) {
-      const item = document.createElement('li');
-      const link = document.createElement('a');
-      link.className = 'search-hit';
-      link.href = pageHash(r.page, r.box);
-      const where = document.createElement('span');
-      where.className = 'hit-page';
-      where.textContent = nameOf(r.page);
-      link.append(where);
-      if (folderOf(r.page)) {
-        const folder = document.createElement('span');
-        folder.className = 'hit-folder';
-        folder.textContent = `in ${folderOf(r.page).split('/').join(' / ')}`;
-        link.append(' ', folder);
-      }
-      const snippet = document.createElement('span');
-      snippet.className = 'hit-snippet';
-      String(r.snippet || '').split(parts).forEach((piece, i) => {
-        if (!piece) return;
-        if (i % 2) { const mark = document.createElement('mark'); mark.textContent = piece; snippet.append(mark); } else snippet.append(piece);
-      });
-      link.append(snippet);
-      // Opened by script rather than by address, so the same match can be shown twice in a row.
-      link.addEventListener('click', (e) => {
-        if (!plainClick(e)) return;
-        e.preventDefault();
-        ops.open(r.page, r.box);
-      });
-      item.append(link);
-      hitsList.append(item);
-    }
-    announce(`${results.length} ${results.length === 1 ? 'match' : 'matches'} in the text of pages`);
-  }
-
-  /** Enter in the search box: the first page whose name matches, else the first match in the text. */
-  function openBest() {
-    if (!query()) return;
-    const first = nav.querySelector('.page-link, .search-hit');
-    if (first) first.click();
-    else if (searching) enterWaiting = true;
-  }
-
-  filter.addEventListener('input', onFilter);
-  filter.addEventListener('keydown', (e) => {
-    if (e.isComposing) return;
-    if (e.key === 'ArrowDown') { e.preventDefault(); stops()[0]?.focus(); }
-    else if (e.key === 'Enter') { e.preventDefault(); openBest(); }
-    else if (e.key === 'Escape' && filter.value) { e.preventDefault(); filter.value = ''; onFilter(); }
+  const search = enableSearch({
+    filter,
+    changed: draw,
+    first: () => stops()[0],
+    best: () => [...rows.values()].find((row) => row.line.classList.contains('best-match') && isShown(row.line))?.node.id,
+    open: ops.open,
+    leave: ops.leave,
   });
 
   return {
-    /** Take a fresh answer of GET /api/pages. Redraws only if the tree itself changed. */
+    /** Take a fresh list of pages and folders. */
     setTree(next) {
-      tree = next.tree;
-      pages = next.pages;
-      folders = next.folders;
-      const now = JSON.stringify(tree, (key, value) => (key === 'mtime' ? undefined : value));
-      if (now === shape && list.children.length) return;
-      shape = now;
-      render();
+      if (looks(next) !== looks(latest || tree)) { latest = next; draw(); }
+      search.refresh();
     },
-    render,
-    /** Show the page in the tree: open the folders around it and scroll it into view. */
-    reveal(id) {
-      let changed = false;
-      for (let folder = folderOf(id); folder; folder = folderOf(folder)) changed = collapsed.delete(folder) || changed;
-      if (changed) rememberCollapsed();
-      render();
-      pageItem(id)?.scrollIntoView({ block: 'nearest' });
-    },
-    /** A folder has a new id: keep its open or closed state. */
-    folderMoved(from, to) {
-      for (const id of [...collapsed]) {
-        if (id !== from && !id.startsWith(`${from}/`)) continue;
-        collapsed.delete(id);
-        collapsed.add(to + id.slice(from.length));
+    /** A page or folder has a new id, { kind, from, to }: the same rows go on under it. */
+    renamed(change) {
+      const now = [...rows.values()];
+      rows.clear();
+      for (const row of now) {
+        const id = idAfter(row.node.type, row.node.id, change);
+        if (id !== row.node.id) row.node = { ...row.node, id, name: nameOf(id) };
+        rows.set(keyOf(row.node), row);
       }
+      rememberClosed((all) => [...all].map((id) => idAfter('folder', id, change)));
     },
-    renameFolder,
-    focusFolder,
-    focusPage,
-    focusFilter() { filter.focus(); filter.select(); },
+    markCurrent,
+    /** Bring the open page into view, opening the folders around it unless told not to. */
+    reveal(id, openFolders = true) {
+      if (openFolders) openAround(id);
+      markCurrent();
+      const row = rows.get(id);
+      if (row && isShown(row.line)) bringIntoView(row);
+    },
+    /** Go to a folder in the list, open. */
+    showFolder(id) {
+      if (searching()) search.clear();
+      openAround(id);
+      const row = folderRow(id);
+      if (!row) return;
+      setOpen(row, true);
+      bringIntoView(row);
+      row.main.focus({ preventScroll: true });
+    },
+    renameFolder(id) {
+      if (searching()) search.clear();
+      openAround(id);
+      const row = folderRow(id);
+      if (row) startRename(row.node);
+    },
   };
 }

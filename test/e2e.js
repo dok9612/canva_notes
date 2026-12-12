@@ -6,6 +6,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { patient } = require('./harness');
 
 const PORT = Number(process.env.TEST_PORT) || 4790;
 const URL = `http://127.0.0.1:${PORT}/`;
@@ -129,12 +130,12 @@ async function main() {
   fs.mkdirSync(path.join(vault, '.canvas-notes'));
   fs.writeFileSync(path.join(vault, '.canvas-notes', 'settings.json'), '{"snap":false}');
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--vault', vault, '--port', String(PORT)], { stdio: 'pipe' });
-  await until(() => fetch(URL).then((r) => r.ok), 5000);
+  await until(() => fetch(URL, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok), 20000);
 
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: shots ? 2 : 1 });
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   // Expected noise from this test's own attacks: the hostile note (blocked handler,
   // missing image "x") and the embedded file probing the notes API (blocked).
   const expected = (m) => /inline event handler|origin 'null'|ERR_FAILED/.test(m.text()) || m.location().url.endsWith('/files/x');
@@ -460,7 +461,7 @@ async function main() {
   await page.emulateMedia({ colorScheme: 'dark' });
   const followsDark = await until(async () => (await bg()) === 'rgb(31, 31, 30)');
   await page.emulateMedia({ colorScheme: 'light' });
-  check('"Match my Mac" follows the system both ways', followsDark && await until(async () => (await bg()) === 'rgb(255, 255, 255)'));
+  check('"Match this device" follows it both ways', followsDark && await until(async () => (await bg()) === 'rgb(255, 255, 255)'));
   await page.locator('#settings input[name="embedTheme"]').uncheck();
   await page.locator('#settings input[value="dark"]').check();
   check('embeds can be left in their own scheme', await until(async () => !(await page.locator(schemedSel).getAttribute('src')).includes('scheme=')) && await until(async () => (await frameBg()) === 'rgb(255, 255, 255)'));
@@ -702,7 +703,7 @@ async function main() {
     const supports = CSS.supports.bind(CSS);
     CSS.supports = (...a) => (/position-area|field-sizing/.test(a.join(' ')) ? false : supports(...a));
   });
-  const p2 = await old.newPage();
+  const p2 = patient(await old.newPage());
   const errors2 = [];
   p2.on('console', (m) => { if (m.type() === 'error' && !expected(m)) errors2.push(m.text()); });
   p2.on('pageerror', (e) => errors2.push(String(e)));

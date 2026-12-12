@@ -6,7 +6,9 @@ import { sessionEnded } from './session.js';
 const TIMEOUT = 25000;
 
 async function call(method, url, body, init = {}) {
-  const opts = { method, headers: {}, ...init };
+  // Past the browser's cache. There a request that hangs on a dead connection (the laptop slept)
+  // holds up the next one to the same address, for 20 seconds in Chrome.
+  const opts = { method, headers: {}, cache: 'no-store', ...init };
   let timer;
   if (body instanceof Blob) {
     // An upload takes as long as it needs.
@@ -68,7 +70,8 @@ export const api = {
 
   // Folders
   createFolder: (name, parent = '') => call('POST', '/api/folder', { name, parent }),
-  renameFolder: (from, to) => call('POST', '/api/folder/rename', { from, to }),
+  /** Also moves it: `to` is the whole new id. `index` is its place among what is in that folder. */
+  renameFolder: (from, to, index) => call('POST', '/api/folder/rename', { from, to, index }),
   removeFolder: (id) => call('DELETE', `/api/folder?${q(id)}`),
 
   // Trash
@@ -83,6 +86,18 @@ export const api = {
   settings: () => call('GET', '/api/settings'),
   saveSettings: (patch) => call('PUT', '/api/settings', patch),
 };
+
+// Saving has to know when this window gives pages another id or deletes them, so that no
+// save goes to the old one: fn({ kind: 'page' or 'folder', id }, answer) for each such request.
+export const moves = [];
+for (const [method, kind] of [['rename', 'page'], ['move', 'page'], ['remove', 'page'], ['renameFolder', 'folder'], ['removeFolder', 'folder']]) {
+  const send = api[method];
+  api[method] = (id, ...rest) => {
+    const answer = send(id, ...rest);
+    for (const fn of moves) fn({ kind, id }, answer);
+    return answer;
+  };
+}
 
 export const fileUrl = (rel) => `/files/${rel.split('/').map(encodeURIComponent).join('/')}`;
 // A frame shows files of the notes only: ".." may not lead out of them, to the app's own addresses.
