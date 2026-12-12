@@ -1974,12 +1974,10 @@ describe('change events', () => {
       assert.ok(ev.count() - seen <= 2, `${way}: ${what} made ${ev.count() - seen} events`);
     }
 
-    // What changes nothing in the notes is not worth a word. Windows tells of a file once more
-    // when it has really written it, so let that pass first.
+    // What changes nothing in the notes is not worth a word. (Windows tells of a changed folder
+    // once more when it is next read: let that pass first.)
+    await s.pages();
     for (let i = 0; WINDOWS && i < 8 && await ev.next(1500); i++);
-    const names = [];
-    const own = way === 'the whole tree' && process.platform !== 'linux'
-      && fs.watch(s.vault, { recursive: true }, (type, name) => names.push(`${type} ${name}`));
     const wait = ev.next(700);
     await s.save('Center', 'changed');
     await s.put('/api/settings', { theme: 'light' });
@@ -1987,8 +1985,7 @@ describe('change events', () => {
     await s.post('/api/page/rename', { from: 'Center', to: 'Center' });
     await s.post('/api/page/rename', { from: 'Nowhere', to: 'Center' });
     await s.pages();
-    assert.equal(await wait, false, `${way}: nothing happened, but it heard of ${names.join(', ')}`);
-    if (own) own.close();
+    assert.equal(await wait, false, `${way}: nothing happened`);
     ev.close();
     await s.stop();
   })));

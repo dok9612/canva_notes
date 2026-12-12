@@ -712,6 +712,9 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     const range = document.createRange();
     const offset = index - start;
     if (at) { range.setStart(node, offset - 1); range.setEnd(node, offset); } else { range.setStart(node, offset); range.setEnd(node, offset + 1); }
+    // At 300% it can be below the window.
+    const { top } = range.getBoundingClientRect();
+    if (top > innerHeight - 60) document.getElementById('scroller').scrollBy(0, top - innerHeight / 2);
     const r = [...range.getClientRects()].at(-1);
     // Whole pixels: a click event has no others, and at 25% a letter is two of them wide.
     return { x: at ? Math.round(r.right) : Math.ceil(r.left), y: r.top + r.height / 2 };
@@ -751,7 +754,7 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await clicks('in a heading', '## Two sum, sorted\n\ntext', 'sum, s|orted', 'sum, s¦orted', { near: 45 });
     await clicks('in a list', '- one\n- two\n  - three four\n- five', 'three f|our', 'three f¦our');
     await clicks('in a numbered one', '1. one\n2. two\n10. ten eleven', 'ten el|even', 'ten el¦even');
-    await clicks('in a task', '- [ ] do it\n- [x] done that', 'done th|at', 'done th¦at');
+    await clicks('in a task', '- [ ] do it\n- [x] done that', 'done th|at', 'done th¦at', { near: 24 });
     await clicks('in a quote', 'a\n\n> first\n> second one', 'second o|ne', 'second o¦ne');
     await clicks('in a table', '| case | time |\n|---|---|\n| best | short |\n| worst | long one |', 'long o|ne', 'long o¦ne', { near: 0 });
     await clicks('in an empty cell', '| a | b |\n|---|---|\n| x |  |', () => page.locator('.md td').nth(1).boundingBox().then((r) => ({ x: r.x + 8, y: r.y + r.height / 2 })), '| x | ¦', { near: 0 });
@@ -789,9 +792,10 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     for (const z of [0.25, 0.5, 0.75, 1.5, 2, 3]) {
       await zoom(z);
       const near = 12 * z;
+      const width = Math.min(400, 840 / z); // no wider than the window, whatever letters this system has
       await page.evaluate(() => { document.getElementById('scroller').scrollTo(0, 0); });
-      await clicks(`at ${z * 100}%: a click in text`, note, 'each step ru|les', 'each step ru¦les', { near });
-      await clicks(`at ${z * 100}%: a click in code`, note, 'first + sec|ond', 'first + sec¦ond', { near });
+      await clicks(`at ${z * 100}%: a click in text`, note, 'each step ru|les', 'each step ru¦les', { near, width });
+      await clicks(`at ${z * 100}%: a click in code`, note, 'first + sec|ond', 'first + sec¦ond', { near, width });
       // Select with the mouse, in the editor.
       const a = await page.evaluate(async () => {
         const { EditorView } = await import('/vendor/codemirror.mjs');
@@ -1186,7 +1190,8 @@ run('editor', { pages: { Work: '' } }, async (t) => {
       const expected = [...lines];
       expected[row] = expected[row].replace('# found', 'well, # found');
       check(`${lineCount} lines: a click ${name} and typing at once`, await t.editorText() === expected.join('\n'), expected[row]);
-      check('…in the place where it was made', at.y >= spotAt.top - 3 && at.y <= spotAt.bottom + 3, `${at.y}, ${JSON.stringify(spotAt)}`);
+      // The app leaves the page alone for less than 40 (keepInPlace in editor.js).
+      check('…in the place where it was made', Math.abs((spotAt.top + spotAt.bottom) / 2 - at.y) < 41, `${at.y}, ${JSON.stringify(spotAt)}`);
       await play('<Escape><Escape>');
       check('…and back without a jump', Math.abs(await top() - before) < 2, `${before} -> ${await top()}`);
     }
