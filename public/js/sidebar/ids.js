@@ -1,6 +1,6 @@
 // Page and folder ids, addresses, and the tree they form. An id is the path in the notes
-// folder without ".md": "DSA/Binary Search". Nothing here touches the page, so tests can
-// load it in Node.
+// folder without ".md": "DSA/Binary Search". Nothing here touches the page, so the server and
+// the tests can load it in Node.
 
 export const MAX_DEPTH = 3; // the server lets folders nest this deep and no deeper
 
@@ -52,25 +52,40 @@ function stepsBetween(a, b) {
 }
 
 /**
- * The page a [[link]] or an address means, or null if there is none: the page with that id;
- * else, for a plain name, the page of that name in any folder, the one nearest to the
- * folder `here` if there are several.
+ * What [[links]] and addresses mean in this list of pages, as a function: (target, here) => the
+ * page, or null if there is none. That is the page with that id; else, for a plain name, the
+ * page of that name in any folder, the one nearest to the folder `here` if there are several.
  */
-export function findLinked(target, pages, here = '') {
-  const id = target.normalize('NFC').trim();
-  if (pages.includes(id)) return id;
-  const key = looseId(id);
-  const exact = key && pages.find((p) => looseId(p) === key);
-  if (exact) return exact;
-  if (key && !id.includes('/')) {
-    const far = (p) => stepsBetween(here, folderOf(p));
-    const named = pages.filter((p) => loose(nameOf(p)) === key);
-    if (named.length) return named.reduce((best, p) => (far(p) < far(best) ? p : best));
-  }
-  // "Page#Heading" is how other Markdown apps link to a part of a page.
-  const part = id.indexOf('#');
-  return part > 0 ? findLinked(id.slice(0, part), pages, here) : null;
+export function linkFinder(pages) {
+  const ids = new Set(pages);
+  const byId = new Map(); // as the names are compared, filled in when that is first needed
+  const byName = new Map();
+  const fillIn = () => {
+    for (const page of pages) {
+      const id = looseId(page);
+      if (!byId.has(id)) byId.set(id, page);
+      if (!byName.has(nameOf(id))) byName.set(nameOf(id), []);
+      byName.get(nameOf(id)).push(page);
+    }
+  };
+  return function find(target, here = '') {
+    const id = target.normalize('NFC').trim();
+    if (ids.has(id)) return id;
+    if (!byId.size) fillIn();
+    const key = looseId(id);
+    if (key && byId.has(key)) return byId.get(key);
+    if (key && !id.includes('/') && byName.has(key)) {
+      const far = (page) => stepsBetween(here, folderOf(page));
+      return byName.get(key).reduce((best, page) => (far(page) < far(best) ? page : best));
+    }
+    // "Page#Heading" is how other Markdown apps link to a part of a page.
+    const part = id.indexOf('#');
+    return part > 0 ? find(id.slice(0, part), here) : null;
+  };
 }
+
+/** The page that a single [[link]] or address means, or null. */
+export const findLinked = (target, pages, here) => linkFinder(pages)(target, here);
 
 // ---------- the tree ----------
 // A node is { type: 'page', id, name } or { type: 'folder', id, name, children }.
