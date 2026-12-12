@@ -615,7 +615,6 @@ run('mobile', { pages, files }, async (t) => {
     for (const el of document.querySelectorAll('body *')) {
       if (el.closest('.surface, .keys-strip') && !el.closest('.menu-pop, .box-bar')) continue;
       if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || el.closest('.visually-hidden')) continue;
-      if (el.localName === 'bdi') continue; // a path that the line around it cuts off at its beginning
       const r = el.getBoundingClientRect();
       if (r.width && (r.left < -1 || r.right > innerWidth + 1)) out.push(`${el.tagName}.${el.className} ${Math.round(r.left)}..${Math.round(r.right)}`);
     }

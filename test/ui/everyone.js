@@ -116,7 +116,7 @@ run('everyone', { pages, settings: { suggest: true } }, async (t) => {
   check('…not on the canvas, which has its own zoom', await large.evaluate(() => getComputedStyle(document.querySelector('.md')).fontSize) === '15px');
   const cutOff = () => large.evaluate(() => [...document.querySelectorAll(':is(.sidebar, .topbar, dialog[open], .menu-pop:popover-open, .toast) *')].filter((el) => {
     const r = el.getBoundingClientRect();
-    if (!r.width || el.closest('svg, bdi, .visually-hidden') || !el.checkVisibility({ checkVisibilityCSS: true })) return false;
+    if (!r.width || el.closest('svg, .visually-hidden') || !el.checkVisibility({ checkVisibilityCSS: true })) return false;
     const style = getComputedStyle(el);
     // The foot of a dialog reaches into its padding on purpose, so there the dialog itself counts.
     const dialog = el.matches('dialog, :has(> .dialog-actions)') && el.closest('dialog');

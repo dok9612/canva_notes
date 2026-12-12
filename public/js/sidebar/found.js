@@ -70,7 +70,7 @@ export function focusBox(id, { text = '', nth = 0 } = {}) {
   let places = text && body ? findText(body, text) : [];
   if (text && !places.length) places = findText(el, text); // the title of a group is in its bar
   if (places.length && marks) marks.set('found', new Highlight(...places));
-  el.classList.remove('found');
+  surface.querySelector('.box.found')?.classList.remove('found');
   bringIntoView(el, places[Math.min(nth, places.length - 1)]?.getBoundingClientRect());
   el.classList.add('found'); // it lights up for a moment (select.css), also the second time
   (el.querySelector('.md') || el.querySelector('.box-handle') || el).focus({ preventScroll: true });
