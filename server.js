@@ -19,10 +19,11 @@ if (Number(process.versions.node.split('.')[0]) < 18) {
 }
 
 // ---------- options ----------
+// "--port 4800" or "--port=4800". Whatever is wrong with them, lib/access.js says so.
 const args = process.argv.slice(2);
 const opt = (name) => {
-  const i = args.indexOf(`--${name}`);
-  return i >= 0 ? args[i + 1] : undefined;
+  const i = args.findIndex((a) => a === `--${name}` || a.startsWith(`--${name}=`));
+  return args[i] === `--${name}` ? args[i + 1] : args[i]?.slice(name.length + 3);
 };
 const VAULT = path.resolve(
   opt('vault') || process.env.NOTES_DIR || path.join(os.homedir(), 'Documents', 'Canvas Notes'),

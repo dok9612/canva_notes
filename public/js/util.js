@@ -20,6 +20,11 @@ export const BORDERS = ['none', 'solid', 'dashed', 'dotted'];
 export const newId = () => Math.random().toString(36).slice(2, 10);
 export const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 export const baseName = (p) => p.split('/').pop();
+/** The letter of a key press, also while the keyboard is set to another alphabet. */
+export const letterOf = (e) => (/^[a-z]$/i.test(e.key) ? e.key : (e.code || '').replace(/^Key/, '')).toLowerCase();
+
+/** A letter of Hebrew, Arabic or another script that runs from right to left. */
+export const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 
 // ---------- zoom levels, shared by the canvas and embedded files ----------
 // Chrome's own zoom levels, used by Cmd+plus/minus and a mouse-wheel notch.

@@ -1435,6 +1435,33 @@ describe('search', () => {
 
 // ---------------------------------------------------------------------------
 describe('notes folders from the old version, or damaged ones', () => {
+  test('a page another program saved in another encoding says what it says', async () => {
+    const KOREAN = Buffer.from([0xb3, 0xbb, 0x20, 0xb3, 0xeb, 0xc6, 0xae, 0x0a]); // “내 노트”, as older Windows programs save it
+    const s = await start({
+      prepare: (vault) => {
+        fs.writeFileSync(path.join(vault, 'Korean.md'), KOREAN);
+        fs.writeFileSync(path.join(vault, 'Wide.md'), Buffer.from(`\ufeff${BOX('w', '한글')}`, 'utf16le'));
+        fs.writeFileSync(path.join(vault, 'Mark.md'), `\ufeff${BOX('m', 'with a byte order mark')}`);
+      },
+    });
+    const { rev, content } = (await s.page('Korean')).json;
+    assert.equal(content, '내 노트\n');
+    assert.equal((await s.page('Wide')).json.content, BOX('w', '한글'));
+    assert.equal((await s.page('Mark')).json.content, BOX('m', 'with a byte order mark'));
+    const found = async (q) => (await s.get(`/api/search?q=${encodeURIComponent(q)}`)).json.results.map((r) => [r.page, r.box]);
+    assert.deepEqual(await found('노트'), [['Korean', null]]);
+    assert.deepEqual(await found('한글'), [['Wide', 'w']]);
+    assert.deepEqual(await found('byte order'), [['Mark', 'm']]);
+    assert.ok(fs.readFileSync(s.file('Korean.md')).equals(KOREAN), 'looking at it changes nothing');
+    // A save over a newer version gets that version back in words, too.
+    const clash = await s.put('/api/page?name=Korean', { content: 'mine', baseRev: 'older' });
+    assert.equal(clash.status, 409);
+    assert.equal(clash.json.content, '내 노트\n');
+    assert.equal((await s.put('/api/page?name=Korean', { content: `${content}more\n`, baseRev: rev })).status, 200);
+    assert.equal(fs.readFileSync(s.file('Korean.md'), 'utf8'), '내 노트\nmore\n');
+    await s.stop();
+  });
+
   test('the old order.json list is honoured, and kept when first rewritten', async () => {
     const s = await start({
       prepare: (vault) => {
@@ -1714,8 +1741,8 @@ describe('names', () => {
 describe('links follow a rename', () => {
   let s;
   const LINKS = [
-    'See [[Target]] and [[Target|the target]] and [[ Target ]].',
-    'Not these: ![[Target]] `[[Target]]` [[Target 2]] [[target]] [[Other/Target]] [Target](x)',
+    'See [[Target]] and [[Target|the target]] and [[ Target ]] and [[target]].',
+    'Not these: ![[Target]] `[[Target]]` [[Target 2]] [[Other/Target]] [Target](x)',
     '```',
     '[[Target]] in a code block',
     '```',
@@ -1736,13 +1763,13 @@ describe('links follow a rename', () => {
     });
   });
 
-  test('renaming a page updates exact [[links]] to it and nothing else', async () => {
+  test('renaming a page updates [[links]] to it and nothing else', async () => {
     const untouched = fs.statSync(s.file('Untouched.md')).mtimeMs;
     const binary = fs.readFileSync(s.file('Binary.md'));
     assert.equal((await s.post('/api/page/rename', { from: 'Target', to: 'Goal' })).json.name, 'Goal');
     assert.equal(s.read('Linker.md'), BOX('a1', [
-      'See [[Goal]] and [[Goal|the target]] and [[ Goal ]].',
-      'Not these: ![[Target]] `[[Target]]` [[Target 2]] [[target]] [[Other/Target]] [Target](x)',
+      'See [[Goal]] and [[Goal|the target]] and [[ Goal ]] and [[Goal]].',
+      'Not these: ![[Target]] `[[Target]]` [[Target 2]] [[Other/Target]] [Target](x)',
       '```',
       '[[Target]] in a code block',
       '```',
@@ -1763,15 +1790,44 @@ describe('links follow a rename', () => {
     assert.equal(s.read('Other', 'Deep linker.md'), 'x [[Other/Goal]] y [[New/Inside]] z [[New/Sub/Leaf|leaf]] [[Old]] [[Older/Inside]]');
     assert.deepEqual(fs.readdirSync(s.vault).filter((n) => n.endsWith('.tmp')), []);
   });
+
+  // A plain name means the nearest page with that name. What is renamed or moved, the pages with
+  // a link, then the same after the change.
+  const PLAIN = [
+    ['the page beside it gets another name', ['page', 'Work/Plan', 'Work/Goals'], { 'Work/Plan': 'To myself: [[Plan]]', 'Work/Index': '[[Plan]] and [[plan|it]]', Home: '[[Plan]]' },
+      { 'Work/Goals': 'To myself: [[Goals]]', 'Work/Index': '[[Goals]] and [[Goals|it]]', Home: '[[Goals]]' }],
+    ['one of the heading of a page', ['page', 'Work/Plan', 'Work/Goals'], { 'Work/Plan': '', Home: '[[Plan#Next year|then]] [[Work/Plan#Costs]] [[work/plan]]' }, { Home: '[[Goals#Next year|then]] [[Work/Goals#Costs]] [[Work/Goals]]' }],
+    ['it is found under its new name only with the folder', ['page', 'Work/Plan', 'Work/Goals'], { 'Work/Plan': '', Goals: '', Home: '[[Plan]]' }, { Home: '[[Work/Goals]]' }],
+    ['it is still found after a move', ['page', 'Work/Plan', 'Later/Plan'], { 'Work/Plan': '', 'Later/Some': '', Home: '[[Plan]]' }, { Home: '[[Plan]]' }],
+    ['another one with that name is nearer after a move', ['page', 'Work/Plan', 'Later/Plan'], { 'Work/Plan': '', 'Work/Old/Plan': '', 'Later/Some': '', 'Work/Index': '[[Plan]]' }, { 'Work/Index': '[[Later/Plan]]' }],
+    ['another page gets that name', ['page', 'Some', 'Plan'], { Some: '', 'Work/Plan': '', Home: '[[Plan]], not [[Nothing yet]]' }, { Home: '[[Work/Plan]], not [[Nothing yet]]' }],
+    ['the page with the link moves to where another one is nearer', ['page', 'Work/Index', 'Later/Index'], { 'Work/Index': '[[Plan]]', 'Work/Plan': '', 'Later/Plan': '' }, { 'Later/Index': '[[Work/Plan]]' }],
+    ['the folder gets another name', ['folder', 'Work', 'Job'], { 'Work/Plan': '', 'Work/Index': '[[Plan]]', Home: '[[Plan]] [[Work/Plan]] [[work/Plan]]' }, { 'Job/Index': '[[Plan]]', Home: '[[Plan]] [[Job/Plan]] [[Job/Plan]]' }],
+    ['the one listed first is meant, of two that are as near', ['page', 'B/Plan', 'B/Goals'], { 'A/Plan': '', 'B/Plan': '', Home: '[[Plan]]' }, { Home: '[[Goals]]' }, ['B/', 'A/']],
+    ['a name that cannot stand in a link', ['page', 'Work/Plan', 'Work/A [b] c'], { 'Work/Plan': '', Home: '[[Plan]]' }, { Home: '[[A b c]]' }],
+  ];
+  test('a link by plain name leads to the same page as before', async () => {
+    for (const [what, [kind, from, to], pages, changed, order] of PLAIN) {
+      for (const name of fs.readdirSync(s.vault)) if (!name.startsWith('.') && name !== 'assets') fs.rmSync(s.file(name), { recursive: true });
+      for (const [id, text] of Object.entries(pages)) {
+        fs.mkdirSync(path.dirname(s.file(`${id}.md`)), { recursive: true });
+        fs.writeFileSync(s.file(`${id}.md`), text);
+      }
+      if (order) await s.put('/api/order', { parent: '', order });
+      assert.equal((await s.post(`/api/${kind}/rename`, { from, to })).status, 200, what);
+      for (const [id, text] of Object.entries(changed)) assert.equal(s.read(`${id}.md`), text, `${what}: ${id}`);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
 describe('links and what only looks like one', () => {
-  // "@" stands for the page that is renamed, wherever the app shows a link to it.
+  // "@" stands for the page that is renamed, wherever the app shows a link to it, and "%" for
+  // its name in small letters.
   const PAGE = [
     '<!-- box id=a x=80 y=120 w=480 -->',
     '# Heading [[@]]', '',
-    'Text [[@]], [[@|shown]], [[ @ ]], **[[@]]** and ==[[@]]==; not [[Tree 2]], [[tree]], [[a/Tree]] or [[Tree',
+    'Text [[@]], [[@|shown]], [[ @ ]], **[[@]]**, ==[[@]]== and [[%]]; not [[Tree 2]], [[a/Tree]] or [[Tree',
     'it`s [[@]], it costs $5 [[@]] or $6, \\\\[[@]]', '',
     '- item [[@]]', '    - deep [[@]]', '        - deeper [[@]]', '- [ ] to do [[@]]', '',
     '> quote [[@]]', '',
@@ -1795,7 +1851,7 @@ describe('links and what only looks like one', () => {
       prepare: (vault) => {
         fs.writeFileSync(path.join(vault, 'Tree.md'), 'a tree');
         for (const [name, eol] of [['Unix', '\n'], ['Windows', '\r\n'], ['Old Mac', '\r']]) {
-          fs.writeFileSync(path.join(vault, `${name}.md`), PAGE.join(eol).replaceAll('@', 'Tree'));
+          fs.writeFileSync(path.join(vault, `${name}.md`), PAGE.join(eol).replaceAll('@', 'Tree').replaceAll('%', 'tree'));
         }
         fs.writeFileSync(path.join(vault, 'Mixed.md'), '\ufeffone [[Tree]]\r\ntwo [[Tree]]\nthree [[Tree]]');
         fs.writeFileSync(path.join(vault, 'Only code.md'), '```\n[[Tree]]\n```\n');
@@ -1806,7 +1862,7 @@ describe('links and what only looks like one', () => {
 
     assert.equal((await s.post('/api/page/rename', { from: 'Tree', to: 'Bush' })).json.name, 'Bush');
     for (const [name, eol] of [['Unix', '\n'], ['Windows', '\r\n'], ['Old Mac', '\r']]) {
-      assert.deepEqual(s.read(`${name}.md`).split(eol), PAGE.map((line) => line.replaceAll('@', 'Bush')), name);
+      assert.deepEqual(s.read(`${name}.md`).split(eol), PAGE.map((line) => line.replace(/[@%]/g, 'Bush')), name);
     }
     const mixed = (to) => `\ufeffone [[${to}]]\r\ntwo [[${to}]]\nthree [[${to}]]`;
     assert.equal(s.read('Mixed.md'), mixed('Bush'));

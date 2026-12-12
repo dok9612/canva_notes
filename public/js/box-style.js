@@ -1,7 +1,7 @@
 // A box's edge: which line it shows and in which colour, and choosing both from a menu or
 // with the keyboard. Both are in the page file (color=blue border=dashed). A box without a
 // line of its own is "automatic": solid once it has a colour, else as the setting says.
-import { COLORS, announce, emit, on, state, surface } from './core.js';
+import { COLORS, announce, emit, letterOf, on, state } from './core.js';
 import { changed, menuParts, selectionParts } from './boxes.js';
 import { refreshMenu } from './menu.js';
 import { settings } from './settings.js';
@@ -89,7 +89,7 @@ selectionParts.push(edgeItems);
 const CYCLE = [null, 'solid', 'dashed', 'dotted', 'none'];
 
 document.addEventListener('keydown', (e) => {
-  if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== 'e') return;
+  if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || letterOf(e) !== 'e') return;
   const at = document.activeElement;
   if (state.editing || at?.matches('input, textarea, select') || document.querySelector('dialog[open]')) return;
   const ids = state.selected.size ? [...state.selected] : [at?.closest('.box')?.dataset.id].filter(Boolean);

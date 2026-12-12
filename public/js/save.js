@@ -118,12 +118,12 @@ function revive() {
  *  example. Push one, and take it out when that is done. */
 export const awaited = [];
 
-/** Put a new box on the page of a draft, whichever page is open by now. */
-export function addTo(draft, box) {
+/** Put a new box on the page of a draft, whichever page is open by now. `anywhere`: see addBox. */
+export function addTo(draft, box, anywhere = false) {
   // The page may have been opened again. But after it was deleted, one with its name is another.
   const now = (!draft.gone && [...drafts].find(({ id }) => id === draft.id)) || draft;
   if (now === open) {
-    addBox(box);
+    addBox(box, anywhere);
     markDirty();
     return;
   }
@@ -180,14 +180,21 @@ function show() {
   clearInterval(handTimer);
   handTimer = 0;
   const { held, dragged } = inHand();
-  const { boxes, changed, waiting } = toShow(open, boxesNow(), held);
+  const live = boxesNow();
+  const { boxes, changed, waiting } = toShow(open, live, held);
   if (changed) keepFocus(() => showBoxes(boxes));
   wasShown(open, boxesNow(), dragged);
   if (waiting) {
     const before = [...held].join();
     handTimer = setInterval(() => { if ([...inHand().held].join() !== before) show(); }, 150);
   }
-  if (changed) emit('external');
+  if (changed) emit('external', differing(live, boxes));
+}
+
+// The ids of the boxes that are in one of two lists only: changed, added or deleted.
+function differing(a, b) {
+  const [inA, inB] = [new Set(a), new Set(b)];
+  return new Set([...a.filter((box) => !inB.has(box)), ...b.filter((box) => !inA.has(box))].map((box) => box.id));
 }
 
 // A note that changes is drawn anew. If it had the keyboard, it gets it back.

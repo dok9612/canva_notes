@@ -14,8 +14,33 @@ const BLOCK = new Set([
 ]);
 const PARAGRAPHISH = new Set(['P', 'DIV', 'DT', 'DD', 'SUMMARY', 'FIGCAPTION', 'ADDRESS', 'CENTER']);
 const BULLET_GLYPHS = '•◦▪▫‣⁃●○■□∙';
-const BULLET_LINE = new RegExp(`^(\\t*)([${BULLET_GLYPHS}])[\\t ]+`);
-const GLYPH_DEPTH = { '•': 0, '●': 0, '∙': 0, '◦': 1, '○': 1, '▪': 2, '▫': 2, '■': 2, '□': 2, '‣': 1, '⁃': 1 };
+// (Word's own bullets look like these only in its symbol font, and are followed by a tab.)
+const BULLET_LINE = new RegExp(`^(\\t*)(?:([${BULLET_GLYPHS}])[\\t ]+|([·o§])\\t+)`);
+const GLYPH_DEPTH = { '•': 0, '●': 0, '∙': 0, '◦': 1, '○': 1, '▪': 2, '▫': 2, '■': 2, '□': 2, '‣': 1, '⁃': 1, '·': 0, o: 1, '§': 2 };
+
+/**
+ * What is on a clipboard or in a drag: { files, html, text, lang }. Excel, Word and others add a
+ * picture of what was copied to the cells or words themselves: those were meant, and the picture
+ * is left out. `lang` is the language of code that comes from VS Code, which says so.
+ */
+export function contentsOf(data) {
+  const html = data.getData('text/html');
+  const text = data.getData('text/plain');
+  let files = [...data.files];
+  // Browsers call a picture that is no file "image.png". Beside it is at most its address.
+  if (files.length === 1 && /^image\.\w+$/.test(files[0].name)) {
+    const words = html ? new DOMParser().parseFromString(html, 'text/html').body.textContent : text.replace(/^\s*\S+\s*$/, '');
+    if (words.trim()) files = [];
+  }
+  return { files, html, text, lang: codeLang(data.getData('vscode-editor-data')) };
+}
+
+const VSCODE_NAMES = { __proto__: null, shellscript: 'bash', javascriptreact: 'jsx', typescriptreact: 'tsx' };
+function codeLang(said) {
+  let mode = '';
+  try { ({ mode } = JSON.parse(said || '{}')); } catch { /* some other version of it */ }
+  return /^[\w+#.-]+$/.test(mode || '') && !/^(markdown|plaintext)$/.test(mode) ? VSCODE_NAMES[mode] || mode : '';
+}
 
 /**
  * A whole HTML page (source), as opposed to a fragment of rich text. The comments before it
@@ -53,7 +78,8 @@ export function htmlTitle(html) {
 }
 
 /** The best Markdown for a paste or drop, or '' when there is no text. */
-export function clipboardToMarkdown({ html = '', text = '' }, options = {}) {
+export function clipboardToMarkdown({ html = '', text = '', lang = '' }, options = {}) {
+  if (lang && text.trim().includes('\n')) return fence(text.replace(/\r\n?/g, '\n').replace(/^\n+/, ''), lang);
   if (html && hasFormatting(html)) {
     const md = htmlToMarkdown(html, options);
     if (md.trim()) return md;
@@ -87,13 +113,13 @@ export function plainToMarkdown(text) {
     const line = lines[i];
     const bullet = BULLET_LINE.exec(line);
     if (bullet) {
-      const depth = Math.max(GLYPH_DEPTH[bullet[2]] ?? 0, bullet[1].length - 1);
+      const depth = Math.max(GLYPH_DEPTH[bullet[2] || bullet[3]] ?? 0, bullet[1].length - 1);
       out.push(`${'  '.repeat(depth)}- ${line.slice(bullet[0].length)}`);
       continue;
     }
-    const numbered = /^(\t+)(\d{1,3})[.)]?\t+/.exec(line);
+    const numbered = /^(?:(\t+)(\d{1,3})[.)]?|(\d{1,3})[.)])\t+/.exec(line);
     if (numbered) {
-      out.push(`${'   '.repeat(numbered[1].length - 1)}${numbered[2]}. ${line.slice(numbered[0].length)}`);
+      out.push(`${'   '.repeat((numbered[1] || '\t').length - 1)}${numbered[2] || numbered[3]}. ${line.slice(numbered[0].length)}`);
       continue;
     }
     // Two or more rows with the same number of tabs: a table.
@@ -120,6 +146,7 @@ const trimNewlines = (text) => text.replace(/(?<!\n)\n+$/, '');
 // ---------- HTML ----------
 export function htmlToMarkdown(html, { origin = '' } = {}) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  wordLists(doc);
   const styles = readStyles(doc);
   // Our own code blocks carry their language in a header; keep it, drop the header.
   for (const head of doc.querySelectorAll('.codeblock-head')) {
@@ -137,6 +164,36 @@ export function htmlToMarkdown(html, { origin = '' } = {}) {
   const sizeHeadings = !doc.body.querySelector('h1,h2,h3,h4,h5,h6');
   const ctx = { styles, origin, sizeHeadings, baseSize: sizeHeadings ? baseFontSize(doc.body, styles) : 0, depth: 0 };
   return trimLines(blocks(doc.body, ctx));
+}
+
+// Word writes a list as paragraphs that only look like one: each has its level in "mso-list",
+// and its bullet or number is text. Make real lists of them.
+function wordLists(doc) {
+  let top = null; // the list that the last paragraph went into, and the open ones inside it
+  let open = [];
+  let name = '';
+  for (const p of [...doc.querySelectorAll('[style*="mso-list" i]')]) {
+    const [, list, level] = /mso-list:\s*(\w+)\s+level([1-9])/i.exec(p.getAttribute('style')) || [];
+    if (!level || !PARAGRAPHISH.has(p.tagName)) continue;
+    const mark = [...p.querySelectorAll('[style]')].find((el) => /mso-list:\s*ignore/i.test(el.getAttribute('style')));
+    const sign = mark?.textContent.trim() || '';
+    mark?.remove();
+    const tag = /\d|[a-z][.)]/i.test(sign) ? 'OL' : 'UL';
+    if (p.previousElementSibling !== top || list !== name) open = [];
+    open.length = Math.min(open.length, level);
+    if (open[level - 1] && open[level - 1].tagName !== tag) open.length = level - 1;
+    while (open.length < level) {
+      const el = doc.createElement(tag);
+      if (tag === 'OL' && parseInt(sign, 10)) el.setAttribute('start', parseInt(sign, 10));
+      if (open.length) open.at(-1).append(el); else { p.before(el); top = el; }
+      open.push(el);
+    }
+    name = list;
+    const item = doc.createElement('li');
+    item.append(...p.childNodes);
+    open.at(-1).append(item);
+    p.remove();
+  }
 }
 
 // The page's <style> rules (Cocoa puts fonts there) folded into one style per element.

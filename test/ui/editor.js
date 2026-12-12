@@ -1034,6 +1034,14 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await compose(['ㅎ', '하'], '하');
     await play('<Enter>y');
     await is('in a comment', py('# 하\ny|'));
+    await fresh('``|');
+    await play('`');
+    await compose(['ㅂ', '벼', '변'], '변');
+    await compose(['ㅅ', '수'], '수');
+    await is('as the first thing in a block of code', py('변수|'));
+    await fresh(py('|x = 1'));
+    await compose(['ㅂ', '벼', '변'], '변');
+    await is('and in front of its first line', py('변|x = 1'));
     await fresh(py('|'));
     await cdp.send('Input.imeSetComposition', { text: '(', selectionStart: 1, selectionEnd: 1 });
     await is('nothing closes itself while composing', py('(|'));
@@ -1048,6 +1056,24 @@ run('editor', { pages: { Work: '' } }, async (t) => {
     await play('<Meta+z>');
     await is('in one step to undo', 'a |b| c');
     check('no list pops up in the middle', await page.locator('.cm-tooltip').count() === 0);
+  });
+
+  await part('right to left', async () => {
+    const ways = (selector) => page.locator(selector).evaluateAll((list) => list.map((el) => getComputedStyle(el).direction).join(' '));
+    const note = 'שלום `x = 1` עולם.\n\n- אחד\n- שניים\n\nEnglish, with מילה in it.\n\n```python\n# הערה\n```';
+    await rendered(note);
+    check('a paragraph and a list run as their first letter says', await ways('.md > *') === 'rtl rtl ltr ltr', await ways('.md > *'));
+    check('…and code from left to right', await ways('.md code') === 'ltr ltr', await ways('.md code'));
+    await page.locator('.md > p').first().click();
+    const lines = await ways('.cm-line');
+    check('in the editor, too', lines === 'rtl ltr rtl rtl ltr ltr ltr ltr ltr ltr', lines);
+    await play('<Meta+Home><ArrowLeft>X');
+    check('there the left arrow goes on in the text', (await now()).startsWith('שX|לום'), await now());
+    await rendered('Nothing of that kind');
+    check('other notes say nothing about it', await page.locator('.md [dir]').count() === 0);
+    await page.locator('.md > p').click();
+    await play('<End><Enter>ש');
+    check('…until such a letter is typed', await ways('.cm-line') === 'ltr rtl', await ways('.cm-line'));
   });
 
   await part('leaving', async () => {

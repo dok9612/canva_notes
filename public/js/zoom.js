@@ -2,7 +2,7 @@
 // file zooms the canvas: everything on it grows or shrinks together, around the pointer.
 // The sidebar and the bar above stay as they are. Each page keeps its own zoom, in this browser.
 import { $, announce, clamp, emit, nextZoomStep, scroller, state, surface, wheelChange, zoomLevel } from './core.js';
-import { clientToSurface, fitNow } from './canvas.js';
+import { fitNow } from './canvas.js';
 import { wheelZoom, zoomStep } from './embed.js';
 import { CMD } from './sidebar/keys.js';
 
@@ -56,33 +56,38 @@ export function rememberCanvasZoom(name, z) {
 
 /** Set the zoom as a page opens (no scrolling). */
 export function applyCanvasZoom(z) {
+  endPinch(); // that was for the page before
   canvasRaw = z;
   drawZoom(z);
   showCanvasZoom();
   emit('zoom', z);
 }
 
+/** Where the canvas belongs at this zoom: { z, left, top }. The spot under `anchor`, a point on
+ *  screen, or else the one in the middle of the view stays where it was, as shown `now`. */
+function around(z, anchor, now = { z: state.zoom, left: scroller.scrollLeft, top: scroller.scrollTop }) {
+  const view = scroller.getBoundingClientRect();
+  const x = anchor ? anchor.x - view.left : scroller.clientWidth / 2;
+  const y = anchor ? anchor.y - view.top : scroller.clientHeight / 2;
+  return { z, left: Math.max(0, ((now.left + x) / now.z) * z - x), top: Math.max(0, ((now.top + y) / now.z) * z - y) };
+}
+
 /** Zoom around a point on screen (the pointer), or the middle of the view. */
 export function setCanvasZoom(value, anchor = null) {
   if (!state.current) return;
   const z = zoomLevel(value, CANVAS_MIN, CANVAS_MAX);
-  if (z !== state.zoom) {
-    const view = scroller.getBoundingClientRect();
-    const ax = anchor ? anchor.x : view.left + scroller.clientWidth / 2;
-    const ay = anchor ? anchor.y : view.top + scroller.clientHeight / 2;
-    const spot = clientToSurface(ax, ay);
-    // Keep that spot where it was on screen.
-    showCanvasAt(z, spot.x * z - (ax - view.left), spot.y * z - (ay - view.top));
-  }
+  if (z !== state.zoom) show(around(z, anchor));
   canvasRaw = clamp(value, CANVAS_MIN, CANVAS_MAX);
 }
 
 /** Show the canvas at this zoom, scrolled to exactly here (in pixels on screen). */
 export function showCanvasAt(z, x, y) {
-  const was = state.zoom;
-  const left = Math.max(0, x);
-  const top = Math.max(0, y);
   canvasRaw = z;
+  show({ z, left: Math.max(0, x), top: Math.max(0, y) });
+}
+
+function show({ z, left, top }) {
+  const was = state.zoom;
   if (z !== was) drawZoom(z);
   fitNow(left, top);
   scroller.scrollTo(left, top);
@@ -99,6 +104,72 @@ export function canvasStep(dir, anchor = null) {
   if (next) setCanvasZoom(next, anchor);
 }
 
+// ---------- drawing the canvas larger or smaller, without laying it out again ----------
+/** Before the first time: make the canvas large enough to fill the view at the smallest zoom. */
+export function startDrawing() {
+  const reach = (from, size) => `${Math.ceil(from / state.zoom + (size * 1.2) / CANVAS_MIN)}px`;
+  surface.style.minWidth = reach(scroller.scrollLeft, scroller.clientWidth);
+  surface.style.minHeight = reach(scroller.scrollTop, scroller.clientHeight);
+}
+/** Draw it as it would look at this zoom, scrolled to here. showCanvasAt() sets that for real. */
+export function drawCanvasAt({ z, left, top }) {
+  surface.style.translate = `${(scroller.scrollLeft - left) / cssZoom()}px ${(scroller.scrollTop - top) / cssZoom()}px`;
+  surface.style.transform = `scale(${z / state.zoom})`;
+}
+export function stopDrawing() {
+  for (const key of ['translate', 'transform', 'minWidth', 'minHeight']) surface.style[key] = '';
+  surface.classList.remove('pinching');
+}
+
+// ---------- a pinch on a trackpad ----------
+// It is for the canvas from its first step to its last, also when an embedded file comes under
+// the pointer: the canvas does not scroll past its corner, so what is on it can move there.
+// Where there is a lot on the page, laying it all out takes longer than a frame. Then it is only
+// drawn while the pinch goes on, as under two fingers (touch/pinch.js), and laid out at the end.
+const REST = 200; // ms without another step: the pinch is over
+const amountOf = (tag) => surface.getElementsByTagName(tag).length;
+const isHeavy = () => amountOf('*') + 200 * amountOf('iframe') > 2000;
+let pinch = null; // { page, isDrawn, at, timer }, with `at` how the canvas is drawn: { z, left, top }
+
+function pinchCanvas({ step, factor }, anchor) {
+  if (!state.current) return;
+  if (!pinch) {
+    pinch = { page: state.current, isDrawn: !scales && isHeavy(), at: undefined, timer: 0 };
+    surface.classList.add('zooming');
+    surface.classList.toggle('pinching', pinch.isDrawn);
+    if (pinch.isDrawn) startDrawing();
+  }
+  clearTimeout(pinch.timer);
+  pinch.timer = setTimeout(endPinch, REST);
+
+  const from = pinch.at?.z || state.zoom;
+  const value = step ? nextZoomStep(from, step, CANVAS_MIN, CANVAS_MAX) || from : canvasRaw * factor;
+  canvasRaw = clamp(value, CANVAS_MIN, CANVAS_MAX);
+  const z = zoomLevel(value, CANVAS_MIN, CANVAS_MAX);
+  if (z === from) return;
+  const at = around(z, anchor, pinch.at);
+  if (!pinch.isDrawn) { show(at); return; }
+  pinch.at = at;
+  drawCanvasAt(at);
+  zoomLevelBtn.textContent = `${Math.round(z * 100)}%`;
+}
+
+/** The pinch is over: what was only drawn is set for real, or remembered if its page has gone. */
+function endPinch() {
+  if (!pinch) return;
+  const { page, isDrawn, at, timer } = pinch;
+  pinch = null;
+  clearTimeout(timer);
+  surface.classList.remove('zooming');
+  if (isDrawn) stopDrawing();
+  if (!at) return;
+  if (page === state.current) show(at); else rememberCanvasZoom(page, at.z);
+}
+// Whatever one does next is done on the canvas as it is shown.
+for (const type of ['pointerdown', 'keydown', 'keyup']) {
+  window.addEventListener(type, (e) => { if (type !== 'keydown' || !/^(Control|Meta)$/.test(e.key)) endPinch(); }, true);
+}
+
 zoomOutBtn.addEventListener('click', () => canvasStep(-1));
 zoomInBtn.addEventListener('click', () => canvasStep(1));
 zoomLevelBtn.addEventListener('click', () => canvasStep(0));
@@ -107,16 +178,13 @@ zoomLevelBtn.addEventListener('click', () => canvasStep(0));
 // file (Chrome runs embeds in their own process, so a pinch over one can arrive here
 // rather than in the embed); anywhere else it zooms the canvas.
 window.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey && !e.metaKey) return;
+  if (!e.ctrlKey && !e.metaKey) { endPinch(); return; }
   e.preventDefault();
   const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-  const el = e.target.closest?.('.box-html');
+  const el = !pinch && e.target.closest?.('.box-html');
   const record = el && state.boxes.get(el.dataset.id);
-  if (record) { wheelZoom(record.box, dy); return; }
-  const anchor = e.target.closest?.('.scroller') ? { x: e.clientX, y: e.clientY } : null;
-  const change = wheelChange(dy);
-  if (change.step) canvasStep(change.step, anchor);
-  else setCanvasZoom(canvasRaw * change.factor, anchor);
+  if (record) wheelZoom(record.box, dy);
+  else pinchCanvas(wheelChange(dy), e.target.closest?.('.scroller') ? { x: e.clientX, y: e.clientY } : null);
 }, { passive: false });
 
 // Cmd+plus, minus and 0: the embed whose bar has focus, otherwise the canvas. (Inside an

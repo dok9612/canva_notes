@@ -76,7 +76,8 @@
 }
 .cm-editor .code-head .md-word { color: var(--text); }
 .cm-editor .code-scroll { overflow: auto hidden; overscroll-behavior-x: contain; }
-.cm-editor .code-sheet { box-sizing: border-box; width: max-content; min-width: 100%; padding-block-start: 12px; }
+.cm-editor .code-sheet { box-sizing: border-box; width: max-content; min-width: 100%; }
+.cm-editor .code-top { height: 12px; }
 .box .cm-editor .code-line {
   --gutter: 14px; --guide: color-mix(in srgb, var(--text) 11%, transparent);
   font: 13px/1.55 var(--mono); white-space: pre; padding: 0 14px 0 var(--gutter);

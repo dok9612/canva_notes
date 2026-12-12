@@ -278,6 +278,18 @@ run('mobile', { pages, files }, async (t) => {
     await p.tapOn('.edit-done');
     check('“Done” ends it', await until(async () => (await p.editing()) === '') && !(await p.is('.keys')));
     check('…and it is saved', await until(() => t.read('One').includes('and more')));
+    const count = () => p.inPage(() => document.querySelectorAll('.box').length);
+    const boxes = await count();
+    await t.sleep(450);
+    const between = await p.inPage(() => {
+      const [note, file] = ['a', 'e'].map((id) => document.querySelector(`.box[data-id="${id}"]`).getBoundingClientRect());
+      const spot = { x: 200, y: (note.bottom + file.top) / 2 };
+      return { ...spot, on: document.elementFromPoint(spot.x, spot.y)?.id };
+    });
+    await p.tap(between);
+    await t.sleep(450);
+    check('…and one tap on the empty canvas after it starts nothing', between.on === 'surface' && (await p.editing()) === '' && await count() === boxes,
+      `${JSON.stringify(between)} ${await p.editing()} ${await count()}`);
 
     await t.sleep(450);
     await p.tap(await p.centre('.box[data-id="a"] .md h1'));

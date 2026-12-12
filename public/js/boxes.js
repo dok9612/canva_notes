@@ -1,7 +1,7 @@
 // Boxes on the canvas: building, changing, copying and removing them, and their menus.
-import { STEP, TOP_GAP, announce, emit, newId, on, state, surface, toast } from './core.js';
-import { clientToSurface, endedDrag, fitSurface, freeSpot, place, viewCorner } from './canvas.js';
-import { beginMove, beginResize, nudge, nudgeSize, settle } from './arrange.js';
+import { MIN_W, STEP, TOP_GAP, announce, emit, newId, on, state, surface, toast } from './core.js';
+import { clientToSurface, endedDrag, fitSurface, place, viewNow } from './canvas.js';
+import { beginMove, beginResize, giveRoom, nudge, nudgeSize, settle } from './arrange.js';
 import { buildEmbed, embedItems } from './embed.js';
 import { commitEditing, startEdit } from './editor.js';
 import { firstWords } from './format.js';
@@ -77,7 +77,8 @@ function frameBox(box, kind) {
   handle.type = 'button';
   handle.className = 'box-handle';
   handle.title = 'Drag to move, or use the arrow keys. Space selects it, Delete removes it.';
-  handle.innerHTML = '<svg viewBox="0 0 20 10" width="20" height="10" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="2.5" r="1.3"/><circle cx="10" cy="2.5" r="1.3"/><circle cx="16" cy="2.5" r="1.3"/><circle cx="4" cy="7.5" r="1.3"/><circle cx="10" cy="7.5" r="1.3"/><circle cx="16" cy="7.5" r="1.3"/></g></svg>';
+  // Six dots as one shape: a page may have hundreds of these.
+  handle.innerHTML = '<svg viewBox="0 0 20 10" width="20" height="10" aria-hidden="true"><path d="M4 2.5h0m6 0h0m6 0h0m-12 5h0m6 0h0m6 0h0" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
 
   const menu = createMenu({ label: `Actions for this ${kind.label}`, items: () => (stepping === box ? stepItems(box) : boxMenuItems(box)) });
   menu.popover.addEventListener('beforetoggle', (e) => { if (e.newState === 'closed') stepping = null; });
@@ -141,9 +142,9 @@ export function renderText(box) {
   view.setAttribute('aria-label', name);
   view.setAttribute('aria-describedby', 'edit-hint');
   renderMarkdown(view, box.text, {
-    onTask(index, checked) {
-      box.text = toggleTask(box.text, index, checked);
-      renderText(box);
+    // Only the checkbox changes: what is open, playing or has the focus in the note stays so.
+    onTask(line, checked) {
+      box.text = toggleTask(box.text, line, checked);
       changed('Tick');
     },
   });
@@ -189,9 +190,12 @@ export function boxMenuItems(box) {
 }
 
 // ---------- adding, copying, removing ----------
-/** Put a new box on the canvas, letting it join the group it lands in. */
-export function addBox(box) {
+/** Put a new box on the canvas, letting it join the group it lands in. If `anywhere` will do, it
+ *  goes where it covers nothing, and is brought into view. */
+export function addBox(box, anywhere = false) {
+  if (anywhere) box.w = Math.max(MIN_W, Math.min(box.w, Math.round(viewNow().w) - 48));
   mountBox(box);
+  if (anywhere) giveRoom([box.id]);
   settle('add', new Set([box.id]));
   fitSurface();
   return box;
@@ -217,7 +221,9 @@ export function duplicateBoxes(ids, { dx = 24, dy = 24 } = {}) {
     mountBox(copy);
   }
   changed('Duplicate');
-  return [...fresh.values()];
+  const copies = [...fresh.values()];
+  emit('copied', copies);
+  return copies;
 }
 
 /** Take a box off the canvas. Changes nothing else: call `changed()` if the person did it. */
@@ -275,8 +281,7 @@ export function showBoxes(next) {
 document.getElementById('add-text').addEventListener('click', () => {
   if (!state.current) return;
   commitEditing();
-  const { x, y } = freeSpot(viewCorner());
-  startEdit(addTextBox(x, y));
+  startEdit(addBox({ id: newId(), type: 'text', x: 0, y: 0, w: 480, text: '' }, true));
 });
 
 // Click an empty spot to type there.
