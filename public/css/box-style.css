@@ -12,13 +12,14 @@
 .box:is([data-edge="dashed"], [data-border="dashed"]) { --edge-style: dashed; }
 .box:is([data-edge="dotted"], [data-border="dotted"]) { --edge-style: dotted; --edge-line: 2px; }
 
-/* The bar belongs to its box: the line goes on around it. */
+/* The bar belongs to its box: the line goes on around it, and none is left between the two. */
 .box[data-edge]::before, .box[data-edge] > .box-bar::before {
   content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
   border: var(--edge-width) var(--edge-style, solid) var(--edge-color);
 }
 .box[data-edge] > .box-bar { border-color: transparent; }
 .box[data-edge] > .box-bar::before { bottom: 0; border-bottom: 0; clip-path: inset(-20px -20px 0); }
+:root:not(.touch) .box[data-edge]:is(:hover, :focus-within, :has(:popover-open))::before { border-top-width: 0; }
 .box[data-edge][data-color] > .box-bar { background: color-mix(in srgb, var(--tint) 14%, var(--panel)); }
 
 /* A card of its own: the dots of the canvas stay outside. */

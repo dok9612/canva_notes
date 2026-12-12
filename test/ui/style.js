@@ -359,11 +359,13 @@ run('style', {
   await page.keyboard.press('Escape');
   await setStyle(['a'], { color: 'blue' });
   const off = [];
+  const width = (side) => page.evaluate(([sel, side]) => parseFloat(getComputedStyle(document.querySelector(sel), '::before')[`border${side}Width`]), [boxSel('a'), side]);
   for (const z of [0.25, 0.5, 2, 3]) {
     await zoomTo(z);
-    const thin = await page.evaluate((sel) => parseFloat(getComputedStyle(document.querySelector(sel), '::before').borderTopWidth), boxSel('a')) * z;
+    const thin = await width('Left') * z;
     if (thin < 1) off.push(`${z}: a line of ${thin} px`);
     await page.locator(`${boxSel('a')} .md`).hover();
+    if (await width('Top')) off.push(`${z}: a line between the bar and the box`);
     await trigger.click();
     const menu = await rect(OPEN);
     const button = await rect(`${boxSel('a')} .menu-trigger`);
@@ -377,7 +379,7 @@ run('style', {
     if (!near(popup.left, at.x, 6) || !near(popup.top, at.y, 6)) off.push(`${z}: right-click at ${at.x}, ${at.y} opens at ${popup.left}, ${popup.top}`);
     await page.keyboard.press('Escape');
   }
-  check('at any zoom the menu has its normal size and place, and the edge is at least a pixel wide', !off.length, off.join(' | '));
+  check('at any zoom the menu has its normal size and place, and the edge is at least a pixel wide, with no line left under the bar', !off.length, off.join(' | '));
   await zoomTo(1);
   await setStyle(['a'], { color: null });
 
