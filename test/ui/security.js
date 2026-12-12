@@ -18,7 +18,7 @@ run('security', {
     Sounds: box('a', 80, 'Start') + box('b', 200, eight((i) => `<audio controls src="/api/events?${i}"></audio><video controls><source src="/api/events?${i}"></video>`)),
     Frames: box('a', 80, 'Start') + eight((i) => box(`e${i}`, 200 + i * 200, '![[../api/export]]', ' h=150 type=html')),
     Formulas: box('a', 80, `\\(a\\) and ${'\\(b '.repeat(40000)}`) + box('b', 900, `$$\na\n$$\n\n${'$$b\n\n'.repeat(20000)}`) + box('c', 1800, `\\[a\\] and\n\n${'\\[b\n'.repeat(40000)}`),
-    Code: box('a', 80, `\`\`\`ini\nsize = 1\n\`\`\`\n\n\`\`\`ini\n${LONG}\n\`\`\`\n\n\`\`\`java\nint ${LONG};\n\`\`\``),
+    Code: box('a', 80, `\`\`\`ini\nsize = 1\n\`\`\`\n\n\`\`\`ini\n${LONG}\n\`\`\`\n\n\`\`\`php\n$${LONG} = 1;\n\`\`\``),
   },
   files: {
     'assets/demo.html': EMBED,
