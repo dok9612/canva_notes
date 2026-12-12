@@ -1,120 +1,321 @@
 # Canvas Notes
 
-Local notes on a near-infinite canvas. Click anywhere to start a text box, write
-Markdown, drop in images, and embed live HTML files. Every page is a plain `.md`
-file in a folder on your Mac.
+Notes on a near-infinite canvas. Click anywhere and write Markdown, put notes into groups, write
+code as in an IDE, and embed live HTML files. It runs on your own computer, and every page is a
+plain `.md` file in a folder of yours. No account, no cloud, nothing to build.
 
-## Start
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/canvas-light.png">
+  <img src="docs/images/canvas-dark.png" alt="A page with three groups of notes: text with a task list, a chart from an embedded HTML file, a formula, and a block of Python code">
+</picture>
 
-You need [Node.js](https://nodejs.org) 18 or newer. Nothing else to install.
+- **A canvas, not a list.** Boxes go wherever you put them. They snap to each other with guide
+  lines, and you can align, colour, group, fold, undo.
+- **Markdown as you know it**, with code, tables, task lists, math, images and `[[links]]`.
+- **A real code editor** in every note: type ` ``` ` and write Python with completion, smart
+  indentation and bracket matching.
+- **Your files.** Open the same folder in Obsidian or any editor. Nothing is locked in.
+- **On your phone too**, through your own computer. See [Open it on your phone](#open-it-on-your-phone).
 
-- Double-click `start.command` in Finder, or
-- in Terminal: `node server.js --open`
+## Install
 
-Your browser opens at `http://127.0.0.1:4747/`. Leave the Terminal window open
-while you use the app; press Ctrl+C there to stop it.
+There are two ways. Both take a few minutes.
 
-The first time you double-click `start.command`, macOS may refuse because the
-file was downloaded. Right-click it, choose Open, then Open again.
+### With Node.js (Mac, Windows, Linux)
 
-Notes are saved in `~/Documents/Canvas Notes`. To use another folder:
+1. Install [Node.js](https://nodejs.org), version 18 or later. There is nothing else to install.
+2. Get Canvas Notes, and start it:
 
-    node server.js --open --vault "/path/to/folder"
+   ```sh
+   git clone https://github.com/dok9612/canva_notes.git
+   cd canva_notes
+   node server.js --open
+   ```
 
-Other options: `--port 5000` (default 4747; the next free port is used if taken).
+   No git? Choose **Code > Download ZIP** at the top of this page, and unzip it.
 
-**Or let duet-clip run it.** With `~/github/duet-clip` installed, Canvas Notes starts
-at login, and the clipboard icon in the menu bar has **Open Canvas Notes**. No Terminal
-window needed. See that folder's README.
+Your browser opens <http://127.0.0.1:4747/>. Leave the Terminal window open while you use the app,
+and press Ctrl+C there to stop it. On a Mac you can also double-click `start.command`. (If macOS
+refuses the first time, right-click it and choose Open.)
+
+Your notes are saved in `Documents/Canvas Notes` in your home folder. For another folder:
+`node server.js --open --vault "/path/to/folder"`
+
+**To update:** `git pull`, then start it again. Your notes are not in this folder, so they stay as
+they are.
+
+### With Docker
+
+You need only Docker: [Docker Desktop](https://docs.docker.com/desktop/) on a Mac or on Windows,
+[Docker Engine](https://docs.docker.com/engine/install/) on Linux.
+
+```sh
+git clone https://github.com/dok9612/canva_notes.git
+cd canva_notes
+docker compose up -d
+```
+
+Open <http://localhost:4747>. Your notes are plain Markdown files in the folder `notes`, next to
+`compose.yaml`. Only this computer can open the app.
+
+- **Stop it:** `docker compose down`. Your notes stay.
+- **Update it:** `git pull`, then `docker compose up -d --build`.
+- **Use another folder or port, or set a password:** `cp .env.example .env`, edit `.env`, then run
+  `docker compose up -d` again.
+- **On Linux**, if `id -u` does not say 1000, put your own numbers in `.env` as `PUID` and `PGID`.
+
+More settings, and help when something goes wrong: [docs/docker.md](docs/docker.md).
+
+### Open it on your phone
+
+[Tailscale](https://tailscale.com) connects your phone to your computer, encrypted, wherever you
+are. Your notes stay on your computer, and nothing is put on the public internet. The free plan is
+enough.
+
+1. Install Tailscale on your computer and sign in. Then open its
+   [DNS page](https://console.tailscale.com/admin/dns) and press Enable HTTPS.
+2. Start Canvas Notes, and run `scripts/phone.sh`. It says what it will do, asks, and shows the
+   address and a QR code.
+3. Install Tailscale on your iPhone or Android phone, sign in to the same account, and scan the code.
+4. Keep it at hand: **Share > Add to Home Screen** on an iPhone, **the menu > Add to Home screen**
+   on Android.
+
+Your computer has to be on, with Canvas Notes running. `scripts/phone.sh status` shows whether the
+address is on, and `scripts/phone.sh off` turns it off. On Windows, run `tailscale serve --bg 4747`
+instead.
+
+If other people use your Tailscale network, [set a password](#password) first. Don't use
+`tailscale funnel`: it opens the address to the whole internet.
+
+Everything in Docker, and help when something goes wrong: [docs/tailscale.md](docs/tailscale.md).
 
 ## Using it
 
 | To do this | Do this |
 | --- | --- |
-| Write | Click any empty spot and type. Click away (or press Escape) to render. |
-| Edit | Click a rendered box. |
-| Move a box | Hover it and drag the grip above it. Arrow keys work when the grip has focus. |
-| Resize | Drag a text box's right edge, or an embed's bottom-right corner. |
-| Get around | Scroll in any direction; the page grows right and down. Drag empty canvas with the mouse to pan. |
-| Add an image | Drop it on the page, or paste it while editing a box. |
-| Embed HTML | Drop a `.html` file on the page, use Add file, or copy the file in Finder (or another app) and press Cmd+V on the page. Pasting the source of a whole HTML page works too. |
-| Paste text | Copy formatted text in any app and press Cmd+V on the page: it lands as a Markdown text box where the pointer is. Dragging text in does the same at the drop point. |
-| Zoom the canvas | Pinch, Cmd+scroll, or Cmd+plus / minus / 0 anywhere on the page but over an embedded file. Everything on the canvas grows or shrinks together around the pointer; the sidebar and the bar above stay as they are. The − 100% + buttons at the top do the same; click the percentage to go back to 100%. Each page keeps its own zoom in this browser (it is not written into the page file). |
-| Zoom an embed | Pinch, Cmd+scroll, or Cmd+plus / minus / 0 over an embedded file zooms it the way Chrome zooms a page; the box stays the same size. The zoom is saved with the page. A badge shows it when it is not 100%; click the badge to go back. |
-| Link pages | Type `[[Page name]]`. Clicking a link to a page that does not exist creates it. |
-| Page actions | The ⋯ button next to a page (or right-click): rename, move, delete. |
+| Write | Click any empty spot and type. Click away, or press Escape, and it is rendered. Click it again to edit. |
+| Move a box | Point at it, and drag the grip above it. It snaps to the boxes around it: dotted lines show what lines up, arrows show equal gaps. Hold Option (Alt) to place it freely. Escape puts it back. |
+| Resize | Drag any side or corner. Shift on a corner keeps the proportions. Double-click the top or bottom edge of a text box to fit it to its text. |
+| Colour the edge | The ⋯ menu of a box: nine colours, and a solid, dashed, dotted or hidden line. |
+| Group notes | **Add group**, or select some boxes and press Cmd+G. Drag notes in and out. Click the title to rename it, and the arrow to fold it. **Ungroup** keeps the notes; deleting the group deletes them too. |
+| Select several | Hold Shift, Cmd or Ctrl and drag a rectangle over them, or click them one by one. Drag one to move them all. With two or more you can align them, with three or more space them evenly. |
+| Get around | Scroll, or drag empty canvas. The page grows to the right and down. |
+| Zoom | Pinch, or Cmd+scroll, or Cmd+plus and minus. Over an embedded file the same zooms that file. Cmd+0 goes back to 100%. |
+| Add an image | Drop it on the page, or paste it. |
+| Embed a web page | Drop a `.html` file on the page, or paste the file or its source. It runs in the box. |
+| Paste text | Text copied from another app becomes Markdown: headings, lists, tables, code and math stay. |
+| Link pages | Type `[[Page name]]`. A link to a page that does not exist yet creates it. |
+| Undo | Cmd+Z, or the arrow in the top bar. Each page remembers its last 200 steps while the window is open. |
 
-Pasted text keeps its formatting as Markdown: headings, bold, italic, strikethrough,
-links, lists (nested and numbered), task lists, code (inline and blocks), tables,
-quotes and KaTeX math. Text copied from a native Mac app such as Claude Duet
-arrives as rich text; it is converted the same way. Paste into a box you are
-editing and the converted Markdown goes in at the cursor. Paste an HTML file
-into a new, empty box and the box becomes the embed.
+On Windows and Linux, use Ctrl where it says Cmd.
 
-For HTML files made in Claude Duet, `~/github/duet-clip` puts the file on the
-clipboard as soon as Duet saves, downloads or copies it, so Cmd+V is all that's left.
+### Writing
 
-Markdown support: headings, lists, task lists (tick them without editing), tables,
-code blocks with syntax highlighting and a copy button, math (`$x^2$`, `$$…$$`,
-`\(…\)`, `\[…\]`), `==highlight==`, `[[wikilinks]]`, `![[image.png]]`, and inline HTML.
+Markdown: headings, lists, task lists (tick them without editing), tables, quotes, code with
+colours and a copy button, math (`$x^2$`, `$$…$$`), `==highlight==`, `[[links]]`, `![[image.png]]`
+and simple HTML.
 
-In the editor: Tab indents, Enter continues a list, Cmd+B and Cmd+I make bold and italic.
+The editor does its part:
 
-## Settings
+- **Code.** Type three backticks and you are inside a Python block, with the closing line already
+  there. Type `js` and press Enter right after them for another language, or click the language
+  above the block. Indentation, brackets, quotes and comments work as in an IDE. In Python you get
+  suggestions that know what a variable is: after `nums = []`, `nums.` offers what a list can do.
+- **Lists.** Enter makes the next item, with its number or an empty checkbox. Tab and Shift+Tab move
+  items in and out, and the numbers stay right.
+- **Links.** `[[` suggests your pages. Paste a web address over selected words and they become a link.
+- **Several cursors.** Hold Option and click, or press Cmd+D to add the next place with the same word.
 
-The gear at the bottom of the sidebar opens Settings.
+The default language, suggestions, closing brackets and line numbers can be set in Settings.
 
-- **Appearance**: Dark (the default), Light, or Match my Mac.
-- **Show embedded HTML files in this theme too** (on by default): an embedded
-  file that has its own dark and light styles (`prefers-color-scheme`) is shown
-  in the app's theme. Files without such styles are shown as written. The file
-  on disk is never changed; the server adjusts the copy it sends to the embed.
+The gear at the foot of the sidebar opens **Settings**: a dark or light theme or the one of your
+device, snapping, the edges of boxes, and the editor.
 
-Settings are saved in the notes folder, in `.canvas-notes/settings.json`.
+### Pages, folders, search
 
-## Where things are stored
+- **Pages** are listed at the side. The title at the top is also where you rename the open page. The
+  ⋯ menu of a page, or a right-click, has the rest: duplicate, move, export, delete.
+- **Folders** can be nested three deep. Drag pages and folders to reorder them, or into another folder.
+- **Search** (Cmd+K) looks in the names and in the text of all pages, and takes you to the box.
+- **Links.** `[[Name]]` opens the nearest page with that name, `[[Folder/Name]]` exactly that one.
+  Links keep working when you rename or move a page.
+- **The trash** is at the foot of the sidebar. Deleted pages stay there until you empty it.
 
-    Canvas Notes/
-      Welcome.md            one file per page
-      assets/               images and HTML files you dropped in
-      .trash/               deleted pages (delete from here to remove for good)
-      .canvas-notes/        the order of pages in the sidebar, and your settings
+### Shortcuts
 
-A page file is ordinary Markdown. Each box starts with a comment line that holds
-its position, so the file still reads well in Obsidian or any editor:
+On Windows and Linux, Cmd is Ctrl and Option is Alt.
 
-    <!-- box id=k3f9 x=80 y=120 w=480 -->
-    # A heading
-    Some text.
+| On the canvas | |
+| --- | --- |
+| Cmd+Z, Shift+Cmd+Z | Undo, redo |
+| Cmd+A | Select everything |
+| Escape | Clear the selection; during a drag, put everything back |
+| Arrow keys | Move the selected boxes (with Shift in small steps) |
+| Delete | Delete the selected boxes |
+| Cmd+D | Duplicate |
+| Cmd+C, Cmd+X, Cmd+V | Copy, cut, paste boxes, also to another page |
+| Cmd+G | Put the selected boxes in a group |
+| Shift+Cmd+E | Next edge style |
+| Cmd+plus, Cmd+minus, Cmd+0 | Zoom |
 
-    <!-- box id=p2 x=640 y=120 w=600 h=400 zoom=1.25 type=html -->
-    ![[assets/demo.html]]
+| Pages | |
+| --- | --- |
+| Cmd+K or Cmd+P | Search |
+| Cmd+\\ | Hide or show the sidebar |
+| F2, Delete | Rename, delete the page or folder that has the focus in the sidebar |
+| Option+Up, Option+Down | Move it |
 
-`zoom` is left out when an embed is at 100%.
+| While writing | |
+| --- | --- |
+| Cmd+Enter or Escape | Finish |
+| Cmd+B, Cmd+I, Cmd+E, Shift+Cmd+X | Bold, italic, code, strikethrough |
+| Cmd+K | Link |
+| Enter, Shift+Enter | Next item or indented line; a new line inside the item |
+| Tab, Shift+Tab | Move an item, the selected lines or code in or out. Tab also takes a suggestion |
+| Ctrl+Space | Suggestions |
+| Cmd+/ | Comment on or off |
+| Option+Up, Option+Down | Move the line. With Shift: copy it |
+| Shift+Cmd+K | Delete the line |
+| Cmd+D | Select the next place with the same word |
+| Option+click, Option+Cmd+Up or Down | Another cursor |
+| Shift+Option+drag | Select a column |
 
-You can edit these files in another app while Canvas Notes is open; the page
-updates when the file changes (unless you have unsaved edits in the app). A plain
-`.md` file with no box lines opens as one text box.
+### On a phone
+
+- **Boxes:** tap one to pick it, and once more to edit it. A long press opens its menu.
+- **New box:** double-tap an empty spot, or use the + button.
+- **Around the page:** one finger scrolls, two fingers zoom and move. **Fit to screen** is in the …
+  menu at the top.
+- **Several boxes:** hold an empty spot, then drag.
+- **Embedded files:** tap one to use it, and **Done** to go back to the canvas.
+
+### On two devices at once
+
+What you change on one device appears on the others within about a second, also on the same page.
+
+If the connection goes, keep writing on the page that is open. The browser keeps your changes and
+saves them when your computer can be reached again. If the same note was changed on another device
+meanwhile, nothing is lost: both versions are there side by side, and you choose. Opening the app or
+another page does need the connection: there is no offline mode.
+
+## Import and export
+
+The arrows at the foot of the sidebar open **Import and export**.
+
+- **Export** everything, a folder or a page as a `.zip`, a page as `.md`, or print it or save it as a
+  PDF. An export never holds the trash, the password or your settings.
+- **Import** a `.zip` from Canvas Notes, a zipped Obsidian vault or another folder of Markdown files,
+  or single `.md` and `.txt` files, up to 4 GB each. Pictures go to `assets`, and links are adjusted.
+  You can also drop a `.zip` anywhere on the app, or notes on a folder in the sidebar.
+- **If a name is taken**, both pages are kept, unless you choose to skip the new one or to replace
+  yours. Then your old page goes to the trash.
+
+## Password
+
+Without a password, Canvas Notes answers only to this computer, and to your own Tailscale network if
+you set that up. To ask for a password everywhere:
+
+```sh
+node server.js --set-password
+```
+
+It asks for one twice (at least 8 characters). If Canvas Notes is running, it takes over the password
+within seconds, and every device has to sign in again. **Sign out** is in Settings.
+`node server.js --clear-password` removes it. In Docker, set `NOTES_PASSWORD` in `.env`.
+
+After five wrong tries a visitor has to wait a minute, and longer each time after that.
+
+## Where your notes are
+
+```
+Canvas Notes/
+  Welcome.md            one file for each page
+  Work/Ideas.md         folders are folders
+  assets/               images and HTML files that you added
+  .trash/               what you deleted
+  .canvas-notes/        the order of the pages, your settings, the password (scrambled)
+```
+
+A page is ordinary Markdown. Each box starts with a comment that says where it is, so the file still
+reads well in any editor:
+
+```markdown
+<!-- box id=k3f9 x=80 y=120 w=480 color=blue -->
+# A heading
+Some text.
+
+<!-- box id=p2 x=640 y=120 w=600 h=400 zoom=1.25 type=html -->
+![[assets/demo.html]]
+
+<!-- box id=g1 x=60 y=60 w=560 h=400 type=group title="Sprint ideas" color=green -->
+```
+
+| Attribute | Meaning |
+| --- | --- |
+| `id` | A name for the box, unique on the page |
+| `x`, `y`, `w`, `h` | Place and size. A text box without `h` is as tall as its text |
+| `type` | `html` for an embedded file, `group` for a group; nothing for text |
+| `group` | The id of the group the box is in |
+| `color` | `gray red orange yellow green teal blue purple pink` |
+| `border` | `none solid dashed dotted` |
+| `title`, `collapsed=1` | The title of a group, and whether it is folded |
+| `zoom` | The zoom of an embedded file |
+| `conflict` | The id of the note that this one is the other version of |
+
+You can edit these files in another app while Canvas Notes is open. The page follows. A `.md` file
+without such comments opens as one text box.
+
+**Back up** this folder as you would any other.
+
+## Options
+
+| Option | Environment | |
+| --- | --- | --- |
+| `--open` | | Open the browser |
+| `--vault <folder>` | `NOTES_DIR` | The notes folder. Default: `Documents/Canvas Notes` |
+| `--port <number>` | `PORT` | Default 4747, or the next free port |
+| `--strict-port` | `STRICT_PORT=1` | That port or none |
+| `--host <address>` | `HOST` | The address to listen on. Default `127.0.0.1`: only this computer |
+| `--allow-host <name>` | `ALLOWED_HOSTS` | Another name that the app may be opened under, for example behind a proxy of your own |
+| `--no-tailscale` | `ALLOW_TAILSCALE=0` | Refuse `*.ts.net` names |
+| `--set-password`, `--clear-password` | `NOTES_PASSWORD` | See [Password](#password) |
 
 ## Safety
 
-- The server listens only on this computer (`127.0.0.1`) and refuses requests
-  from other websites.
-- Embedded HTML files run their scripts in a sandbox with no access to the app,
-  your notes, or the notes API. They can still reach the internet, as any web
-  page can.
-- HTML typed inside a note is sanitized before it is shown.
+- Canvas Notes listens only on your own computer unless you change that, and it refuses requests that
+  come from other websites.
+- Embedded HTML files run their scripts in a sandbox, without access to the app, to your notes or to
+  other files. They can reach the internet, as any web page can.
+- HTML inside a note is cleaned before it is shown.
+- The app itself loads nothing from the internet, and sends nothing to anybody.
+- Deleted pages go to the trash. Saves are written to a new file first, so a crash does not leave half
+  a note.
 
-## Checking it works
+Found a security problem? Please use
+[a private report](https://github.com/dok9612/canva_notes/security/advisories/new) instead of an
+issue.
 
-`test/e2e.js` drives the app in a real browser and checks every feature. It needs
-Playwright, which the app itself does not: `npm i -D playwright && npx playwright
-install chromium`, then `npm test`. If Playwright is installed elsewhere, point
-`NODE_PATH` at the `node_modules` folder that holds it. Set `SHOTS=/some/folder`
-to also save screenshots.
+## With Claude Duet, on a Mac
 
-## Bundled libraries
+[duet-clip](https://github.com/dok9612/duet-clip) is a small menu bar app that goes with Canvas
+Notes. It starts Canvas Notes when you log in, and puts the HTML files that Claude Duet makes on your
+clipboard, so one Cmd+V embeds them.
 
-In `public/vendor/`: markdown-it 14.3.3 (MIT), highlight.js 11.12.0 (BSD-3-Clause),
-KaTeX 0.16.47 (MIT), DOMPurify 3.5.1 (MPL-2.0 OR Apache-2.0; loaded only in browsers
-without the built-in Sanitizer API).
+## Working on it
+
+No build step: the server is `server.js` and `lib/`, the app is plain JavaScript modules in
+`public/js/`, and the libraries are single files in `public/vendor/`.
+
+```sh
+npm run test:unit                                             # the server, and what needs no browser
+npm i --no-save playwright && npx playwright install chromium  # once, for the browser tests
+npm run test:ui                                               # every feature, in a real browser
+```
+
+The tests use temporary notes folders and never touch yours. `node test/run-ui.js groups snap` runs
+only those two, and `SHOTS=/some/folder` saves pictures.
+
+## Licence
+
+[MIT](LICENSE). The libraries it comes with, and their licences, are in
+[THIRD_PARTY.md](THIRD_PARTY.md).
