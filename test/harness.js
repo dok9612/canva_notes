@@ -6,6 +6,7 @@
 const { chromium, devices } = require('playwright');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 
@@ -20,6 +21,13 @@ async function until(fn, ms = 6000) {
     await sleep(40);
   }
 }
+
+/** Resolves if nobody listens on the port. Or the test would click around in somebody else's app. */
+const free = (port) => new Promise((resolve, reject) => {
+  const probe = net.createServer();
+  probe.once('error', () => reject(new Error(`port ${port} is in use: choose another one with TEST_PORT`)));
+  probe.listen(port, '127.0.0.1', () => probe.close(resolve));
+});
 
 /**
  * Opens pages patiently. A computer that is busy, with a virus scanner for example, leaves a new
@@ -75,6 +83,7 @@ async function run(name, options, fn) {
   const read = (id) => fs.readFileSync(path.join(vault, `${id}.md`), 'utf8');
 
   async function startServer() {
+    await free(port);
     server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--vault', vault, '--port', String(port), ...args],
       { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });
     server.stderr.on('data', (d) => { if (process.env.VERBOSE) process.stderr.write(d); });
@@ -177,4 +186,4 @@ async function run(name, options, fn) {
   }
 }
 
-module.exports = { run, until, sleep, devices, patient };
+module.exports = { run, until, sleep, devices, patient, free };
