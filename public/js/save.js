@@ -101,8 +101,9 @@ export function markDirty() {
 // come: the connection can be gone just then. Who goes on writing on it wants to keep it.
 function revive() {
   if (!last || scroller.hidden) return;
+  const before = last.next;
   take(last, boxesNow());
-  if (isSaved(last)) return;
+  if (last.next === before || isSaved(last)) return;
   open = Object.assign(last, { revived: last.gone, gone: false });
   last = null;
   drafts.add(open);
@@ -259,11 +260,19 @@ moves.push(({ kind, id }, answer) => {
     const done = answer.then((to) => {
       if (kind === 'page' && to.name) setId(draft, to.name);
       else if (kind === 'folder' && to.id) setId(draft, to.id + draft.id.slice(id.length));
-      else { draft.gone = true; drop(draft); }
+      else isDeleted(draft);
     }, () => { /* it did not happen */ }).then(() => { if (draft.moving === done) draft.moving = null; });
     draft.moving = done;
   }
 });
+
+function isDeleted(draft) {
+  if (draft === open) absorb();
+  // Something was written on it meanwhile. The save of that finds no page, and makes it again.
+  if (draft === open && !isSaved(draft)) { draft.revived = true; return; }
+  draft.gone = true;
+  drop(draft);
+}
 
 /** Remember which page a draft belongs to from now on. */
 export function setId(draft, id) {
@@ -376,7 +385,13 @@ async function send(draft) {
         hear(draft, found);
         return true;
       }
-      page = await elsewhere.putBack(draft, serializeBoxes(version));
+      const content = serializeBoxes(version);
+      // Everything was deleted here, and the page itself elsewhere. Is there anything new since?
+      if (!content) {
+        if (draft === open) absorb();
+        if (draft.next.length) return true;
+      }
+      page = await elsewhere.putBack(draft, content);
       if (isOver() || !page) return false;
     }
     arrived(draft, version, page.rev);

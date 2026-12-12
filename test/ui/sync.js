@@ -658,6 +658,35 @@ async function leftOver(t) {
   t.check('and it is open again', await one.isOn('Left too') && await one.text('a') === 'Text on the laptop');
   await Promise.all([one.close(), other.close()]);
 
+  // Deleting it takes a moment, and somebody writes on it until then.
+  const [quick] = await devices(t, 'Thrown away', 1);
+  await quick.page.route('**/api/page?*', async (route) => {
+    if (route.request().method() !== 'DELETE') { await route.continue(); return; }
+    const answer = await route.fetch();
+    await t.sleep(2000);
+    await route.fulfill({ response: answer });
+  });
+  await quick.app(({ api }) => { api.remove('Thrown away'); });
+  await t.until(() => !t.exists('Thrown away'));
+  await quick.write('a', ' at the last moment');
+  t.check('what is written while a page is being deleted is not lost', await t.until(() => t.exists('Thrown away') && t.read('Thrown away').includes('Text at the last moment'), 9000), t.list());
+  t.check('the person is told that the page is back', await t.until(async () => (await quick.toasts()).length === 1 && /^“Thrown away” was deleted\. It is back/.test((await quick.toasts())[0])), JSON.stringify(await quick.toasts()));
+  await quick.close();
+
+  // Everything on it was deleted here, and then the page was deleted elsewhere. But before that
+  // is known here, there is something new on it.
+  const [busy] = await devices(t, 'Emptied', 1);
+  await busy.page.route('**/api/page?*', async (route) => {
+    if (route.request().method() === 'PUT') await t.sleep(1500);
+    await route.continue();
+  });
+  await busy.app(({ state, boxes }) => { for (const id of [...state.boxes.keys()]) boxes.removeBox(id); boxes.changed(); });
+  await busy.app(({ save }) => { save.save(); }); // on its way now
+  fs.rmSync(path.join(t.vault, 'Emptied.md'));
+  await busy.app(({ boxes }) => { boxes.addTextBox(100, 100, 'A new thought'); boxes.changed(); });
+  t.check('what was written on an emptied page while it was deleted is not lost', await t.until(() => t.exists('Emptied') && t.read('Emptied').includes('A new thought'), 9000), `${t.list()} ${JSON.stringify(await busy.toasts())}`);
+  await busy.close();
+
   // As a rule the next page does open. A note that somebody was still writing in is no reason
   // to bring the deleted one back.
   const [last] = await devices(t, 'Thrown away', 1);
@@ -1190,6 +1219,7 @@ run('sync', {
     Left: box('a', 100, 100, 'Text'),
     'Left too': box('a', 100, 100, 'Text'),
     'Thrown away': box('a', 100, 100, 'Text'),
+    Emptied: box('a', 100, 100, 'Text'),
     Offline: three('Note', 'Second'),
     Restart: three('Note', 'Second'),
     Crash: three('Text', 'Second'),
