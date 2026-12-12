@@ -26,7 +26,8 @@ export const cleanTitle = (title) => [...String(title ?? '')
 /** What a text is about, to call a box by: its first line with words in it, without the
  *  Markdown and no longer than about `most` characters. */
 export function firstWords(text, most = 50) {
-  for (const line of text.split('\n')) {
+  // Not the whole of a long text: brackets alone, say, would keep the app busy for seconds.
+  for (const line of text.slice(0, 5000).split('\n')) {
     const words = line.slice(0, 500)
       .replace(/^\s*(`{3,}|~{3,}).*/, '') // where a block of code begins
       .replace(/(!?)\[\[([^\]]*)\]\]/g, (_all, shown, to) => (shown ? to.split('|')[0].split('/') : to.split('|')).at(-1))

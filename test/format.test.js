@@ -221,5 +221,6 @@ describe('what a box is called', () => {
     ['', ''],
     ['$$\n***\n$$', ''],
     ['One two three four five six seven eight nine ten eleven', 'One two three four five six seven eight nine ten…'],
+    [`${'[['.repeat(3000)}\nToo far down`, ''], // a whole page of such signs would hold up the app
   ]) it(JSON.stringify(text).slice(0, 60), () => assert.equal(firstWords(text), name));
 });
