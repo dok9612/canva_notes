@@ -114,10 +114,11 @@ async function start(t, { args = [], env = {}, vault = newVault(), port = takePo
   return s;
 }
 
-/** `node server.js <args>` as a command: what it printed and its exit code. */
+/** `node server.js <args>` as a command: what it printed and its exit code, or null if it did
+ *  not end by itself. */
 function command(args, { input = '', env = {} } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [SERVER, ...args], { env: cleanEnv(env) });
+    const child = spawn(process.execPath, [SERVER, ...args], { env: cleanEnv(env), timeout: 15000 });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
@@ -680,12 +681,36 @@ describe('the password', () => {
   });
 
   test('an option without its value stops the start, rather than quietly doing without', async () => {
-    for (const args of [['--password'], ['--password', ''], ['--password='], ['--password', '--open'], ['--allow-host'], ['--host', '--strict-port']]) {
+    for (const args of [['--password'], ['--password', ''], ['--password='], ['--password', '--open'], ['--allow-host'], ['--host', '--strict-port'],
+      ['--vault'], ['--vault='], ['--port', '--open']]) {
       const r = await command(['--vault', path.join(home, 'never made'), ...args]);
       assert.equal(r.code, 1, args.join(' '));
       assert.match(r.out, new RegExp(`^  ${args[0].replace('=', '')} needs a value after it\\.\\n$`));
     }
     assert.ok(!fs.existsSync(path.join(home, 'never made')));
+  });
+
+  test('so does an option that does not exist: a typing mistake must not open the usual notes folder', async () => {
+    const usual = path.join(home, 'never made either');
+    const stops = async (args, says) => {
+      const r = await command(args, { env: { NOTES_DIR: usual } });
+      assert.match(r.out, says, args.join(' '));
+      assert.equal(r.code, 1, args.join(' '));
+    };
+    for (const args of [['--valut', '/some/folder'], ['--help'], ['-h'], ['/some/folder'], ['--open=yes'], ['--open', 'yes'], ['--Port=4800']]) {
+      await stops(args, /^ {2}There is no option "[^"]+"\. The options: --open, --vault <folder>, .*\n$/);
+    }
+    for (const port of ['abc', '-5', '4747.5', '99999']) await stops(['--port', port], new RegExp(`^ {2}A port is a number up to 65535, not "${port}"\\.\\n$`));
+    assert.ok(!fs.existsSync(usual));
+  });
+
+  test('the folder and the port can be given with "=" too', async (t) => {
+    const [vault, usual] = [newVault(), newVault()];
+    const r = await command([`--vault=${vault}`, '--port=4800', '--set-password'], { input: `${PASSWORD}\n`, env: { NOTES_DIR: usual } });
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual([vault, usual].map((dir) => fs.existsSync(path.join(dir, '.canvas-notes', 'server.json'))), [true, false]);
+    const s = await start(t, { vault, args: ['--port=1'] }); // the first one counts
+    assert.equal((await signIn(s, PASSWORD)).status, 200);
   });
 });
 
