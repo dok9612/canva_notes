@@ -32,7 +32,12 @@ export const pageHash = (id, box) => `#/page/${encodeURIComponent(id)}${box ? `&
 export function parseHash(hash) {
   const m = /^#\/page\/([^&]+)(?:&box=([^&]*))?/.exec(hash);
   if (!m) return null;
-  try { return { id: decodeURIComponent(m[1]), box: m[2] ? decodeURIComponent(m[2]) : null }; } catch { return null; }
+  try {
+    const id = decodeURIComponent(m[1]);
+    // No page has a name as long as this, and comparing it with the ones there are takes a while.
+    if (id.length > 5000) return null;
+    return { id, box: m[2] ? decodeURIComponent(m[2]) : null };
+  } catch { return null; }
 }
 
 // ---------- [[links]] ----------

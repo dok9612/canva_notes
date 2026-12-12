@@ -50,13 +50,28 @@ const sheetColors = tagHighlighter([
 ], { scope: (type) => type.name === 'StyleSheet' });
 export const codeColors = [sheetColors, colors];
 
+// Some texts keep a parser busy: 40,000 stars, read as TypeScript, take it half a minute. What
+// takes longer than this stays without colours, so that its page opens. (Ordinary code is read
+// thirty times as fast, and the editor needs no limit: it reads code bit by bit.)
+function read(parser, code) {
+  const until = performance.now() + 200 + code.length / 50;
+  const parse = parser.startParse(code);
+  for (;;) {
+    const tree = parse.advance();
+    if (tree) return tree;
+    if (performance.now() > until) return null;
+  }
+}
+
 /** Code as lines of [text, classes] pieces; null when no parser here knows the language. */
 export function paintCode(code, word) {
   const language = languageFor(word);
   if (!language) return null;
+  const tree = read(language.parser, code);
+  if (!tree) return code.split('\n').map((line) => [[line, '']]);
   const lines = [[]];
   highlightCode(
-    code, language.parser.parse(code), codeColors,
+    code, tree, codeColors,
     (text, classes) => lines.at(-1).push([text, classes]),
     () => lines.push([]),
   );

@@ -365,7 +365,7 @@ export function unitOf(lang, lines) {
       const step = lead.slice(before.lead.length);
       if (step === '\t' || /^ {2,8}$/.test(step)) steps.set(step, (steps.get(step) || 0) + 1);
     }
-    before = { lead, text: text.replace(/\s*(?:#|\/\/).*$/, '').trimEnd() };
+    before = { lead, text: text.replace(/(?:#|\/\/).*$/, '').trimEnd() };
   }
   const [most] = [...steps].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length);
   return most ? most[0] : lang.unit;

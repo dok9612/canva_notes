@@ -26,6 +26,10 @@ test('an address leads back to the page and box it was made for', async () => {
     assert.deepEqual(parseHash(pageHash(id, 'ab 1&2')), { id, box: 'ab 1&2' });
   }
   for (const other of ['', '#', '#/', '#/page/', '#/settings', '#/page/%E0%A4%A']) assert.equal(parseHash(other), null);
+  // As long as a name can be, eight folders deep; and longer than any page has.
+  const deep = Array(9).fill('a'.repeat(255)).join('/');
+  assert.equal(parseHash(pageHash(deep)).id, deep);
+  assert.equal(parseHash(pageHash(`x${'.'.repeat(100000)}y`)), null);
 });
 
 test('what is in a folder follows its new name', async () => {

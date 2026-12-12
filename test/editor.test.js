@@ -318,6 +318,17 @@ test('other languages are coloured too', async () => {
   assert.equal(paintCode('x', 'nonsense'), null);
 });
 
+test('code that keeps a parser busy stays without colours, so that its page opens', async () => {
+  const { paintCode } = await load('syntax.js');
+  for (const [word, piece] of [['ts', '*'], ['js', '+'], ['js', '<'], ['yaml', 'a '], ['yaml', ' ']]) {
+    const code = `${piece.repeat(40000 / piece.length)}z\nlast`;
+    const from = Date.now();
+    const lines = paintCode(code, word);
+    assert.ok(Date.now() - from < 4000, `${word} ${piece} took ${Date.now() - from} ms`);
+    assert.equal(lines.map((line) => line.map(([text]) => text).join('')).join('\n'), code);
+  }
+});
+
 // Press Enter in code: "|" is the cursor, before and after.
 async function enterIn(word, marked) {
   const { newline, unitOf } = await load('indent.js');
@@ -531,6 +542,14 @@ test('one level of indentation', async () => {
   assert.equal(unit('js', ''), '  ');
   assert.equal(unit('js', 'if (a) {\n    b\n}'), '    ');
   assert.equal(unit('go', ''), '\t');
+});
+
+test('a very long line of blanks does not hold up the typing', async () => {
+  const { unitOf } = await load('indent.js');
+  const { findLanguage } = await load('languages.js');
+  const from = Date.now();
+  assert.equal(unitOf(findLanguage('python'), ['if x:', '  y', `z${' '.repeat(100000)}z`]), '  ');
+  assert.ok(Date.now() - from < 1000, `${Date.now() - from} ms`);
 });
 
 test('a pasted piece of code takes on the indentation of its place', async () => {
