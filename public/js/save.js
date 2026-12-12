@@ -6,8 +6,8 @@
 import { emit, on, scroller, state, surface, toast } from './core.js';
 import { api, moves } from './api.js';
 import { movingWith } from './arrange.js';
-import { showBoxes } from './boxes.js';
-import { arrived, createDraft, isSaved, learn, opened, take, toShow, unanswered, wasShown } from './draft.js';
+import { addBox, showBoxes } from './boxes.js';
+import { add, arrived, createDraft, isSaved, learn, opened, take, toShow, unanswered, wasShown } from './draft.js';
 import { serializeBoxes } from './format.js';
 import { keep, leftBehind, letGo } from './kept.js';
 import { sessionEnded } from './session.js';
@@ -88,6 +88,21 @@ export function markDirty() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, Math.min(PAUSE, Math.max(0, waitingSince + LATEST - Date.now())));
   report();
+}
+
+/** Put a new box on the page of a draft, whichever page is open by now. A file can take a while
+ *  to upload, for example, and belongs to the page that it was added to. */
+export function addTo(draft, box) {
+  const now = [...drafts].find(({ id }) => id === draft.id) || draft; // the page may have been opened again
+  if (now === open) {
+    addBox(box);
+    markDirty();
+    return;
+  }
+  add(now, box);
+  drafts.add(now);
+  secure(now);
+  flush(now);
 }
 
 // The box that a finger or a mouse button is down on. A drag, a click or a selection may come
