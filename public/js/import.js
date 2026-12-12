@@ -48,11 +48,11 @@ function send(file, { folder, conflict, signal }, { onProgress, onSent }) {
     xhr.upload.addEventListener('load', () => { signal?.removeEventListener('abort', stop); onSent(); });
     xhr.addEventListener('load', () => {
       if (xhr.status === 200 && xhr.response) { resolve(xhr.response); return; }
-      const problem = xhr.response?.error || `The notes server could not take it (error ${xhr.status}).`;
+      const problem = xhr.response?.error || `Canvas Notes could not take it (error ${xhr.status}).`;
       reject(new Error(problem + advice(xhr.status, problem)));
     });
     xhr.addEventListener('error', () => {
-      const err = new Error('The connection to the notes server broke off. Check that it is still running, then try again.');
+      const err = new Error('The connection to Canvas Notes broke off. Check that it is still running, then try again.');
       err.offline = true;
       reject(err);
     });

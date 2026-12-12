@@ -195,6 +195,14 @@ function taskLists(state) {
   }
 }
 
+// markdown-it writes the alignment of a column as a style, and the sanitizer lets none through.
+function columnSides(state) {
+  for (const token of state.tokens) {
+    const side = /^t[hd]_open$/.test(token.type) && /left|center|right/.exec(token.attrGet('style'));
+    if (side) token.attrSet('align', side[0]);
+  }
+}
+
 // Leave the number of its line in the note on every block and line break. A click then
 // knows where to put the cursor (editor/place.js).
 function sourceLines(state) {
@@ -227,6 +235,7 @@ function setup() {
   md.inline.ruler.before('emphasis', 'mark', highlightMark);
   md.block.ruler.before('fence', 'math_block', mathBlock, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
   md.core.ruler.after('inline', 'task_lists', taskLists);
+  md.core.ruler.push('column_sides', columnSides);
   md.core.ruler.push('source_lines', sourceLines);
 
   md.renderer.rules.math = (tokens, i) => {
@@ -337,7 +346,7 @@ function enhance(root, { onTask } = {}) {
   for (const el of root.querySelectorAll('.math-inline, .math-block')) {
     const tex = el.textContent;
     try {
-      window.katex.render(tex, el, { displayMode: el.classList.contains('math-block'), throwOnError: false, strict: 'ignore' });
+      window.katex.render(tex, el, { displayMode: el.classList.contains('math-block'), throwOnError: false, strict: 'ignore', errorColor: 'var(--danger)' });
     } catch {
       el.textContent = tex;
     }

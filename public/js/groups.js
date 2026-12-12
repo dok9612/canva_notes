@@ -11,7 +11,7 @@ import {
 } from './core.js';
 import { clientToSurface, fitSurface, place } from './canvas.js';
 import { arrange, beginMove, boundsOf, overlap, rectOf, roomFor } from './arrange.js';
-import { changed, duplicateBoxes, kinds, menuParts, mountBox, removeBox, selectionParts } from './boxes.js';
+import { changed, duplicateBoxes, kinds, menuParts, mountBox, nameBox, removeBox, selectionParts } from './boxes.js';
 import { commitEditing, startEdit } from './editor.js';
 import { cleanTitle } from './format.js';
 import { markDirty } from './save.js';
@@ -27,7 +27,7 @@ const groups = () => [...state.boxes.values()].filter(isGroup);
 const membersOf = (id) => [...state.boxes.values()].filter((r) => r.box.group === id);
 const homeOf = (record) => state.boxes.get(record.box.group);
 const nameOf = (box) => box.title || UNNAMED;
-const notes = (n) => (n === 1 ? '1 note' : `${n} notes`);
+const howMany = (n) => (n === 1 ? '1 box' : `${n} boxes`);
 const isBlank = ({ box }) => box.type === 'text' && !box.text.trim();
 
 /** Top to bottom; boxes that start at about the same height go from left to right. */
@@ -48,15 +48,15 @@ kinds.group = {
   duplicate,
   deleted(box) {
     const n = membersOf(box.id).length;
-    return n ? `Group and ${notes(n)} deleted.` : 'Group deleted.';
+    return n ? `Group and ${howMany(n)} deleted.` : 'Group deleted.';
   },
   items(box) {
     const still = box.collapsed || !membersOf(box.id).length; // nothing to see or to arrange
     return [
       { label: 'Rename', action: () => rename(box) },
-      { label: 'Add a note', action: () => addNote(box) },
+      { label: 'Add text box', action: () => addNote(box) },
       { label: box.collapsed ? 'Expand' : 'Collapse', action: () => setCollapsed(box, !box.collapsed) },
-      { label: 'Fit to its notes', disabled: still, action: () => fit(box) },
+      { label: 'Fit to its boxes', disabled: still, action: () => fit(box) },
       { label: 'Tidy up', disabled: still, action: () => tidy(box) },
       { label: 'Ungroup', action: () => ungroup(box) },
     ];
@@ -65,11 +65,10 @@ kinds.group = {
 
 const FOLD = 'M4 6.2 8 10l4-3.8';
 const PLUS = 'M8 3.2v9.6M3.2 8h9.6';
-function iconButton(className, label, shape, run) {
+function iconButton(className, shape, run) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = `icon-btn ${className}`;
-  button.setAttribute('aria-label', label);
   button.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="${shape}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   button.addEventListener('click', run);
   return button;
@@ -82,17 +81,17 @@ function build(record) {
   const { box, el, bar, menu, body } = record;
   el.setAttribute('role', 'region');
   bar.className = 'group-bar';
-  record.fold = iconButton('group-fold', 'Show the notes in this group', FOLD, () => setCollapsed(box, !box.collapsed));
+  record.fold = iconButton('group-fold', FOLD, () => setCollapsed(box, !box.collapsed));
   record.title = titleButton(box);
   record.count = document.createElement('span');
   record.count.className = 'group-count';
-  record.add = iconButton('group-add', 'Add a note to this group', PLUS, () => addNote(box));
-  record.add.title = 'Add a note';
+  record.add = iconButton('group-add', PLUS, () => addNote(box));
+  record.add.title = 'Add text box';
   bar.prepend(record.fold, record.title, record.count);
   menu.anchor.before(record.add);
   const hint = document.createElement('p');
   hint.className = 'group-hint';
-  hint.textContent = 'Click here to write, or drag notes in.';
+  hint.textContent = 'Click here to write, or drag boxes in.';
   body.append(hint);
 }
 
@@ -143,7 +142,7 @@ function draw() {
     record.el.hidden = Boolean(home?.box.collapsed);
   }
   for (const record of frames) {
-    const { box, el, title, count, fold } = record;
+    const { box, el, title, count, fold, add } = record;
     const n = membersOf(box.id).length;
     const folded = Boolean(box.collapsed);
     const look = `${n} ${folded} ${nameOf(box)}`;
@@ -151,10 +150,12 @@ function draw() {
     record.look = look;
     el.classList.toggle('collapsed', folded);
     el.classList.toggle('empty', !n);
-    el.setAttribute('aria-label', `Group: ${nameOf(box)}, ${n ? notes(n) : 'empty'}${folded ? ', collapsed' : ''}`);
+    nameBox(record, `the group ${nameOf(box)}`, `Group: ${nameOf(box)}, ${n ? howMany(n) : 'empty'}${folded ? ', collapsed' : ''}`);
+    fold.setAttribute('aria-label', `Show the boxes in ${nameOf(box)}`);
+    add.setAttribute('aria-label', `Add text box to ${nameOf(box)}`);
     title.textContent = nameOf(box);
     title.title = `${nameOf(box)}\nClick to rename, drag to move`;
-    count.textContent = n ? notes(n) : 'Empty';
+    count.textContent = n ? howMany(n) : 'Empty';
     count.hidden = !folded;
     fold.setAttribute('aria-expanded', String(!folded));
     fold.title = folded ? 'Expand' : 'Collapse';
@@ -425,7 +426,7 @@ export function groupBoxes(ids) {
   takeStock(group);
   changed('Group');
   rename(group.box);
-  announce(`Group made of ${notes(membersOf(group.box.id).length)}. Type its title.`);
+  announce(`Group made of ${howMany(membersOf(group.box.id).length)}. Type its title.`);
 }
 
 function addGroup() {
@@ -571,7 +572,7 @@ function setCollapsed(box, on) {
   const inside = membersOf(box.id);
   if (!on) for (const r of inside) animate(r.el, { opacity: 0 }, { opacity: 1 });
   changed(on ? 'Collapse' : 'Expand');
-  announce(`${nameOf(box)} ${on ? 'collapsed' : 'expanded'}, ${notes(inside.length)}`);
+  announce(`${nameOf(box)} ${on ? 'collapsed' : 'expanded'}, ${howMany(inside.length)}`);
 }
 
 // ---------- fitting and tidying ----------
@@ -581,7 +582,7 @@ function fit(box) {
   wrap(record, membersOf(box.id));
   glide(record, from);
   changed('Fit');
-  announce(`${nameOf(box)} now fits its notes`);
+  announce(`${nameOf(box)} now fits its boxes`);
 }
 
 /** The columns these boxes are in, from left to right: a box is in a column if its middle is
@@ -648,5 +649,5 @@ function ungroup(box) {
   removeBox(box.id);
   changed('Ungroup');
   const n = inside.length;
-  announce(n ? `Ungrouped. ${notes(n)} ${n === 1 ? 'stays' : 'stay'} on the page.` : 'Group removed.');
+  announce(n ? `Ungrouped. ${howMany(n)} ${n === 1 ? 'stays' : 'stay'} on the page.` : 'Group removed.');
 }

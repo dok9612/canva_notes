@@ -1,6 +1,6 @@
 // Showing a place on the page: a box is brought into view and flashes once, and the text
 // that was searched for is marked in it.
-import { on, scroller, state } from '../core.js';
+import { on, scroller, state, surface } from '../core.js';
 import { fitNow } from '../canvas.js';
 import { textPattern } from './ids.js';
 import { isShown } from './dom.js';
@@ -54,7 +54,7 @@ function bringIntoView(el, spot) {
   );
 }
 
-let flash = null;
+surface.addEventListener('animationend', (e) => { if (e.animationName === 'ring') e.target.classList.remove('found'); });
 
 /**
  * Go to a box on the open page. With `text`, go to the place where that text appears in it
@@ -76,13 +76,9 @@ export function focusBox(id, { text = '', nth = 0 } = {}) {
   let places = text && body ? findText(body, text) : [];
   if (text && !places.length) places = findText(el, text); // the title of a group is in its bar
   if (places.length && marks) marks.set('found', new Highlight(...places));
+  surface.querySelector('.box.found')?.classList.remove('found');
   bringIntoView(el, places[Math.min(nth, places.length - 1)]?.getBoundingClientRect());
-
-  flash?.cancel();
-  flash = el.animate(
-    [{ outline: '3px solid var(--accent)', outlineOffset: '2px' }, { outline: '3px solid transparent', outlineOffset: '2px' }],
-    { duration: 1600, easing: 'ease-in' },
-  );
+  el.classList.add('found'); // it lights up for a moment (select.css), also the second time
   (el.querySelector(isInside ? '.group-fold' : '.md') || el.querySelector('.box-handle') || el).focus({ preventScroll: true });
   return true;
 }

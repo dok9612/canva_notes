@@ -1,14 +1,11 @@
 /* ---------- import and export ---------- */
-#transfer { width: 600px; max-width: calc(100vw - 24px); }
+#transfer { width: 40rem; max-width: calc(100vw - 24px); }
 #transfer[open] { display: flex; flex-direction: column; }
 #transfer > * { flex-shrink: 0; }
 #transfer :is(h1, h2, p, ul, form, fieldset) { margin: 0; padding: 0; }
-#transfer h1 { margin-inline-end: 36px; }
-#transfer h2 { margin-top: 20px; font-size: 13px; font-weight: 600; color: var(--muted); }
-#transfer form { display: block; }
+#transfer h2 { margin-top: 20px; font-size: .867rem; font-weight: 600; color: var(--muted); }
 #transfer ul { list-style: none; }
-#transfer small { display: block; font-size: 13px; color: var(--muted); }
-#transfer > .icon-btn { position: absolute; top: 18px; right: 16px; }
+#transfer label small { display: block; }
 
 .transfer-row {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0;
@@ -33,18 +30,12 @@
 .transfer-files span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .transfer-files small { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #transfer form > [data-do="choose"] { margin-top: 8px; }
-.transfer-where { display: flex; align-items: center; gap: 10px; }
-.transfer-where select {
-  flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px;
-  background: var(--bg); color: inherit; font: inherit;
-}
+.transfer-where select { flex: 1; min-width: 0; }
 #transfer fieldset { display: grid; gap: 8px; border: 0; }
 #transfer legend { margin-bottom: 8px; padding: 0; font-weight: 600; }
-#transfer fieldset label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
-#transfer fieldset input { flex-shrink: 0; margin: 6px 0 0; }
 
-#transfer .transfer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-.transfer-actions [data-do="attach"] { margin-inline-end: auto; }
+#transfer .dialog-actions { margin-top: 8px; }
+#transfer [data-do="attach"] { margin-inline-end: auto; }
 
 .transfer-bar { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .transfer-bar progress { flex: 1; min-width: 0; }
@@ -57,16 +48,12 @@
 .transfer-failed strong { display: block; }
 .transfer-pages a { color: var(--accent); }
 
-/* What is going on: under the title, but the last line of the first view, where it has room
-   of its own and stays in sight when the dialog scrolls. */
+/* What is going on: beside Done in the first view, in the others under the title. */
 #transfer h1 { order: -2; }
-#transfer .transfer-note { order: -1; overflow-wrap: anywhere; }
-#transfer .transfer-note:not(:empty) { margin-top: 8px; }
 #transfer .transfer-note.problem { color: var(--danger); }
-#transfer[data-shows="home"] .transfer-note {
-  order: 0; position: sticky; bottom: -10px; min-height: 2.6em; margin: 6px 0 -10px; padding: 6px 0 10px;
-}
-#transfer[data-shows="home"] .transfer-note:not(:empty) { background: var(--bg); box-shadow: 0 10px 0 var(--bg); }
+#transfer:not([data-shows="home"]) .transfer-foot { order: -1; position: static; margin: 0; padding: 0; }
+#transfer:not([data-shows="home"]) .transfer-foot .btn { display: none; }
+#transfer:not([data-shows="home"]) .transfer-note:not(:empty) { margin-top: 8px; }
 
 /* Where files that are being dragged over the app would go. */
 :where(.sidebar.import-here, .folder-item.import-here) { position: relative; }
@@ -79,8 +66,6 @@
 
 @media (hover: none) { .transfer-drop .with-mouse { display: none; } }
 @media (pointer: coarse) {
-  #transfer > .icon-btn { top: 8px; right: 4px; }
-  #transfer fieldset input { width: 22px; height: 22px; margin-top: 2px; }
   .transfer-where select { min-height: 44px; }
   .transfer-pages a { display: block; padding: 9px 0; }
 }
@@ -95,7 +80,7 @@
   :root, :root[data-theme] {
     color-scheme: light;
     --bg: var(--bg-l); --panel: var(--panel-l); --text: var(--text-l); --muted: var(--muted-l);
-    --line: var(--line-l); --accent: var(--accent-l); --code: var(--code-l);
+    --line: var(--line-l); --accent: var(--accent-l); --code: var(--code-l); --field: var(--field-l); --marker: var(--marker-l);
     --tok-keyword: var(--tok-keyword-l); --tok-string: var(--tok-string-l); --tok-number: var(--tok-number-l);
     --tok-comment: var(--tok-comment-l); --tok-title: var(--tok-title-l); --tok-attr: var(--tok-attr-l);
   }
@@ -123,7 +108,7 @@
   .box, .box::before { outline: 0 !important; box-shadow: none !important; }
   .surface > .box { border-color: transparent !important; }
   .surface > .box-html:not([data-edge], [data-border="none"]) { border-color: var(--line) !important; }
-  .surface > .box[data-edge] { --round: 10px !important; }
+  .surface > .box { --round: 10px !important; }
   .print-fit { overflow: hidden !important; }
   .print-fit > * { zoom: var(--print-fit); }
   .md pre code { white-space: pre-wrap; overflow-wrap: anywhere; }

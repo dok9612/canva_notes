@@ -8,7 +8,7 @@ import { settings } from './settings.js';
 
 const KEYS = ['color', 'border'];
 const COLOR_NAMES = {
-  gray: 'Grey', red: 'Red', orange: 'Orange', yellow: 'Yellow', green: 'Green', teal: 'Teal', blue: 'Blue', purple: 'Purple', pink: 'Pink',
+  gray: 'Gray', red: 'Red', orange: 'Orange', yellow: 'Yellow', green: 'Green', teal: 'Teal', blue: 'Blue', purple: 'Purple', pink: 'Pink',
 };
 const LINE_NAMES = { auto: 'Automatic', none: 'No edge', solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted' };
 
@@ -75,7 +75,7 @@ function edgeItems(ids) {
   return [
     { separator: true },
     { heading: 'Edge' },
-    row('Edge colour', 'color', [null, ...COLORS], inColor, (color) => ({ label: COLOR_NAMES[color] || 'No colour', swatch: color })),
+    row('Edge color', 'color', [null, ...COLORS], inColor, (color) => ({ label: COLOR_NAMES[color] || 'No color', swatch: color })),
     row('Edge line', 'border', [null, 'none', 'solid', 'dashed', 'dotted'], withLine, (border) => ({ label: LINE_NAMES[border || 'auto'], line: border || 'auto' })),
     { separator: true },
   ];

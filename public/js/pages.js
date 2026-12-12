@@ -16,7 +16,7 @@ import {
 import { focusBox } from './sidebar/found.js';
 import { enableTrash, pagesText } from './sidebar/trash.js';
 import { endPeek, peekSidebar } from './sidebar/panel.js';
-import { MAC, isCommand, isKey } from './sidebar/keys.js';
+import { CMD, isCommand, isKey } from './sidebar/keys.js';
 import { isShown, make } from './sidebar/dom.js';
 
 export { focusBox };
@@ -55,7 +55,8 @@ async function takeList(ticket, list) {
   taken = Math.max(taken, ticket);
   ({ tree, folders, pages: state.pages } = list);
   written = times;
-  $('vault-path').textContent = list.vault;
+  const parts = /^(.*?)([/\\]?[^/\\]*)$/.exec(list.vault); // the way to the notes folder, and its name
+  [...$('vault-path').children].forEach((el, i) => { el.textContent = parts[i + 1]; });
   $('vault-path').title = `Notes are saved in ${list.vault}`;
   sidebar.setTree(tree);
   trash.refresh();
@@ -469,7 +470,7 @@ titleInput.addEventListener('blur', async () => {
 });
 
 // ---------- shortcuts ----------
-pageFilter.title = `Search names and text (${MAC ? 'Cmd' : 'Ctrl'}+K)`;
+pageFilter.title = `Search names and text (${CMD}+K)`;
 // Cmd+K and Cmd+P go to the search box. Not while a text box is being edited: there Cmd+K
 // makes a link.
 document.addEventListener('keydown', (e) => {

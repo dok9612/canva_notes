@@ -5,7 +5,7 @@ import { iconButton, textButton } from './input.js';
 import { narrow } from './drawer.js';
 import { fitToScreen } from './pinch.js';
 
-const TITLE = 240; // room the title needs next to the tools
+const TITLE = 18 * parseFloat(getComputedStyle(document.documentElement).fontSize); // room the title needs next to the tools
 
 const bar = document.querySelector('.topbar');
 const tools = document.querySelector('.tools');
@@ -48,8 +48,8 @@ measure();
 tools.addEventListener('beforetoggle', () => {
   tools.style.setProperty('--bar-bottom', `${Math.round(bar.getBoundingClientRect().bottom)}px`);
 });
-// What a tool does happens on the canvas, so the panel makes way first. Not for zooming and
-// undoing: those buttons you press more than once.
+// What a tool does happens on the canvas, so the panel makes way first. Not for zooming:
+// those buttons you press more than once.
 tools.addEventListener('click', (e) => {
-  if (compact && e.target.closest('button') && !e.target.closest('.zoom-control, #undo-redo')) tools.hidePopover();
+  if (compact && e.target.closest('button') && !e.target.closest('.zoom-control')) tools.hidePopover();
 }, true);

@@ -26,6 +26,25 @@ export const cleanTitle = (title) => [...String(title ?? '')
   .replace(/(^|[\s([{‘])"/g, '$1“').replace(/"/g, '”').replace(/--+/g, '–')]
   .slice(0, 120).join('').trimEnd();
 
+/** What a text is about, to call a box by: its first line with words in it, without the
+ *  Markdown and no longer than about `most` characters. */
+export function firstWords(text, most = 50) {
+  // Not the whole of a long text: brackets alone, say, would keep the app busy for seconds.
+  for (const line of text.slice(0, 5000).split('\n')) {
+    const words = line.slice(0, 500)
+      .replace(/^\s*(`{3,}|~{3,}).*/, '') // where a block of code begins
+      .replace(/(!?)\[\[([^\]]*)\]\]/g, (_all, shown, to) => (shown ? to.split('|')[0].split('/') : to.split('|')).at(-1))
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/^[\s>]*(?:#{1,6}\s|(?:[-*+]|\d+[.)])\s)?\s*(?:\[[ xX]\]\s)?/, '')
+      .replace(/<\/?[a-z][^>]*>|[*`~|$]+|={2,}/gi, ' ')
+      .replace(/\s+/g, ' ').trim();
+    if (!/[\p{L}\p{N}]/u.test(words)) continue;
+    const cut = [...words].slice(0, most + 1).join('');
+    return cut === words ? words : `${cut.replace(/\s+\S*$/, '')}…`;
+  }
+  return '';
+}
+
 // No further away than the canvas goes (see canvas.js). With a box at 1e300 no sum comes out
 // right any more, and laying the page out on paper does not end.
 const FAR = 8_000_000;

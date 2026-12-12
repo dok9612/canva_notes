@@ -56,6 +56,13 @@ export function announce(message) {
 }
 
 let toastTimer;
+function hideToast(after) {
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    if (toastEl.matches(':hover, :focus-within')) hideToast(1000); // not while someone is at it
+    else toastEl.hidden = true;
+  }, after);
+}
 /** A short message at the bottom, with at most one button: { label, run }. Returns a function
  *  that takes this message away, if it is still there. */
 export function toast(message, action) {
@@ -70,8 +77,7 @@ export function toast(message, action) {
     toastEl.append(button);
   }
   toastEl.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toastEl.hidden = true; }, action ? 8000 : 5000);
+  hideToast(action ? 8000 : 5000);
   return () => { if (text.isConnected) toastEl.hidden = true; };
 }
 

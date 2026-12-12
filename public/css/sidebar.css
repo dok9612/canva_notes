@@ -6,7 +6,7 @@
 .sidebar-edge, #toggle-sidebar { display: none; }
 @media (min-width: 768px) and (not ((max-height: 540px) and (max-width: 960px) and (pointer: coarse))) {
   /* The limits are in js/sidebar/panel.js as well. */
-  .app { grid-template-columns: clamp(190px, var(--sidebar-width, 250px), min(560px, 60vw)) minmax(0, 1fr); }
+  .app { grid-template-columns: clamp(190px, var(--sidebar-width, 16.6667rem), min(560px, 60vw)) minmax(0, 1fr); }
   .sidebar { position: relative; }
   :root.sidebar-hidden .app { grid-template-columns: minmax(0, 1fr); }
   :root.sidebar-hidden .sidebar { display: none; }
@@ -31,7 +31,9 @@
 
 /* ---------- the top ---------- */
 .sidebar-head { justify-content: flex-start; gap: 2px; }
-.sidebar-head .brand { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* "Canvas Notes", "Canvas" or nothing: a word without room goes to a second line, out of sight. */
+.sidebar-head .brand { flex: 1; min-width: 0; height: 1lh; overflow: hidden; }
+.sidebar-head .brand::before { content: ""; display: inline-block; }
 .sidebar-head .btn { padding-inline: 10px; }
 .filter::placeholder { color: var(--muted); opacity: 1; }
 
@@ -50,7 +52,7 @@
 .page-list li.folder-item { display: block; }
 .page-list li.folder-item, .page-list li.folder-item:is(:hover, :active, :has([aria-current="page"])) { background: none; }
 .folder-row { display: flex; align-items: center; border-radius: 8px; }
-.folder-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.folder-row:hover { background: var(--hover); }
 .folder-toggle {
   flex: 1; min-width: 0; padding-inline-end: 8px; border: 0; border-radius: 8px;
   background: none; color: inherit; text-align: start; cursor: pointer;
@@ -69,7 +71,7 @@
 
 .page-list li.folder-empty, .page-list li.folder-empty:hover {
   display: block; padding: 5px 8px; padding-inline-start: calc(8px + var(--chevron) + var(--depth) * 14px);
-  font-size: 13px; color: var(--muted); background: none;
+  font-size: .867rem; color: var(--muted); background: none;
 }
 :is(.page-link, .folder-toggle):focus-visible { outline-offset: -2px; }
 
@@ -105,38 +107,40 @@
 .page-list .drop-into { background: var(--soft); box-shadow: inset 0 0 0 2px var(--accent); }
 .drag-ghost {
   position: fixed; z-index: 20; inset: 0 auto auto 0; max-width: 240px; padding: 4px 10px; border-radius: 8px;
-  border: 1px solid var(--line); background: var(--bg); box-shadow: 0 6px 18px rgb(0 0 0 / .25); pointer-events: none;
+  border: 1px solid var(--line); background: var(--bg); box-shadow: var(--shadow); pointer-events: none;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 /* ---------- searching ---------- */
 /* What Enter opens. */
-.filter:focus ~ nav .best-match { background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+.filter:focus ~ nav .best-match { background: var(--hover); box-shadow: inset 0 0 0 1px var(--field); }
 .search-results { padding: 10px 2px 0; }
-.search-results h2 { margin: 0 6px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.search-results h2 { margin: 0 6px 4px; font-size: .8rem; font-weight: 600; color: var(--muted); }
 .search-results ul { list-style: none; margin: 0; padding: 0; }
 .hit-group + .hit-group { margin-top: 8px; }
 .hit-where { margin: 0; padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hit-page { font-weight: 600; }
-.hit-folder { font-size: 12px; color: var(--muted); }
+.hit-folder { font-size: .8rem; color: var(--muted); }
 .hit-folder::before { content: "in "; }
 .search-hit {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
-  padding: 4px 6px; border-radius: 6px; font-size: 13px; line-height: 1.45; color: var(--muted); text-decoration: none;
+  padding: 4px 6px; border-radius: 6px; font-size: .867rem; line-height: 1.45; color: var(--muted); text-decoration: none;
 }
-.search-hit:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.search-hit:hover { background: var(--hover); }
 .search-hit:focus-visible, .more-hits:focus-visible { outline-offset: -2px; color: var(--text); }
-.search-hit mark { background: color-mix(in srgb, #ffd43b 45%, transparent); color: var(--text); border-radius: 3px; }
+.search-hit mark { background: var(--marker); color: var(--text); border-radius: 3px; }
 .more-hits {
-  padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--accent); font-size: 13px; cursor: pointer;
+  padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--accent); font-size: .867rem; cursor: pointer;
 }
 .more-hits:hover { text-decoration: underline; }
-::highlight(found) { background-color: color-mix(in srgb, #ffd43b 55%, transparent); }
+/* (The same colours, written out: with a var() here, the browser would style all that is in a
+   box again each time it styles the box.) */
+::highlight(found) { background-color: light-dark(#ffe794, #706028); color: light-dark(#1f2328, #ececea); }
 
 /* ---------- the folders and the name of the open page ---------- */
 .page-name { flex: 1; display: flex; flex-wrap: wrap; align-items: center; min-width: 0; container: page-name / inline-size; }
 .page-name > .page-title { flex: 1 1 50%; }
-.crumbs { flex: 0 1 auto; min-width: 0; max-width: 50%; margin-inline-end: -2px; }
+.crumbs { flex: 0 1 auto; min-width: 0; max-width: 50%; margin-inline-end: 2px; } /* (room for the frame of the name) */
 .crumbs ol { display: flex; list-style: none; margin: 0; padding: 0; min-width: 0; }
 .crumbs li { display: flex; align-items: center; min-width: 0; color: var(--muted); }
 .crumbs li::after { content: "/"; content: "/" / ""; padding-inline: 1px; opacity: .6; }
@@ -144,39 +148,40 @@
   min-width: 0; padding: 4px 5px; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.crumb:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
-/* No room beside the name: the folders go above it, small. */
-@container page-name (max-width: 420px) {
-  .crumbs { flex: 0 0 100%; max-width: none; margin: 0 1px -5px; font-size: 12px; }
+.crumb:hover { background: var(--hover); color: var(--text); }
+/* No room beside the name: the folders go above it, small, and the bar stays as high as it is
+   without them. They reach up to its edge, which leaves 24px to click on. */
+@container page-name (max-width: 28rem) {
+  .crumbs { flex: 0 0 100%; max-width: none; margin: -8px 1px 0; font-size: .8rem; line-height: 1.333; }
+  .crumbs li { align-items: end; }
   .crumbs li:last-child::after { content: none; }
-  .page-name > .crumbs:not([hidden]) + .page-title { min-height: 0; padding-block: 2px; }
-  .crumbs .crumb { min-height: 0; }
+  .crumbs .crumb { min-height: 0; padding-block: 8px 0; }
+  .page-name > .crumbs:not([hidden]) + .page-title { min-height: 0; padding-block: 0; line-height: 1.2; }
 }
 
 /* ---------- "Move to…" ---------- */
-#folder-picker { width: 360px; }
+#folder-picker { width: 24rem; }
 .folder-choices { list-style: none; margin: 0 -8px 16px; padding: 0; max-height: min(50vh, 420px); overflow-y: auto; }
 .folder-choice {
   display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px;
   padding-inline-start: calc(8px + var(--depth, 0) * 16px);
   background: none; color: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere;
 }
-.folder-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.folder-choice:hover:not(:disabled) { background: var(--hover); }
 .folder-choice:focus-visible { outline-offset: -2px; background: var(--soft); }
-.folder-choice:disabled { color: var(--muted); cursor: default; }
-.folder-choice small { font-size: 12px; white-space: nowrap; }
+.folder-choice:disabled { color: var(--muted); opacity: 1; } /* it says why */
+.folder-choice small { font-size: .8rem; white-space: nowrap; }
 
 /* ---------- the trash ---------- */
-#trash { width: 560px; max-width: min(560px, 90vw); }
+#trash { width: min(37.33rem, 90vw); max-width: none; }
 .trash-list { list-style: none; margin: 0 0 16px; padding: 0; max-height: min(60vh, 520px); overflow-y: auto; }
 .trash-list:empty { display: none; }
 .trash-item { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
 .trash-item + .trash-item { border-top: 1px solid var(--line); }
 .trash-about { flex: 1; min-width: 0; display: grid; }
 .trash-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trash-from { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.trash-item .btn.danger { border-color: transparent; background: none; }
-.trash-item .btn.danger:hover { background: var(--soft); }
+.trash-from { font-size: .867rem; color: var(--muted); overflow-wrap: anywhere; }
+.trash-item .btn.danger { border-color: transparent; }
 .trash-problem:empty { display: none; }
 #trash form { justify-content: space-between; }
 

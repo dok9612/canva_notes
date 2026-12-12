@@ -1,5 +1,5 @@
 /* Snapping guides, and the sides and corners of a box that resize it. --zoom is the canvas
-   zoom (set in js/snap.js): what should be as large on screen at every zoom is divided by it. */
+   zoom (set in js/zoom.js): what should be as large on screen at every zoom is divided by it. */
 
 /* ---------- guides ---------- */
 /* A colour of their own: no box has it, and it stands out on both themes. */
@@ -27,7 +27,7 @@
   --px: calc(1px / var(--zoom, 1));
   --out: calc(8 * var(--px)); --in-x: 0px; --in-y: 0px; --end: calc(14 * var(--px));
   --mark: calc(7 * var(--px)); --line-at: .5px; /* where its middle is, from the edge of the box inwards */
-  --border: 1px; --off: calc(-1 * var(--border) - var(--out));
+  --border: var(--rim); --off: calc(-1 * var(--border) - var(--out));
   --thick-x: calc(var(--border) + var(--out) + var(--in-x)); --thick-y: calc(var(--border) + var(--out) + var(--in-y));
   position: absolute; pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none;
 }
@@ -62,7 +62,7 @@
 
 /* The marks are quiet under the pointer and clear on a selected box. Where there is no room
    for one between two corners, its size comes out as 0. */
-.box:is(:hover, .show-sides, .touch-active) > .box-side::after, .box-bar > .box-side::after {
+.box:is(:hover, .pointed, .show-sides, .touch-active) > .box-side::after, .box-bar > .box-side::after {
   --centre: calc(var(--out) + var(--line-at) - var(--mark) / 2);
   content: ""; position: absolute; aspect-ratio: 1; width: var(--mark); border-radius: 50%; pointer-events: none;
   background: var(--bg); box-shadow: inset 0 0 0 calc(1.25 * var(--px)) var(--muted);
@@ -81,28 +81,24 @@
 }
 .box:is(.show-sides, .touch-active) > .box-side::after, .box.show-sides > .box-bar > .box-side::after { box-shadow: inset 0 0 0 calc(1.5 * var(--px)) var(--accent); }
 .box > .box-side:hover::after, .box > .box-bar > .box-side:hover::after { background: var(--accent); box-shadow: none; }
-/* On a selected box they sit on the line around it (select.css), which takes in the bar. The
-   top of the line around the box itself would show on either side of the bar: it is painted over. */
-.box.selected > .box-side, .box.selected > .box-bar > .box-side { --line-at: calc(-3 * var(--px)); }
-:root:not(.touch) .box.selected > .box-bar {
+/* On a box with a line around it (selected, or the other version of a note) they sit on that
+   line, which takes in the bar. The top of the line around the box itself would show on either
+   side of the bar: it is painted over. */
+.box:is(.selected, .other-version:not(.touch-active)) > .box-side,
+.box:is(.selected, .other-version) > .box-bar > .box-side { --line-at: calc(-3 * var(--px)); }
+:root:not(.touch) .box:is(.selected, .other-version) > .box-bar {
   --px: calc(1px / var(--zoom, 1));
   outline: calc(2 * var(--px)) solid var(--accent); outline-offset: calc(2 * var(--px)); clip-path: inset(-200px -200px 0);
 }
-:root:not(.touch) .box.selected > .box-bar::after {
-  content: ""; position: absolute; inset: auto calc(-1px - 2 * var(--px)) 0; height: calc(5 * var(--px)); pointer-events: none;
-  background: linear-gradient(var(--bg) 0 0) 0 / calc(2 * var(--px)) no-repeat, linear-gradient(var(--bg) 0 0) 100% / calc(2 * var(--px)) no-repeat;
+:root:not(.touch) .box:is(.selected, .other-version) > .box-bar::after {
+  content: ""; position: absolute; z-index: -1; inset: auto calc(-1 * var(--rim) - 4 * var(--px)) 0; height: calc(var(--rim) + 4 * var(--px)); pointer-events: none;
+  background: linear-gradient(var(--bg) 0 0) 0 / calc(4 * var(--px)) no-repeat, linear-gradient(var(--bg) 0 0) 100% / calc(4 * var(--px)) no-repeat;
 }
 /* The bar has the marks of the top while it shows, and is as invisible as it when it does not. */
 .box:not(:hover, .show-sides, .touch-active) > .box-bar > .box-side::after { opacity: 0; }
 :root:not(.touch) .box:is(:hover, :focus-within, :has(:popover-open)):not(.box-group) > .box-side[data-side^="n"]::after { opacity: 0; }
-/* They take the place of what app.css draws on a side or a corner, and make way for a drag. */
-:root:not(.touch) {
-  .box-text > .box-resize:not(:focus-visible)::after { opacity: 0; }
-  .box:is(:hover, .show-sides) > .box-resize:not(:focus-visible) { background: none; }
-}
+/* They make way for a drag. */
 .surface.busy .box-side::after { opacity: 0 !important; }
-
-@media (forced-colors: active) { .box-side::after { forced-color-adjust: none; } }
 
 /* A collapsed group is only its header. */
 .box-group.collapsed > .box-side { display: none; }

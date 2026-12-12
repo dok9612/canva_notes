@@ -446,6 +446,7 @@ export function resizeHandles(record) {
   const { box, el } = record;
   record.sides = ['n', 's', 'w', 'e'].map((side) => sideStrip(side, box));
   el.prepend(...record.sides);
+  if (box.type === 'group') addCorners(record); // the pointer goes through its frame to the canvas
   showSides(record);
 }
 

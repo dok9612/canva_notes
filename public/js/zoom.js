@@ -4,6 +4,7 @@
 import { $, announce, clamp, emit, nextZoomStep, scroller, state, surface, wheelChange, zoomLevel } from './core.js';
 import { fitNow } from './canvas.js';
 import { wheelZoom, zoomStep } from './embed.js';
+import { CMD } from './sidebar/keys.js';
 
 export const CANVAS_MIN = 0.25;
 export const CANVAS_MAX = 3;
@@ -30,11 +31,13 @@ const zoomKey = (name) => `canvas-notes:zoom:${name}`;
 const zoomOutBtn = $('zoom-out');
 const zoomInBtn = $('zoom-in');
 const zoomLevelBtn = $('zoom-level');
+zoomOutBtn.title = `Zoom out (${CMD}+minus)`;
+zoomInBtn.title = `Zoom in (${CMD}+plus)`;
 
 function showCanvasZoom() {
   const pct = Math.round(state.zoom * 100);
   zoomLevelBtn.textContent = `${pct}%`;
-  zoomLevelBtn.title = state.zoom === 1 ? 'Zoom the canvas with a pinch or Cmd+plus and minus' : 'Back to 100% (Cmd+0)';
+  zoomLevelBtn.title = state.zoom === 1 ? `Zoom the canvas with a pinch or ${CMD}+plus and minus` : `Back to 100% (${CMD}+0)`;
   zoomLevelBtn.setAttribute('aria-label', `Canvas zoom ${pct}%. Reset to 100%`);
   zoomOutBtn.disabled = state.zoom <= CANVAS_MIN;
   zoomInBtn.disabled = state.zoom >= CANVAS_MAX;

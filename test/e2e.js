@@ -210,7 +210,7 @@ async function main() {
   // ---- XSS: raw HTML in a note must not run ----
   await page.mouse.click(500, 500);
   await page.waitForSelector('.editor');
-  await page.locator('.editor').fill('<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>\n<b>kept</b> <kbd>K</kbd> List<T> stays\n\n[bad](javascript:window.__xss=3)');
+  await page.locator('.editor').fill('<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>\n<b>kept</b> <kbd>K</kbd> List<T> stays\n\n[bad](javascript:window.__xss=3)\n\n| what | how many |\n| --- | ---: |\n| pears | 12 |');
   await page.keyboard.press('Escape');
   const xssBox = await lastBoxId(page);
   await sleep(300);
@@ -221,6 +221,8 @@ async function main() {
     && await page.locator(`.box[data-id="${xssBox}"] .md [onerror]`).count() === 0
     && await page.locator(`.box[data-id="${xssBox}"] .md a[href^="javascript"]`).count() === 0);
   check('unknown tags in prose stay visible as text', (await page.locator(`.box[data-id="${xssBox}"] .md`).innerText()).includes('List<T> stays'));
+  const columns = (p) => p.locator(`.box[data-id="${xssBox}"] .md :is(th, td)`).evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).textAlign.replace('-webkit-', '')).join(' '));
+  check('a column of a table is aligned as its "---:" says', await columns(page) === 'start right start right', await columns(page));
 
   // ---- move with the drag handle ----
   let before = await boxInfo(page, created);
@@ -714,7 +716,7 @@ async function main() {
     await p2.evaluate(() => window.__xss === undefined && typeof Element.prototype.setHTML === 'undefined')
     && await p2.locator(`.box[data-id="${xssBox}"] .md b`).count() === 1
     && await p2.locator(`.box[data-id="${xssBox}"] .md script, .box[data-id="${xssBox}"] .md [onerror]`).count() === 0
-    && await p2.locator('.md .katex').count() >= 2 && await p2.locator('.md table').count() >= 1);
+    && await p2.locator('.md .katex').count() >= 2 && await columns(p2) === 'start right start right', await columns(p2));
   await p2.locator(`.box[data-id="${created}"]`).hover();
   const trig2 = p2.locator(`.box[data-id="${created}"] .menu-trigger`);
   await trig2.click();

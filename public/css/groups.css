@@ -10,6 +10,7 @@
    pan or a selection goes through to the canvas, as if the frame were not there. */
 .surface > .box.box-group {
   --tone: var(--tint, var(--muted));
+  --frame: color-mix(in srgb, color-mix(in srgb, var(--tone) 45%, var(--field)) 90%, var(--bg)); /* 3 to 1 with every colour */
   /* From 75% down the header grows against the canvas, so it can be read from far away. */
   --far: max(1, .75 / var(--zoom, 1));
   --head: min(60px, 42px * var(--far));
@@ -24,7 +25,7 @@
 .box-group > .box-body {
   position: absolute; inset: 0; min-height: 0; border-radius: 14px; overflow: hidden;
   background: color-mix(in srgb, var(--tone) 9%, var(--bg));
-  border: var(--hair) solid color-mix(in srgb, var(--tone) 36%, var(--bg));
+  border: var(--hair) solid var(--frame);
   transition: background-color .15s, border-color .15s, box-shadow .15s;
 }
 .group-hint {
@@ -70,6 +71,7 @@
 .group-bar > .icon-btn > svg { width: 62%; height: 62%; }
 .group-fold > svg { transition: rotate .15s; }
 .group-fold[aria-expanded="false"] > svg { rotate: -90deg; }
+@media (prefers-reduced-motion: reduce) { .group-fold > svg { transition: none; } }
 .group-bar > .box-handle { flex: 1 0 var(--grip); min-width: 0; height: 100%; }
 .group-bar > .box-handle > svg { width: calc(20px * var(--far)); height: calc(10px * var(--far)); }
 .group-bar > .group-add { margin-inline-start: auto; } /* at the far end, also when the grip does not fill the room */
@@ -79,26 +81,24 @@
 .box-group { --tools: 0px; --grip: 0px; --ink: 0; }
 .box-group:is(.pointed, :hover, :focus-within, :has(:popover-open), :has(.dragging)) { --tools: var(--icon); --grip: 28px; --ink: 1; }
 .group-bar > :is(.group-add, .menu-trigger) { width: var(--tools); }
-.group-bar > :is(.group-add, .menu-trigger, .box-handle) > svg, .box-group > .box-resize { opacity: var(--ink); transition: opacity .12s; }
+.group-bar > :is(.group-add, .menu-trigger, .box-handle) > svg { opacity: var(--ink); transition: opacity .12s; }
 
 .box-group > .box-resize {
   --size: calc(16px * var(--far));
-  right: 2px; bottom: 2px; width: var(--size); height: var(--size); cursor: nwse-resize; pointer-events: auto; border-radius: 4px;
-  background: linear-gradient(135deg, transparent 50%, var(--tone) 50% 59%, transparent 59% 72%, var(--tone) 72% 81%, transparent 81%);
+  right: 2px; bottom: 2px; width: var(--size); height: var(--size); cursor: nwse-resize; pointer-events: auto;
 }
 .box-group > .box-resize::before { content: ""; position: absolute; inset: -6px; }
 .box-group.collapsed > .box-resize { display: none; }
 
 /* A closed group looks like a small pile: there is more in it. */
 .box-group.collapsed:not(.empty) > .box-body {
-  box-shadow: 0 4px 0 -1px color-mix(in srgb, var(--tone) 16%, var(--bg)), 0 4px 0 calc(-1px + var(--hair)) color-mix(in srgb, var(--tone) 36%, var(--bg));
+  box-shadow: 0 4px 0 -1px color-mix(in srgb, var(--tone) 16%, var(--bg)), 0 4px 0 calc(-1px + var(--hair)) var(--frame);
 }
 
 /* ---------- the boxes in a group ---------- */
 /* On a tinted panel each note is a card of its own, and so is one on its way there. */
 .surface.busy.has-groups > .box-text:has(> .box-bar > .dragging) { background: var(--bg); }
-.box-text.in-group { border-radius: 10px; background: var(--bg); }
-.box-text.in-group:is(:hover, :focus-within, .editing, :has(:popover-open)) { border-radius: 0 0 10px 10px; } /* its bar is on top */
+.box-text.in-group { background: var(--bg); }
 /* The strips to resize a box by (snap.css) reach no further than halfway to the next box, so
    that far away they leave the header of the group alone. */
 @media (pointer: fine) { .box.in-group .box-side { --out: min(8px / var(--zoom, 1), 12px); } }

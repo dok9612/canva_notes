@@ -4,7 +4,7 @@ import {
 } from './core.js';
 import { embedUrl } from './api.js';
 import { settings } from './settings.js';
-import { changed } from './boxes.js';
+import { changed, nameBox } from './boxes.js';
 
 // Scripts in an embedded file run, but without same-origin access: the frame gets
 // an opaque origin and cannot touch the app, the notes API, or other notes.
@@ -22,6 +22,7 @@ const titleOf = ({ src }) => src.split('|').slice(1).join('|').trim() || baseNam
 
 export function buildEmbed(record) {
   const { box } = record;
+  nameBox(record, baseName(box.src));
   const badge = document.createElement('button');
   badge.type = 'button';
   badge.className = 'zoom-badge';
