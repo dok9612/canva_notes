@@ -2,7 +2,7 @@
 // reaches the page. Raw HTML in notes is allowed, so the output is treated as
 // untrusted and goes through the browser's Sanitizer API (DOMPurify where missing).
 import { fileUrl } from './api.js';
-import { on } from './core.js';
+import { RIGHT_TO_LEFT, on } from './core.js';
 import { paintCode } from './editor/syntax.js';
 import { settings } from './settings.js';
 
@@ -377,6 +377,8 @@ export function renderMarkdown(el, source, options) {
   if (!md) setup();
   setSafeHTML(el, md.render(source));
   enhance(el, options);
+  // Which way a paragraph, a list or a table runs, the browser sees by its first letter.
+  if (RIGHT_TO_LEFT.test(source)) for (const part of el.children) part.dir = 'auto';
 }
 
 /** Tick or untick the task on a line of the Markdown source. The renderer says which line:

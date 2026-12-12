@@ -284,11 +284,11 @@ button, input, textarea { font: inherit; color: inherit; }
 .md li { margin: .2em 0; }
 .md li > ul, .md li > ol { margin: .2em 0; }
 .md li.task-item { list-style: none; }
-.md li.task-item input { margin: 0 .5em 0 -1.4em; vertical-align: -1px; cursor: pointer; }
+.md li.task-item input { margin-block: 0; margin-inline: -1.4em .5em; vertical-align: -1px; cursor: pointer; }
 .md li.task-item.done { color: var(--muted); text-decoration: line-through; }
 .md a { color: var(--accent); text-underline-offset: 2px; }
 .md a.wikilink { text-decoration-style: dotted; }
-.md blockquote { padding: .1em 0 .1em 1em; border-inline-start: 3px solid var(--line); color: var(--muted); }
+.md blockquote { padding-block: .1em; padding-inline: 1em 0; border-inline-start: 3px solid var(--line); color: var(--muted); }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
 .md img, .md video { max-width: 100%; height: auto; border-radius: 6px; vertical-align: middle; }
 .md mark { background: color-mix(in srgb, #ffd43b 55%, transparent); color: inherit; border-radius: 3px; padding: 0 .15em; }
@@ -317,6 +317,8 @@ button, input, textarea { font: inherit; color: inherit; }
 .md summary { cursor: pointer; }
 .md .math-block { display: block; margin: 0 0 .8em; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
 .md .katex { font-size: 1.1em; }
+/* Code and formulas run from left to right, also in a paragraph that does not. */
+.md :is(code, .codeblock, .math-inline, .math-block) { direction: ltr; unicode-bidi: isolate; }
 
 .hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in, .hljs-meta, .hljs-doctag { color: var(--tok-keyword); }
 .hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol, .hljs-template-variable { color: var(--tok-string); }

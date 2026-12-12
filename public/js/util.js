@@ -23,6 +23,9 @@ export const baseName = (p) => p.split('/').pop();
 /** The letter of a key press, also while the keyboard is set to another alphabet. */
 export const letterOf = (e) => (/^[a-z]$/i.test(e.key) ? e.key : (e.code || '').replace(/^Key/, '')).toLowerCase();
 
+/** A letter of Hebrew, Arabic or another script that runs from right to left. */
+export const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+
 // ---------- zoom levels, shared by the canvas and embedded files ----------
 // Chrome's own zoom levels, used by Cmd+plus/minus and a mouse-wheel notch.
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
