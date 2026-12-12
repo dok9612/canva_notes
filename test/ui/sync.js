@@ -229,6 +229,45 @@ async function slowFiles(t) {
   await everythingArrives();
   t.check('files go to the page they were added to, also when another one is open by then', await t.until(() => /one[^]*two[^]*three[^]*four[^]*five[^]*six/.test(t.read('Album'))), t.read('Album'));
   t.check('and not to the one that is open', !(await linksOn(laptop)) && !/zip/.test(t.read('Elsewhere')), t.read('Elsewhere'));
+
+  // Their page is renamed or deleted in this window before they are there.
+  const open = async (id) => {
+    await laptop.page.evaluate((to) => { location.hash = `#/page/${to}`; }, id);
+    await laptop.isOn(id);
+  };
+  const addTo = async (id, ...names) => {
+    await open(id);
+    await add(...names);
+    await t.until(() => t.read(id).includes(names[0]));
+  };
+  await addTo('Scrap', 'a.zip', 'b.zip', 'c.zip');
+  await open('Elsewhere');
+  await laptop.app(({ api }) => api.rename('Scrap', 'Scraps'));
+  await everythingArrives();
+  t.check('they find their page when it has another name by then', await t.until(() => /a\.zip[^]*b\.zip[^]*c\.zip/.test(t.read('Scraps'))) && !t.exists('Scrap'), t.list());
+  for (const [where, next] of [['still open', null], ['not open any more', 'Elsewhere']]) {
+    await addTo('Scraps', 'd.zip', 'e.zip', 'f.zip');
+    if (next) await open(next);
+    await laptop.app(({ api }) => api.remove('Scraps'));
+    if (!next) await open('Elsewhere'); // as the app does then
+    await everythingArrives();
+    await t.sleep(1500);
+    t.check(`a page that is deleted meanwhile does not come back (${where})`, !t.exists('Scraps') && !(await laptop.toasts()).length, `${t.list()} ${JSON.stringify(await laptop.toasts())}`);
+    await laptop.app(async ({ api }) => { await api.restore((await api.trash()).items[0].id); });
+    await t.until(() => t.exists('Scraps'));
+  }
+  await addTo('Scraps', 'g.zip', 'h.zip', 'i.zip');
+  await laptop.app(async ({ api }) => { await api.remove('Scraps'); await api.restore((await api.trash()).items[0].id); });
+  await open('Elsewhere');
+  await everythingArrives();
+  t.check('taken back out of the trash, it gets them', await t.until(() => t.exists('Scraps') && /g\.zip[^]*h\.zip[^]*i\.zip/.test(t.read('Scraps'))), t.read('Scraps'));
+  await addTo('Scraps', 'j.zip', 'k.zip', 'l.zip');
+  await laptop.app(async ({ api }) => { await api.remove('Scraps'); await api.create('Scraps', null, ''); });
+  await open('Elsewhere');
+  await open('Scraps');
+  await everythingArrives();
+  await t.sleep(1500);
+  t.check('a new page with the same name does not', !/zip/.test(t.read('Scraps')) && !(await laptop.toasts()).length, `${t.read('Scraps')} ${JSON.stringify(await laptop.toasts())}`);
   await Promise.all([laptop.close(), phone.close()]);
 }
 
@@ -586,6 +625,56 @@ async function deletedElsewhere(t) {
   t.check('a different page that has the name now is left as it is', await t.until(() => t.exists('Same name 2') && t.read('Same name 2').includes('Text of the first')) && t.read('Same name') === box('z', 100, 100, 'A different page altogether'), t.list());
   t.check('the window stays with its own', await one.isOn('Same name 2') && await one.text('a') === 'Text of the first', JSON.stringify(await one.toasts()));
   await one.close();
+}
+
+// The open page is deleted, and no other one can open in its place: the connection goes just
+// then. The page is still on the screen, and somebody may go on writing on it.
+async function leftOver(t) {
+  const [laptop] = await devices(t, 'Left', 1);
+  const isGone = async (d, id) => ![null, id].includes(await d.app(({ state }) => state.current));
+  await laptop.app(({ api }) => api.remove('Left'));
+  await laptop.offline(true);
+  await laptop.write('a', ' and more');
+  t.check('what is written on a deleted page that is still there is kept', await t.until(async () => await laptop.status() === 'Offline. Your changes are kept here and will be saved.') && (await keptCopies(laptop)).some((copy) => copy.includes('Text and more')), await laptop.status());
+  await laptop.offline(false);
+  t.check('the page comes back with that', await t.until(() => t.exists('Left') && t.read('Left').includes('Text and more')), t.list());
+  t.check('the person is told', await t.until(async () => (await laptop.toasts()).length === 1 && /^“Left” was deleted\. It is back/.test((await laptop.toasts())[0])), JSON.stringify(await laptop.toasts()));
+  await laptop.saved();
+  await laptop.app(({ api }) => api.remove('Left'));
+  await laptop.offline(true);
+  await t.sleep(300);
+  await laptop.offline(false);
+  t.check('with nothing written on it, another page opens when the connection is back', await t.until(() => isGone(laptop, 'Left')), `${await laptop.app(({ state }) => state.current)}`);
+  t.check('and it stays deleted, without a word', !t.exists('Left') && (await laptop.toasts()).length === 1, `${t.list()} ${JSON.stringify(await laptop.toasts())}`);
+  await laptop.close();
+
+  // It is deleted on another device.
+  const [one, other] = await devices(t, 'Left too');
+  await one.page.route('**/api/page?*', (route) => (/Left/.test(route.request().url()) ? route.continue() : route.abort()));
+  await other.app(({ api }) => api.remove('Left too'));
+  await t.until(async () => (await one.toasts()).some((text) => /deleted on another device/.test(text)));
+  await one.write('a', ' on the laptop');
+  t.check('so does one that was deleted on another device', await t.until(() => t.exists('Left too') && t.read('Left too').includes('Text on the laptop')), `${t.list()} ${JSON.stringify(await one.toasts())}`);
+  t.check('and it is open again', await one.isOn('Left too') && await one.text('a') === 'Text on the laptop');
+  await Promise.all([one.close(), other.close()]);
+
+  // As a rule the next page does open. A note that somebody was still writing in is no reason
+  // to bring the deleted one back.
+  const [last] = await devices(t, 'Thrown away', 1);
+  await last.edit('a');
+  await last.page.keyboard.type(' half a sentence ');
+  await last.app(async ({ state, api }) => {
+    const { refreshPages, route } = await import('/js/pages.js');
+    await api.remove('Thrown away');
+    await refreshPages();
+    Object.assign(state, { current: null, dirty: false });
+    history.replaceState(null, '', '#');
+    await route();
+  });
+  await t.until(() => isGone(last, 'Thrown away'));
+  await t.sleep(1500);
+  t.check('a page that is deleted while a note in it is open stays deleted', !t.exists('Thrown away') && !(await last.toasts()).length, `${t.list()} ${JSON.stringify(await last.toasts())}`);
+  await last.close();
 }
 
 // ---------- without a connection ----------
@@ -1072,7 +1161,7 @@ async function soak(t) {
 }
 
 // ---------- running them ----------
-const scenarios = { saves, switching, ownMoves, slowFiles, merging, conflicts, deletions, inHand, onDisk, movedElsewhere, deletedElsewhere, offline, serverAway, crash, closing, putAway, deadLine, manyTabs, status, soak };
+const scenarios = { saves, switching, ownMoves, slowFiles, merging, conflicts, deletions, inHand, onDisk, movedElsewhere, deletedElsewhere, leftOver, offline, serverAway, crash, closing, putAway, deadLine, manyTabs, status, soak };
 const only = process.env.ONLY?.split(',');
 
 const three = (a, b, c) => [box('a', 100, 100, a), box('b', 100, 200, b), ...(c ? [box('c', 100, 400, c)] : [])].join('\n');
@@ -1087,6 +1176,7 @@ run('sync', {
     There: box('t', 100, 100, 'There'),
     Draft: box('a', 100, 100, 'Draft'),
     Album: box('a', 100, 100, 'Pictures'),
+    Scrap: box('a', 100, 100, 'Cuttings'),
     Shared: three('Apples', 'Bread', 'Corn'),
     Conflict: [box('a', 100, 100, 'Meet'), box('b', 100, 300, 'Other')].join('\n'),
     Deletions: three('First', 'Second', 'Third'),
@@ -1097,6 +1187,9 @@ run('sync', {
     'Work/Plan': box('a', 100, 100, 'Plan text'),
     Doomed: three('Text', 'Second'),
     'Same name': box('a', 100, 100, 'Text'),
+    Left: box('a', 100, 100, 'Text'),
+    'Left too': box('a', 100, 100, 'Text'),
+    'Thrown away': box('a', 100, 100, 'Text'),
     Offline: three('Note', 'Second'),
     Restart: three('Note', 'Second'),
     Crash: three('Text', 'Second'),
