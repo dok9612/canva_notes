@@ -138,6 +138,13 @@ function clearCanvas() {
   state.editing = null;
 }
 
+/** Show the canvas, or what there is to say when no page is open. */
+function showCanvas(is) {
+  scroller.hidden = !is;
+  emptyEl.hidden = is;
+  scroller.parentElement.classList.toggle('no-page', !is);
+}
+
 export function showPage({ name, content, rev = '' }) {
   clearCanvas();
   state.current = name;
@@ -148,8 +155,7 @@ export function showPage({ name, content, rev = '' }) {
   applyCanvasZoom(savedCanvasZoom(name));
   showName();
   statusEl.textContent = '';
-  emptyEl.hidden = true;
-  scroller.hidden = false;
+  showCanvas(true);
   fitSurface();
   sidebar.markCurrent();
   emit('page', { name });
@@ -160,8 +166,7 @@ export function showEmpty() {
   state.current = null;
   state.dirty = false;
   showName();
-  scroller.hidden = true;
-  emptyEl.hidden = false;
+  showCanvas(false);
   sidebar.markCurrent();
 }
 

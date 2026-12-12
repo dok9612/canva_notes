@@ -27,7 +27,7 @@
   --px: calc(1px / var(--zoom, 1));
   --out: calc(8 * var(--px)); --in-x: 0px; --in-y: 0px; --end: calc(14 * var(--px));
   --mark: calc(7 * var(--px)); --line-at: .5px; /* where its middle is, from the edge of the box inwards */
-  --border: 1px; --off: calc(-1 * var(--border) - var(--out));
+  --border: var(--rim); --off: calc(-1 * var(--border) - var(--out));
   --thick-x: calc(var(--border) + var(--out) + var(--in-x)); --thick-y: calc(var(--border) + var(--out) + var(--in-y));
   position: absolute; pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none;
 }
@@ -88,11 +88,11 @@
 .box:is(.selected, .other-version) > .box-bar > .box-side { --line-at: calc(-3 * var(--px)); }
 :root:not(.touch) .box:is(.selected, .other-version) > .box-bar {
   --px: calc(1px / var(--zoom, 1));
-  outline: inherit; outline-offset: inherit; clip-path: inset(-200px -200px 0);
+  outline: calc(2 * var(--px)) solid var(--accent); outline-offset: calc(2 * var(--px)); clip-path: inset(-200px -200px 0);
 }
 :root:not(.touch) .box:is(.selected, .other-version) > .box-bar::after {
-  content: ""; position: absolute; inset: auto calc(-1px - 2 * var(--px)) 0; height: calc(5 * var(--px)); pointer-events: none;
-  background: linear-gradient(var(--bg) 0 0) 0 / calc(2 * var(--px)) no-repeat, linear-gradient(var(--bg) 0 0) 100% / calc(2 * var(--px)) no-repeat;
+  content: ""; position: absolute; z-index: -1; inset: auto calc(-1 * var(--rim) - 4 * var(--px)) 0; height: calc(var(--rim) + 4 * var(--px)); pointer-events: none;
+  background: linear-gradient(var(--bg) 0 0) 0 / calc(4 * var(--px)) no-repeat, linear-gradient(var(--bg) 0 0) 100% / calc(4 * var(--px)) no-repeat;
 }
 /* The bar has the marks of the top while it shows, and is as invisible as it when it does not. */
 .box:not(:hover, .show-sides, .touch-active) > .box-bar > .box-side::after { opacity: 0; }

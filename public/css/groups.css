@@ -23,7 +23,7 @@
 
 /* ---------- the panel ---------- */
 .box-group > .box-body {
-  position: absolute; inset: 0; min-height: 0; border-radius: inherit; overflow: hidden;
+  position: absolute; inset: 0; min-height: 0; border-radius: 14px; overflow: hidden;
   background: color-mix(in srgb, var(--tone) 9%, var(--bg));
   border: var(--hair) solid var(--frame);
   transition: background-color .15s, border-color .15s, box-shadow .15s;

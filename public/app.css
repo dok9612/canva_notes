@@ -221,17 +221,22 @@ select { padding: 5px 8px; border: 1px solid var(--field); border-radius: 8px; b
 .surface.busy iframe, .surface.file-drag iframe { pointer-events: none; }
 .surface.busy { -webkit-user-select: none; user-select: none; }
 
-/* As round as a code block, but not where its bar is while that shows. */
-.box { position: absolute; cursor: auto; border: 1px solid transparent; border-radius: 10px; }
-.box:is(:hover, :focus-within, .editing, :has(:popover-open)) { border-color: var(--line); border-radius: 0 0 10px 10px; z-index: 2; }
+/* As round as a code block, but not where its bar is while that shows. (What is in a box reads
+   --round: with "inherit" all of it would be styled again at each step of a drag.)
+   No screen draws less than a pixel: zoomed out, its rim is as wide as that, and so is the bar's. */
+.box {
+  --round: 10px; --rim: max(1px, 1px / var(--zoom, 1));
+  position: absolute; cursor: auto; border: var(--rim) solid transparent; border-radius: var(--round);
+}
+.box:is(:hover, :focus-within, .editing, :has(:popover-open)) { --round: 0 0 10px 10px; border-color: var(--line); z-index: 2; }
 .box.editing { border-color: var(--accent); background: var(--bg); z-index: 3; }
 .box-html { border-color: var(--line); background: var(--bg); }
 
 /* The bar sits above the box so the note's text does not jump when it appears. */
 .box-bar {
-  position: absolute; inset-inline: -1px; bottom: 100%; height: 26px;
+  position: absolute; inset-inline: calc(-1 * var(--rim)); bottom: 100%; height: 26px;
   display: flex; align-items: center; gap: 2px; padding-inline: 2px;
-  background: var(--panel); border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0;
+  background: var(--panel); border: var(--rim) solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0;
   opacity: 0; pointer-events: none;
 }
 .box.editing > .box-bar { border-color: var(--accent); }
@@ -261,7 +266,7 @@ select { padding: 5px 8px; border: 1px solid var(--field); border-radius: 8px; b
 
 .box-body { min-height: 1.6em; }
 .box-text > .box-body { padding: 4px 12px; }
-.box-html > .box-body { height: 100%; overflow: hidden; border-radius: inherit; }
+.box-html > .box-body { height: 100%; overflow: hidden; border-radius: var(--round); }
 /* The frame takes the app's color scheme. A page that does not support it gets an
    opaque canvas in its own scheme (white for most pages), so it still reads right.
    Zoom scales the frame the way Chrome zooms a page: crisp, and the page reflows. */
@@ -391,15 +396,15 @@ dialog label small { color: var(--muted); font-size: .867rem; }
   margin: -12px calc(-1 * var(--pad-x)) calc(-1 * var(--pad-y)); padding: 12px var(--pad-x) var(--pad-y);
   background: linear-gradient(transparent, var(--bg) 12px);
 }
+/* What came of it stands beside the buttons, or above them when there is no room. */
+.dialog-actions > [role="status"] { flex: 1; overflow-wrap: anywhere; }
+.dialog-actions > [role="status"]:not(:empty) { flex-basis: 8em; }
+.dialog-actions > small { font-size: .867rem; line-height: 1.4; color: var(--danger); }
 /* Both rules keep the page behind a modal from scrolling. */
 dialog:modal { overscroll-behavior: contain; }
 dialog::backdrop { background: rgb(0 0 0 / .4); overflow: hidden; overscroll-behavior: contain; }
 
 .toast {
-/* What came of it stands beside the buttons, or above them when there is no room. */
-.dialog-actions > [role="status"] { flex: 1; overflow-wrap: anywhere; }
-.dialog-actions > [role="status"]:not(:empty) { flex-basis: 8em; }
-.dialog-actions > small { font-size: .867rem; line-height: 1.4; color: var(--danger); }
   position: fixed; left: 50%; bottom: 22px; translate: -50% 0; z-index: 10;
   display: flex; align-items: center; gap: 12px; padding: 9px 14px; max-width: min(37.33rem, 90vw);
   background: var(--text); color: var(--bg); border-radius: 10px; box-shadow: var(--shadow);
@@ -413,7 +418,7 @@ dialog::backdrop { background: rgb(0 0 0 / .4); overflow: hidden; overscroll-beh
   background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
 /* Without a page there is nothing to add to, to zoom or to undo. */
-.main:has(.scroller[hidden]) :is(.tools, .tools-toggle, #undo-redo) { visibility: hidden; }
+.main.no-page :is(.tools, .tools-toggle, #undo-redo) { visibility: hidden; }
 .empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 4px; color: var(--muted); }
 
 /* ---------- forced colours ----------

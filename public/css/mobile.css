@@ -160,7 +160,7 @@
 .touch .sidebar nav a { -webkit-user-drag: none; }
 
 /* Nothing hovers: a box shows its frame and its bar when it is picked, not all the time. */
-.touch .box { border-color: transparent; border-radius: 10px; }
+.touch .box { --round: 10px; border-color: transparent; }
 .touch .box.box-html { border-color: var(--line); }
 .touch .box.touch-active:not(.box-group) { z-index: 3; }
 .touch .box.touch-active:not([data-edge], .selected) {

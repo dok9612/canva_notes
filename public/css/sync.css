@@ -11,9 +11,10 @@
 .box.other-version:not(.selected) {
   outline: calc(2px / var(--zoom, 1)) dashed var(--accent); outline-offset: calc(2px / var(--zoom, 1));
 }
+:root:not(.touch) .box.other-version:not(.selected) > .box-bar { outline-style: dashed; } /* it goes on around the bar (snap.css) */
 .version-label {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 3px 4px 3px 12px;
-  background: var(--soft); border-radius: inherit; border-end-start-radius: 0; border-end-end-radius: 0;
+  background: var(--soft); border-radius: var(--round); border-end-start-radius: 0; border-end-end-radius: 0;
   font-size: 13px; line-height: 1.4;
 }
 .version-label > :first-child { padding: 3px 8px 3px 0; font-weight: 600; }
