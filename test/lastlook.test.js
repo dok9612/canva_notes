@@ -1,5 +1,5 @@
 // Another program writes a page at the very moment the app saves it. What it wrote must not be
-// replaced without a word.  node --test test/lastlook.test.js   (TEST_PORT=4830 to choose the port)
+// replaced without a word.  node --test test/lastlook.test.js   (TEST_PORT=4860 to choose the port)
 'use strict';
 const { after, before, describe, it } = require('node:test');
 const assert = require('node:assert/strict');
@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const PORT = process.env.TEST_PORT || '4830';
+const PORT = process.env.TEST_PORT || '4860';
 const SERVER = path.join(__dirname, '..', 'server.js');
 const skip = process.platform === 'win32' && 'Windows does not let a file be replaced while another program has it open';
 
