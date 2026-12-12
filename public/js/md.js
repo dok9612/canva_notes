@@ -370,7 +370,8 @@ function enhance(root, { onTask } = {}) {
 
   for (const a of root.querySelectorAll('a[href]')) {
     const href = a.getAttribute('href');
-    if (href.startsWith('#')) continue;
+    // In a new tab this says that the link is one of the app's own (see route() in pages.js).
+    if (href.startsWith('#')) { a.referrerPolicy = 'same-origin'; continue; }
     if (isRelative(href)) a.setAttribute('href', `/files/${href}`);
     a.target = '_blank';
     a.rel = 'noopener noreferrer';

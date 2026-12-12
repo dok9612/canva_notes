@@ -1,7 +1,9 @@
 // What another website, a note or the clipboard could do to the app, in a real browser.
 // The same seen from the server is in test/access.test.js and test/api.test.js.
 'use strict';
+const fs = require('node:fs');
 const http = require('node:http');
+const path = require('node:path');
 const { run } = require('../harness');
 
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -10,6 +12,14 @@ const EMBED = `<!doctype html><link rel="stylesheet" href="lib/look.css"><script
 const box = (id, at, text, more = '') => `<!-- box id=${id} x=80 y=${at} w=480${more} -->\n${text}\n\n`;
 const eight = (line) => Array.from({ length: 8 }, (_, i) => line(i)).join('\n');
 const LONG = 'x'.repeat(40000);
+// Notes in which it is hard to tell what place in the Markdown a click was on.
+const HARD = {
+  'code inside of HTML': '<div><pre><code>Some code</code></pre></div>',
+  'HTML that calls itself a code block': '<div class="codeblock">Some words</div>',
+  'HTML with a line number of its own': '<p data-line="-5">Some words</p>',
+  'a number that no character has': 'Some words &#99999999;',
+  'a formula that goes on in the next line': `Some words $$ ${'\\alpha '.repeat(40)}`,
+};
 
 run('security', {
   pages: {
@@ -19,6 +29,9 @@ run('security', {
     Frames: box('a', 80, 'Start') + eight((i) => box(`e${i}`, 200 + i * 200, '![[../api/export]]', ' h=150 type=html')),
     Formulas: box('a', 80, `\\(a\\) and ${'\\(b '.repeat(40000)}`) + box('b', 900, `$$\na\n$$\n\n${'$$b\n\n'.repeat(20000)}`) + box('c', 1800, `\\[a\\] and\n\n${'\\[b\n'.repeat(40000)}`),
     Code: box('a', 80, `\`\`\`ini\nsize = 1\n\`\`\`\n\n\`\`\`ini\n${LONG}\n\`\`\`\n\n\`\`\`php\n$${LONG} = 1;\n\`\`\``),
+    Stars: box('a', 80, `\`\`\`ts\n${'*'.repeat(40000)}\n\`\`\``),
+    Clicks: Object.values(HARD).map((text, i) => box(`c${i}`, 80 + i * 150, text)).join(''),
+    Links: box('a', 80, 'Go to [[A new idea]]'),
   },
   files: {
     'assets/demo.html': EMBED,
@@ -55,7 +68,20 @@ run('security', {
     check(`a website at http://${name}:<port> gets none of them`, !stolen.script && !stolen.style && stolen.pictures.join() === '0,0', JSON.stringify(stolen));
     await foreign.close();
   }
+
+  // ---- a link to a page that is not there makes it, but only from inside the app ----
+  const made = (name) => fs.existsSync(path.join(t.vault, name));
+  const visitor = await t.browser.newPage();
+  await visitor.goto(`http://localhost:${site.address().port}/`);
+  await visitor.evaluate((to) => { window.location.href = to; }, `${t.url}#/page/Made/By a website`);
+  const told = await until(() => visitor.locator('#toast', { hasText: 'not in your notes' }).count());
+  check('a link on a website makes no page', Boolean(told) && !made('Made'), fs.readdirSync(t.vault).join());
+  await visitor.close();
   site.close();
+  await t.open('Links');
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), page.locator('a.wikilink').click({ button: 'middle' })]);
+  check('…one in a note does, in a new tab too', Boolean(await until(() => made('A new idea.md'))), fs.readdirSync(t.vault).join());
+  await tab.close();
 
   // ---- a browser has six connections for the app: a note may not take them all ----
   let downloads = 0;
@@ -81,6 +107,18 @@ run('security', {
   await quick('code with a very long word opens like any note', () => t.open('Code'));
   const colours = await page.locator('.md pre code').evaluateAll((all) => all.map((code) => code.querySelectorAll('[class^="hljs-"]').length > 0));
   check('…without colours, which other code still has', colours.join() === 'true,false,false', colours.join());
+  await quick('code that is nothing but stars opens like any note', () => t.open('Stars'));
+
+  // ---- notes that are hard to click into ----
+  await t.open('Clicks');
+  for (const [i, what] of Object.keys(HARD).entries()) {
+    const note = page.locator(t.boxSel(`c${i}`));
+    await quick(`a click opens ${what}`, async () => {
+      await note.locator('.md').click({ position: { x: 60, y: 14 } });
+      await note.locator('.cm-content').waitFor();
+      await page.keyboard.press('Escape');
+    });
+  }
 
   // ---- what a website put on the clipboard ----
   const lines = '\n'.repeat(200000);
