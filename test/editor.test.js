@@ -607,6 +607,9 @@ test('from a character of the rendered text to its place in the Markdown', async
   // of them could be read in two ways, and forty a day.)
   const from = Date.now();
   assert.equal(bare(`$$ ${'\\pi'.repeat(28)}`), `$$ ${'\\pi'.repeat(28)}`);
+  // In a very long line the words are looked for in the Markdown as it is.
+  const long = '[['.repeat(30000);
+  assert.equal(map(`${long} a **bold** word`, `${long} a bold wo|rd`), `${long} a **bold** wo|rd`);
   assert.ok(Date.now() - from < 1000, `${Date.now() - from} ms`);
 });
 

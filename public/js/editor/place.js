@@ -26,6 +26,7 @@ const PIECES = new RegExp([
 
 /** A line of Markdown with everything that is not its text blanked out, character by character. */
 export function bare(line) {
+  if (line.length > 10000) return line; // in a longer one, looking for some of the pieces can take minutes
   return line.replace(PIECES, (all, ...rest) => {
     const { ticks, code, escaped, math, image, page, url, entity } = rest.at(-1);
     const blank = (n) => '\0'.repeat(n);
