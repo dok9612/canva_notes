@@ -81,8 +81,6 @@
 .tools[popover] .zoom-control { flex-shrink: 0; margin-bottom: 4px; }
 .tools[popover] .zoom-control > * { flex: 1; }
 .tools[popover] .fit-screen { display: block; }
-.tools[popover] #undo-redo { margin-bottom: 4px; }
-.tools[popover] #undo-redo > * { flex: 1; }
 
 /* ---------- small screens: messages and dialogs ---------- */
 @media (max-width: 520px) {
@@ -126,7 +124,8 @@
   .sidebar :is(button, a, summary, input:not([type="checkbox"], [type="radio"])) { min-height: 44px; }
   .sidebar .icon-btn { min-width: 44px; }
   .page-link { display: block; padding: 0 10px; line-height: 44px; }
-  .zoom-control { height: 46px; }
+  .page-name > .crumbs:not([hidden]) + .page-title { padding-bottom: 8px; margin-bottom: -8px; } /* more to tap: down to the edge of the bar */
+  .zoom-control { min-height: 46px; }
   .zoom-control .zoom-step { width: 44px; }
   .zoom-control .zoom-level { min-width: 4.2em; font-size: 15px; }
   .btn:active, .icon-btn:active, .key:active, .menu-pop button:active, .page-list li:active { background: var(--soft); }

@@ -156,16 +156,17 @@ select { padding: 5px 8px; border: 1px solid var(--field); border-radius: 8px; b
 .no-match { padding: 8px; color: var(--muted); }
 .sidebar-foot { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; border-top: 1px solid var(--line); }
 .vault {
-  flex: 1; min-width: 0; margin: 0; font-size: 12px; color: var(--muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1; min-width: 0; margin: 0; font-size: .8rem; color: var(--muted);
+  direction: rtl; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 .main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .topbar {
   display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line);
 }
+/* A long path is cut where it begins: the end tells one folder from another. */
 .page-title {
-  flex: 1; min-width: 0; font-size: 20px; font-weight: 650; padding: 4px 6px;
+  flex: 1; min-width: 0; font-size: 1.333rem; font-weight: 650; padding: 4px 6px; text-overflow: ellipsis;
   border: 1px solid transparent; border-radius: 6px; background: transparent;
 }
 .page-title:hover:not(:disabled) { border-color: var(--field); }
@@ -178,6 +179,7 @@ select { padding: 5px 8px; border: 1px solid var(--field); border-radius: 8px; b
 .zoom-control button { padding: 0; border: 0; background: none; cursor: pointer; }
 .zoom-control button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .zoom-control button:focus-visible { outline-offset: -2px; }
+.page-title:focus-visible { outline-offset: -1px; } /* clear of the folders above it */
 .zoom-control .zoom-step { width: 32px; font-size: 18px; line-height: 1; color: var(--muted); }
 .zoom-control .zoom-level {
   min-width: 4.4em; padding: 0 6px; font-size: 13px; font-variant-numeric: tabular-nums; border-inline: 1px solid var(--line);
@@ -367,10 +369,12 @@ dialog form { display: flex; justify-content: flex-end; gap: 8px; }
 dialog form.settings-form { display: grid; gap: 16px; justify-content: stretch; }
 .setting { margin: 0; padding: 0; border: 0; display: grid; gap: 6px; }
 .setting legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
-.setting label, .setting-check { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
-.setting-check input { margin-top: 5px; }
-.setting-check small { color: var(--muted); font-size: 13px; }
-.dialog-actions { display: flex; justify-content: flex-end; }
+/* A choice with its text, which may take more than one line: the first line and the box go together. */
+dialog label { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+dialog label input { flex-shrink: 0; margin: 0; translate: 0 1px; }
+dialog label small { color: var(--muted); font-size: .867rem; }
+.setting select { margin-inline-start: auto; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 /* Both rules keep the page behind a modal from scrolling. */
 dialog:modal { overscroll-behavior: contain; }
 dialog::backdrop { background: rgb(0 0 0 / .4); overflow: hidden; overscroll-behavior: contain; }
@@ -389,3 +393,5 @@ dialog::backdrop { background: rgb(0 0 0 / .4); overflow: hidden; overscroll-beh
   background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
 .empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 4px; color: var(--muted); }
+/* Without a page there is nothing to add to, to zoom or to undo. */
+.main:has(.scroller[hidden]) :is(.tools, .tools-toggle, #undo-redo) { visibility: hidden; }

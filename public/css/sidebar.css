@@ -144,12 +144,14 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .crumb:hover { background: var(--hover); color: var(--text); }
-/* No room beside the name: the folders go above it, small. */
-@container page-name (max-width: 420px) {
-  .crumbs { flex: 0 0 100%; max-width: none; margin: 0 1px -5px; font-size: 12px; }
+/* No room beside the name: the folders go above it, small, and the bar stays as high as it is
+   without them. They reach up to its edge, which leaves 24px to click on. */
+@container page-name (max-width: 28rem) {
+  .crumbs { flex: 0 0 100%; max-width: none; margin: -8px 1px 0; font-size: .8rem; line-height: 1.333; }
+  .crumbs li { align-items: end; }
   .crumbs li:last-child::after { content: none; }
-  .page-name > .crumbs:not([hidden]) + .page-title { min-height: 0; padding-block: 2px; }
-  .crumbs .crumb { min-height: 0; }
+  .crumbs .crumb { min-height: 0; padding-block: 8px 0; }
+  .page-name > .crumbs:not([hidden]) + .page-title { min-height: 0; padding-block: 0; line-height: 1.2; }
 }
 
 /* ---------- "Move to…" ---------- */

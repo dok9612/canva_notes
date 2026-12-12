@@ -581,7 +581,7 @@ const WELCOME = `<!-- box id=welcome1 x=72 y=64 w=520 -->
 
 Click **anywhere** on the page to start a text box, like OneNote. Click a box to edit it; click away and it renders as Markdown.
 
-- Drag the grip above a box to move it; drag its right edge to resize.
+- Drag the grip above a box to move it; drag an edge to resize it.
 - Scroll right and down as far as you like. The page keeps growing.
 - Drop **images** onto the page, or paste them into a box.
 - Drop a standalone **.html** file to embed it as a live, resizable frame.

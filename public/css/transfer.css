@@ -3,12 +3,10 @@
 #transfer[open] { display: flex; flex-direction: column; }
 #transfer > * { flex-shrink: 0; }
 #transfer :is(h1, h2, p, ul, form, fieldset) { margin: 0; padding: 0; }
-#transfer h1 { margin-inline-end: 36px; }
-#transfer h2 { margin-top: 20px; font-size: 13px; font-weight: 600; color: var(--muted); }
+#transfer h2 { margin-top: 20px; font-size: .867rem; font-weight: 600; color: var(--muted); }
 #transfer form { display: block; }
 #transfer ul { list-style: none; }
-#transfer small { display: block; font-size: 13px; color: var(--muted); }
-#transfer > .icon-btn { position: absolute; top: 18px; right: 16px; }
+#transfer label small { display: block; }
 
 .transfer-row {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0;
@@ -33,12 +31,9 @@
 .transfer-files span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .transfer-files small { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #transfer form > [data-do="choose"] { margin-top: 8px; }
-.transfer-where { display: flex; align-items: center; gap: 10px; }
 .transfer-where select { flex: 1; min-width: 0; }
 #transfer fieldset { display: grid; gap: 8px; border: 0; }
 #transfer legend { margin-bottom: 8px; padding: 0; font-weight: 600; }
-#transfer fieldset label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
-#transfer fieldset input { flex-shrink: 0; margin: 6px 0 0; }
 
 #transfer .transfer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .transfer-actions [data-do="attach"] { margin-inline-end: auto; }
@@ -54,16 +49,18 @@
 .transfer-failed strong { display: block; }
 .transfer-pages a { color: var(--accent); }
 
-/* What is going on: under the title, but the last line of the first view, where it has room
-   of its own and stays in sight when the dialog scrolls. */
+/* What is going on: under the title, but in the first view beside Done, where both stay in
+   sight when the dialog scrolls. */
 #transfer h1 { order: -2; }
-#transfer .transfer-note { order: -1; overflow-wrap: anywhere; }
+.transfer-foot { order: -1; align-items: center; }
+#transfer .transfer-note { flex: 1; overflow-wrap: anywhere; }
 #transfer .transfer-note:not(:empty) { margin-top: 8px; }
 #transfer .transfer-note.problem { color: var(--danger); }
-#transfer[data-shows="home"] .transfer-note {
-  order: 0; position: sticky; bottom: -10px; min-height: 2.6em; margin: 6px 0 -10px; padding: 6px 0 10px;
+#transfer:not([data-shows="home"]) .transfer-foot .btn { display: none; }
+#transfer[data-shows="home"] .transfer-foot {
+  order: 0; position: sticky; bottom: -20px; margin-bottom: -20px; padding: 20px 0; background: var(--bg);
 }
-#transfer[data-shows="home"] .transfer-note:not(:empty) { background: var(--bg); box-shadow: 0 10px 0 var(--bg); }
+#transfer[data-shows="home"] .transfer-note { margin: 0; }
 
 /* Where files that are being dragged over the app would go. */
 :where(.sidebar.import-here, .folder-item.import-here) { position: relative; }
@@ -76,8 +73,7 @@
 
 @media (hover: none) { .transfer-drop .with-mouse { display: none; } }
 @media (pointer: coarse) {
-  #transfer > .icon-btn { top: 8px; right: 4px; }
-  #transfer fieldset input { width: 22px; height: 22px; margin-top: 2px; }
+  #transfer fieldset input { width: 22px; height: 22px; }
   .transfer-where select { min-height: 44px; }
   .transfer-pages a { display: block; padding: 9px 0; }
 }

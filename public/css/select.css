@@ -45,9 +45,6 @@
 /* ---------- undo and redo ---------- */
 #undo-redo { display: flex; gap: 2px; }
 #undo-redo button { width: 32px; height: 36px; border-radius: 8px; }
-.main:has(.scroller[hidden]) #undo-redo { visibility: hidden; }
-/* On a phone, which has no keys for this, they stay when the other tools fold away (mobile.css). */
-@container topbar (max-width: 660px) { #undo-redo { display: flex !important; order: 1; } }
 @media (pointer: coarse) { #undo-redo button { width: 44px; height: 44px; } }
 
 /* What an undo changed lights up for a moment. */

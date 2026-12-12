@@ -11,7 +11,7 @@ import { canShareZip, download, exportFile } from './export.js';
 import { ACCEPT, describe, importFiles, isZip, refusal, shown } from './import.js';
 import { canPrint, printPage } from './print.js';
 
-const CROSS = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M5.5 5.5l9 9m0-9l-9 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+const CROSS = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M5.5 5.5l9 9m0-9l-9 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
 
 const dialog = document.createElement('dialog');
 dialog.id = 'transfer';
@@ -72,7 +72,10 @@ dialog.innerHTML = `
 
   <section data-view="progress" hidden>
     <div class="transfer-bar"><progress aria-labelledby="transfer-title"></progress> <span data-part="percent"></span></div>
-    <div class="transfer-actions"><button type="button" class="btn" data-do="stop">Stop</button></div>
+    <div class="transfer-actions">
+      <button type="button" class="btn" data-do="stop">Stop</button>
+      <button type="button" class="btn primary" data-do="close">Hide</button>
+    </div>
   </section>
 
   <section data-view="result" hidden>
@@ -85,8 +88,10 @@ dialog.innerHTML = `
     </div>
   </section>
 
-  <p class="transfer-note" role="status" data-part="note"></p>
-  <button type="button" class="icon-btn" data-do="close" aria-label="Close" title="Close">${CROSS}</button>
+  <div class="transfer-foot dialog-actions">
+    <p class="transfer-note" role="status" data-part="note"></p>
+    <button type="button" class="btn primary" data-do="close">Done</button>
+  </div>
   <input type="file" id="transfer-files" accept="${ACCEPT}" multiple hidden>`;
 document.body.append(dialog);
 closeOnOutsideClick(dialog);
@@ -281,7 +286,7 @@ async function start() {
     visible = true;
     show('progress', 'Importing');
     if (step) onStep(step);
-    button('stop').focus();
+    dialog.querySelector('[data-view="progress"] [data-do="close"]').focus(); // not Stop: Enter may be pressed twice
   }, 300);
   const result = await takeIn(files, {
     folder: form.elements.folder.value,
@@ -342,7 +347,7 @@ opener.type = 'button';
 opener.id = 'open-transfer';
 opener.title = 'Import and export';
 opener.setAttribute('aria-label', 'Import and export');
-opener.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M6.5 16V4.2M3.2 7.5l3.3-3.3 3.3 3.3M13.5 4v11.8M10.2 12.5l3.3 3.3 3.3-3.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+opener.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M6.5 16V4.2M3.2 7.5l3.3-3.3 3.3 3.3M13.5 4v11.8M10.2 12.5l3.3 3.3 3.3-3.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 opener.addEventListener('click', () => openTransfer());
 $('open-settings').before(opener);
 

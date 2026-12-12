@@ -289,8 +289,8 @@ run('transfer', { pages, files, allow }, async (t) => {
   const percent = async () => parseInt(await page.textContent('#transfer [data-part="percent"]'), 10) || 0;
   check('a large file shows how far it is', await until(async () => await percent() > 10 && await page.locator('#transfer progress').evaluate((el) => el.value > 0.1 && el.value < 1)), String(await percent()));
   await t.shot('progress');
-  check('…and focus is on Stop', await page.evaluate(() => document.activeElement.dataset.do) === 'stop');
-  await page.keyboard.press('Enter');
+  check('…and focus is on Hide: Enter pressed twice stops nothing', await page.evaluate(() => document.activeElement.textContent) === 'Hide');
+  await press('stop');
   const stopped = await summary();
   check('Stop leaves nothing behind', stopped === 'Stopped. Nothing was added. 1 file was left out: “big.zip”.' && !has('Big page.md') && !has('assets/noise.bin'), stopped);
   await press('more');

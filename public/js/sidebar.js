@@ -227,6 +227,7 @@ export function createSidebar({ current, ops }) {
     { label: 'Duplicate', action: () => ops.duplicate(node.id) },
     ...moveItems(node),
     ...pageMenuParts.flatMap((part) => part(node.id)),
+    { separator: true },
     { label: 'Delete', danger: true, action: () => ops.remove(node) },
   ];
 
@@ -236,6 +237,7 @@ export function createSidebar({ current, ops }) {
     { label: 'Rename', action: () => startRename(node) },
     ...moveItems(node),
     ...folderMenuParts.flatMap((part) => part(node.id)),
+    { separator: true },
     { label: 'Delete', danger: true, action: () => ops.remove(node) },
   ];
 
