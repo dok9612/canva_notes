@@ -49,6 +49,13 @@ function setSafeHTML(el, html) {
   }
 }
 
+// ---------- code ----------
+// Some patterns of highlight.js go over a long word again from each of its letters: a key of
+// 40,000 letters in an INI file stops the page for 13 seconds. So code with such a word gets
+// no colours, whoever asks for them.
+const LONG_WORD = /(?<![\p{L}\p{N}_$.-])[\p{L}\p{N}_$.-]{1000}/u;
+globalThis.hljs?.addPlugin({ 'before:highlight': (asked) => { if (LONG_WORD.test(asked.code)) asked.language = 'plaintext'; } });
+
 // ---------- markdown-it setup ----------
 let md = null;
 
@@ -62,10 +69,14 @@ function mathInline(state, silent) {
   else return false;
 
   const start = pos + open.length;
+  // Where a closing mark was looked for in vain, it is not looked for again: thousands of
+  // opening ones would keep the page busy for minutes. (Below, the same for whole lines.)
+  const unclosed = state.unclosed ||= {};
+  if (start >= unclosed[close]) return false;
   let end = start;
   for (;;) {
     end = src.indexOf(close, end);
-    if (end === -1) return false;
+    if (end === -1) { unclosed[close] = start; return false; }
     if (close[0] !== '$') break;
     let slashes = 0;
     for (let i = end - 1; i >= start && src[i] === '\\'; i--) slashes++;
@@ -101,7 +112,9 @@ function mathBlock(state, startLine, endLine, silent) {
   if (rest.endsWith(close) && rest.length >= close.length) {
     lines.push(rest.slice(0, -close.length));
   } else {
-    if (rest.includes(close)) return false;
+    const unclosed = state.unclosed ||= {};
+    const [from, to] = unclosed[close] || [];
+    if (rest.includes(close) || (startLine >= from && endLine <= to)) return false;
     if (rest) lines.push(rest);
     let found = false;
     for (line = startLine + 1; line < endLine; line++) {
@@ -113,7 +126,7 @@ function mathBlock(state, startLine, endLine, silent) {
       }
       lines.push(text);
     }
-    if (!found) return false;
+    if (!found) { unclosed[close] = [startLine, endLine]; return false; }
   }
   if (silent) return true;
   const token = state.push('math', '', 0);
