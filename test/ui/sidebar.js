@@ -602,7 +602,7 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   check('a copy lands beside the page and opens', await until(async () => /^#\/page\/Garden\/Trees./.test(address())) && fs.readdirSync(on('Garden')).length === 2, address());
 
   // ---------- width, and hiding ----------
-  await fresh();
+  await fresh({ ...PAGES, 'Garden/A name that has no room in the sidebar at its usual width': box('# Long') });
   const width = () => page.locator('#sidebar').evaluate((el) => el.offsetWidth);
   const edge = async () => { const r = await page.locator('#sidebar-edge').boundingBox(); return { x: r.x + r.width / 2, y: 400 }; };
   const start = await width();
@@ -632,7 +632,14 @@ run('sidebar', { pages: PAGES, allow }, async (t) => {
   from = await edge();
   await page.mouse.dblclick(from.x, from.y);
   check('a double-click brings the usual width back', await width() === start, String(await width()));
+  const cutOff = () => page.locator('.page-link').evaluateAll((all) => all.some((el) => el.scrollWidth > el.clientWidth));
+  const wasCut = await cutOff();
+  from = await edge();
+  await page.mouse.dblclick(from.x, from.y);
+  check('…and the next one makes room for the longest name', wasCut && !(await cutOff()) && await width() > start, `${wasCut} ${await width()}`);
   await page.locator('#sidebar-edge').focus();
+  await page.keyboard.press('Enter');
+  check('so does Enter', await width() === start, String(await width()));
   await page.keyboard.press('ArrowRight');
   check('the arrow keys change it too', await width() === start + 16 && await page.locator('#sidebar-edge').getAttribute('aria-valuenow') === String(start + 16));
   await page.locator('#page-filter').focus();

@@ -65,12 +65,18 @@ edge.addEventListener('pointermove', (e) => {
 });
 edge.addEventListener('pointerup', (e) => { if (e.pointerId === drag?.pointerId) endDrag(true); });
 edge.addEventListener('lostpointercapture', (e) => { if (e.pointerId === drag?.pointerId) endDrag(false); });
-edge.addEventListener('dblclick', () => remember({ width: setWidth(WIDTH) }));
+// For a double-click and Enter: room for the longest name, or else the usual width.
+function fitting() {
+  const cut = [...sidebar.querySelectorAll('.page-link, .folder-toggle')].map((el) => el.scrollWidth - el.clientWidth);
+  const more = Math.max(0, ...cut);
+  return more && sidebar.offsetWidth === WIDTH ? WIDTH + more + 1 : WIDTH; // these sizes are rounded, so one to spare
+}
+edge.addEventListener('dblclick', () => remember({ width: setWidth(fitting()) }));
 edge.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'Escape' && drag) { e.preventDefault(); endDrag(false); return; }
   const now = sidebar.offsetWidth;
-  const next = { ArrowLeft: now - STEP, ArrowRight: now + STEP, Home: MIN, End: widest(), Enter: WIDTH }[e.key];
+  const next = { ArrowLeft: now - STEP, ArrowRight: now + STEP, Home: MIN, End: widest(), Enter: fitting() }[e.key];
   if (next === undefined) return;
   e.preventDefault();
   remember({ width: setWidth(next) });
