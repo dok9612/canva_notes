@@ -9,6 +9,7 @@ import { activeEditor, commitEditing, startEdit } from './editor.js';
 import { parsePage, serializeBoxes } from './format.js';
 import { pastePoint } from './files.js';
 import { createMenu } from './menu.js';
+import { usingFinger } from './touch/input.js';
 
 const modified = (e) => e.shiftKey || e.metaKey || e.ctrlKey;
 const boxOf = (id) => state.boxes.get(id)?.box;
@@ -88,7 +89,8 @@ on('unmount', ({ box }) => {
 on('page', clearSelection);
 // A box that was dropped into a selected group is selected with it from now on.
 on('change', () => setSelection([...state.selected], forKeys));
-on('edited', ({ box, byKey }) => { if (byKey && state.boxes.has(box.id)) setSelection([box.id], true); });
+// (Under a finger no key follows, and the next tap on the canvas has a job of its own.)
+on('edited', ({ box, byKey }) => { if (byKey && !usingFinger() && state.boxes.has(box.id)) setSelection([box.id], true); });
 on('copied', (ids) => setSelection(ids));
 // Opening an editor, whichever way, ends the selection: from there on the keys type text.
 surface.addEventListener('focusin', (e) => { if (e.target.closest('.editor')) clearSelection(); });

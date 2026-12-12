@@ -13,7 +13,7 @@ import {
   MAX_DEPTH, childrenOf, depthOf, findLinked, folderOf, foldersAround, idAfter, isInside, joinId, nameOf, neighbourOf,
   pageHash, pagesIn, parseHash, plainName, sameNode,
 } from './sidebar/ids.js';
-import { clearFound, focusBox } from './sidebar/found.js';
+import { focusBox } from './sidebar/found.js';
 import { enableTrash, pagesText } from './sidebar/trash.js';
 import { endPeek, peekSidebar } from './sidebar/panel.js';
 import { MAC, isCommand, isKey } from './sidebar/keys.js';

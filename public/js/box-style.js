@@ -1,7 +1,7 @@
 // A box's edge: which line it shows and in which colour, and choosing both from a menu or
 // with the keyboard. Both are in the page file (color=blue border=dashed). A box without a
 // line of its own is "automatic": solid once it has a colour, else as the setting says.
-import { COLORS, announce, emit, letterOf, on, state, surface } from './core.js';
+import { COLORS, announce, emit, letterOf, on, state } from './core.js';
 import { changed, menuParts, selectionParts } from './boxes.js';
 import { refreshMenu } from './menu.js';
 import { settings } from './settings.js';
