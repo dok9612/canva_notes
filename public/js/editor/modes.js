@@ -334,7 +334,8 @@ const yaml = {
     if (stream.eatSpace()) return null;
     if (stream.peek() === '#' && (!stream.pos || /\s/.test(string[stream.pos - 1]))) { stream.skipToEnd(); return 'lineComment'; }
     if (stream.match(/^(?:---|\.\.\.)\s*$/)) return 'meta';
-    if (!state.value && stream.match(/^(?:"[^"]*"|'[^']*'|[^\s#&*!|>{}[\],:'"-][^#{}[\],:]*?|-?[\w./-]+)(?=\s*:(?:\s|$))/)) return 'propertyName.definition';
+    // Every word of a line is asked whether a key begins there, so a key may only be so long.
+    if (!state.value && stream.match(/^(?:"[^"]*"|'[^']*'|[^\s#&*!|>{}[\],:'"-][^#{}[\],:]{0,200}?|-?[\w./-]+)(?=\s{0,20}:(?:\s|$))/)) return 'propertyName.definition';
     if (/^[|>][+-]?\d?\s*(?:#.*)?$/.test(string.slice(stream.pos))) { stream.skipToEnd(); state.block = string.search(/\S/); return 'keyword'; }
     if (/['"]/.test(stream.peek())) { state.quote = stream.next(); return 'string'; }
     if (stream.match(/^[&*][\w-]+/) || stream.match(/^!+\S*/)) return 'meta';

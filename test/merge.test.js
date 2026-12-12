@@ -199,6 +199,13 @@ describe('text', () => {
   });
 });
 
+it('blanks by the thousand do not hold up a merge', () => {
+  const from = Date.now();
+  const blanks = ' '.repeat(100000);
+  assert.equal(mergeText(`a${blanks}b\nc`, `a${blanks}b\nmine`, `theirs\na${blanks}b\nc`), `theirs\na${blanks}b\nmine`);
+  assert.ok(Date.now() - from < 1000, `${Date.now() - from} ms`);
+});
+
 describe('typing in one box on two devices', () => {
   /** Two windows that save in turns. Each goes on typing from what it had on screen. */
   function duel(rounds, type) {

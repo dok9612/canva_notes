@@ -7,9 +7,11 @@ let parsePage;
 let serializeBoxes;
 let cleanTitle;
 let util;
+let clip;
 before(async () => {
   ({ parsePage, serializeBoxes, cleanTitle } = await import('../public/js/format.js'));
   util = await import('../public/js/util.js');
+  clip = await import('../public/js/clip.js');
 });
 
 const byId = (boxes) => Object.fromEntries(boxes.map((b) => [b.id, b]));
@@ -201,5 +203,45 @@ describe('files changed by another program', () => {
     const group = boxes.find((b) => b.type === 'group');
     assert.notEqual(group.id, 'x');
     assert.equal(byId(boxes).a.group, group.id);
+  });
+
+  it('a box at the other end of the universe comes back to the end of the canvas', () => {
+    const [box] = parsePage('<!-- box id=a x=1e300 y=1e300 w=1e300 h=1e300 -->\nFar away\n');
+    assert.deepEqual([box.x, box.y, box.w, box.h], [8e6, 8e6, 8e6, 8e6]);
+  });
+});
+
+// What a website or another program wrote is read by the page itself, and while it is at it
+// the app stands still. Each of these took from ten seconds to longer than anybody lives.
+describe('texts made to be slow', () => {
+  const quick = (what, read) => {
+    const from = performance.now();
+    const found = read();
+    assert.ok(performance.now() - from < 2000, `${what} took ${Math.round(performance.now() - from)} ms`);
+    return found;
+  };
+  const many = (text, length = 300000) => text.repeat(length / text.length);
+
+  it('opening a page', () => {
+    const [named] = quick('a long word in a box line', () => parsePage(`<!-- box id=a ${many('x')} future=1 x=90 -->\ntext`));
+    assert.deepEqual([named.id, named.x, named.extra], ['a', 90, ['future=1']]);
+    for (const blank of [' ', '\n', '\u00a0']) {
+      const [box] = quick(`a run of ${JSON.stringify(blank)}`, () => parsePage(`<!-- box id=a -->\na${many(blank)}b${blank}\n`));
+      assert.equal(box.text, `a${many(blank)}b`);
+    }
+    const boxes = quick('very many boxes without an id', () => parsePage('<!-- box x=40 y=90 w=300 -->\nA\n\n'.repeat(20000)));
+    assert.equal(new Set(boxes.map((b) => b.id)).size, 20000);
+    assert.deepEqual([boxes[0], boxes[1], boxes.at(-1)].map((b) => b.id), ['box', 'box-2', 'box-20000']);
+  });
+
+  it('pasting', () => {
+    const comments = '<!-- a -->\n'.repeat(30);
+    assert.equal(quick('comments before something else', () => clip.isHtmlDocument(`${comments}text`)), false);
+    assert.equal(clip.isHtmlDocument(`${comments}<!doctype html>`), true);
+    assert.equal(clip.isHtmlDocument(`${comments}<!-- <html>`), false);
+    assert.equal(quick('a run of blanks', () => clip.plainToMarkdown(`\n\na${many(' ')}b  \n`)), `a${many(' ')}b`);
+    const page = `<html>${many('<meta name=')}<script>`;
+    assert.equal(quick('tags that never end', () => clip.htmlFileFromClipboard({ html: page })), page);
+    assert.equal(quick('titles that never end', () => clip.htmlTitle(many('<title '))), '');
   });
 });

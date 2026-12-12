@@ -168,6 +168,23 @@ run('access', options, async (t) => {
   await page.click('#open');
   await onPage('Two');
 
+  // ---------- signing out while the server refuses what is new on a page ----------
+  await page.route('**/api/page?*', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 403, json: { error: 'That folder is locked.' } }) : route.continue()));
+  await write('not for everyone', page, 300);
+  await until(() => page.locator('#toast', { hasText: 'That folder is locked.' }).isVisible());
+  await page.evaluate(() => { window.location.hash = '#/page/One'; });
+  await onPage('One');
+  await openSettings();
+  await page.click('#sign-out');
+  check('signing out tells which page is not saved, and that its changes stay', await until(() => page.locator('#settings', { hasText: '“Two” is not saved yet. Its changes stay in this browser until you sign in here again.' }).isVisible()));
+  await t.shot('signing-out-unsaved');
+  check('and leaves the choice', await page.locator('#sign-out').innerText() === 'Sign out anyway');
+  await page.click('#sign-out');
+  await onSignIn();
+  await page.unroute('**/api/page?*');
+  await signIn();
+  check('after the next sign-in they are saved', await until(() => t.read('Two').includes('not for everyone')), t.read('Two'));
+
   // ---------- signing out ----------
   const second = await page.context().newPage();
   await second.goto(`${t.url}#/page/Folder%2FThree`);

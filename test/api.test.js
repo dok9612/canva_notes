@@ -1960,6 +1960,96 @@ describe('change events', () => {
 });
 
 // ---------------------------------------------------------------------------
+// The server does one thing at a time, so a text that keeps it busy keeps everybody waiting.
+// These are made to do that: each took the server from ten seconds to several minutes once.
+describe('texts made to be slow', () => {
+  const ACCENTS = '\u0316\u0301'.repeat(80000);
+  const EMBEDS = { head: '<head ', html: '<html ', doctype: '<!doctype ', scheme: 'color-scheme:', meta: 'name=color-scheme ' };
+  let s;
+  before(async () => {
+    s = await start({
+      prepare: (vault) => {
+        fs.mkdirSync(path.join(vault, 'assets'));
+        fs.writeFileSync(path.join(vault, 'Target.md'), 'here');
+        fs.writeFileSync(path.join(vault, 'Long word.md'), `<!-- box id=a ${'x'.repeat(300000)} -->\na needle\n`);
+        fs.writeFileSync(path.join(vault, 'Accents.md'), `a needle ${ACCENTS}\n`);
+        fs.writeFileSync(path.join(vault, 'Blanks.md'), `[[Target]] [[a${' '.repeat(300000)}b]] [[ Target ]]`);
+        fs.writeFileSync(path.join(vault, 'Brackets.md'), `[[Target]] ${'\\('.repeat(200000)} [[Target]]`);
+        fs.writeFileSync(path.join(vault, 'Names.md'), `[[Target]] [[a${ACCENTS}]] [[a${'.'.repeat(100000)}b]] [[Target]]`);
+        for (const [name, piece] of Object.entries(EMBEDS)) fs.writeFileSync(path.join(vault, 'assets', `${name}.html`), piece.repeat(300000 / piece.length));
+      },
+    });
+  });
+  const quick = async (what, ask) => {
+    const from = Date.now();
+    const answer = await ask();
+    assert.ok(Date.now() - from < 4000, `${what} took ${Date.now() - from} ms`);
+    return answer;
+  };
+
+  test('searching', async () => {
+    const { json } = await quick('a search', () => s.get('/api/search?q=needle'));
+    assert.deepEqual(json.results.map((r) => r.page).sort(), ['Accents', 'Long word']);
+  });
+
+  test('renaming a page that they link to', async () => {
+    assert.equal((await quick('the rename', () => s.post('/api/page/rename', { from: 'Target', to: 'Goal' }))).status, 200);
+    assert.equal(s.read('Blanks.md'), `[[Goal]] [[a${' '.repeat(300000)}b]] [[ Goal ]]`);
+    assert.equal(s.read('Brackets.md'), `[[Goal]] ${'\\('.repeat(200000)} [[Goal]]`);
+    assert.equal(s.read('Names.md'), `[[Goal]] [[a${ACCENTS}]] [[a${'.'.repeat(100000)}b]] [[Goal]]`);
+  });
+
+  test('names with a heap of accents', async () => {
+    // Some disks take what is left of such a name, others (the one of a Mac) do not.
+    const r = await quick('a new page', () => s.post('/api/page', { name: `a${ACCENTS}` }));
+    if (r.status === 201) assert.ok(s.has(`${r.json.name}.md`));
+    else assert.deepEqual([r.status, r.json.error], [400, 'That name cannot be used on this computer.']);
+  });
+
+  test('embedded files, made ready for the dark theme', async () => {
+    for (const [name, piece] of Object.entries(EMBEDS)) {
+      const { status, text } = await quick(name, () => s.get(`/embed/assets/${name}.html?scheme=dark`));
+      assert.equal(status, 200);
+      assert.ok(text.includes(piece.repeat(100)), name);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('embedded files in the theme of the app', () => {
+  // Each file as it was written, and as it is sent for the dark theme: "+" is where the app's
+  // own lines go, "*" the same with the line that switches the file's dark styles on.
+  const FILES = {
+    whole: [
+      '<!doctype html><html lang=en><head data-a="1"><title>T</title></head><style>@media (prefers-color-scheme:dark){b{color:red}}</style>',
+      '<!doctype html><html lang=en><head data-a="1">*<title>T</title></head><style>@media (min-width: 0px){b{color:red}}</style>',
+    ],
+    'a header is no head': [
+      '<!DOCTYPE html><header>x</header><style>:root{color-scheme: light dark}</style>',
+      '<!DOCTYPE html>*<header>x</header><style>:root{color-scheme: light dark}</style>',
+    ],
+    'a head without an end': ['<!doctype html><html><p>light-dark(red, blue)</p><head ', '<!doctype html><html>*<p>light-dark(red, blue)</p><head '],
+    'a part of a page': ['<meta name="color-scheme" content="dark"><p>x', '*<meta name="color-scheme" content="dark"><p>x'],
+    'dark, but no dark styles': ['<!doctype html><p>color-scheme: light; dark', '<!doctype html>+<p>color-scheme: light; dark'],
+  };
+  test('its own dark styles are switched on, and the rest stays as it was', async () => {
+    const s = await start({
+      prepare: (vault) => {
+        fs.mkdirSync(path.join(vault, 'assets'));
+        for (const [name, [written]] of Object.entries(FILES)) fs.writeFileSync(path.join(vault, 'assets', `${name}.html`), written);
+      },
+    });
+    for (const [name, [written, sent]] of Object.entries(FILES)) {
+      const get = async (scheme) => (await s.get(`/embed/assets/${encodeURIComponent(name)}.html${scheme}`)).text;
+      const short = (text) => text.replace(/(<style>:root\{color-scheme:dark !important\}<\/style>)?<script>.*?<\/script>/s, (_all, dark) => (dark ? '*' : '+'));
+      assert.equal(short(await get('?scheme=dark')), sent, name);
+      assert.equal((await get('')).replace(/<script>.*?<\/script>/s, ''), written, name);
+    }
+    await s.stop();
+  });
+});
+
+// ---------------------------------------------------------------------------
 describe('the rest of the API still works', () => {
   let s;
   before(async () => { s = await start(); });

@@ -11,7 +11,8 @@ import {
 } from './util.js';
 
 const MARKER = /^<!-- box (.*?) -->\s*$/;
-const ATTR = /([a-zA-Z][\w-]*)=("[^"]*"|\S+)/g;
+// A word without a "=" is taken whole, or a very long one would be gone through from each letter.
+const ATTR = /([a-zA-Z][\w-]*)=("[^"]*"|\S+)|[a-zA-Z][\w-]*/g;
 const KNOWN = new Set(['id', 'x', 'y', 'w', 'h', 'zoom', 'type', 'title', 'collapsed', 'color', 'border', 'group']);
 const TYPES = new Set(['text', 'html', 'group']);
 
@@ -23,9 +24,12 @@ export const cleanTitle = (title) => [...String(title ?? '')
   .replace(/(^|[\s([{‘])"/g, '$1“').replace(/"/g, '”').replace(/--+/g, '–')]
   .slice(0, 120).join('').trimEnd();
 
+// No further away than the canvas goes (see canvas.js). With a box at 1e300 no sum comes out
+// right any more, and laying the page out on paper does not end.
+const FAR = 8_000_000;
 function num(value, fallback, min) {
   const n = value === undefined || value === '' ? NaN : Number(value);
-  return Number.isFinite(n) ? Math.max(min, n) : fallback;
+  return Number.isFinite(n) ? Math.min(FAR, Math.max(min, n)) : fallback;
 }
 
 /** A page file's text -> its boxes. A file with no box lines is one text box. */
@@ -38,6 +42,7 @@ export function parsePage(content) {
     if (match) {
       current = { attrs: {}, extra: [], lines: [] };
       for (const [raw, name, value] of match[1].matchAll(ATTR)) {
+        if (!name) continue;
         // Attributes this version does not know are kept and written back as they were.
         if (KNOWN.has(name)) current.attrs[name] = value.replace(/^"|"$/g, '');
         else current.extra.push(raw);
@@ -53,7 +58,9 @@ export function parsePage(content) {
   const taken = new Set(blocks.map(({ attrs }) => attrs.id));
   const idLike = (name) => {
     let id = name;
-    for (let n = 2; taken.has(id); n += 1) id = `${name}-${n}`;
+    let n = next.get(name) || 2;
+    for (; taken.has(id); n += 1) id = `${name}-${n}`;
+    next.set(name, n);
     taken.add(id);
     return id;
   };
@@ -62,10 +69,11 @@ export function parsePage(content) {
   const times = new Map();  // an id in the file -> how many boxes had it so far
   const groups = new Map(); // an id in the file -> the groups that have it
   const members = [];       // boxes that name a group
+  const next = new Map();   // a name -> the number to go on with, as thousands of boxes may have it
   const looseText = loose.join('\n').trim();
   if (looseText) boxes.push({ id: idLike('note'), type: 'text', x: 72, y: 64, w: 560, text: looseText });
   for (const { attrs, extra, lines } of blocks) {
-    const text = lines.join('\n').replace(/^\n+/, '').replace(/\s+$/, '');
+    const text = lines.join('\n').replace(/^\n+/, '').trimEnd();
     const box = {
       id: attrs.id && !seen.has(attrs.id) ? attrs.id : idLike(attrs.id || 'box'),
       type: 'text',
