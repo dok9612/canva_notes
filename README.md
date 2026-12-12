@@ -36,7 +36,7 @@ There are two ways. Both take a few minutes.
 
 Your browser opens <http://127.0.0.1:4747/>. Leave the Terminal window open while you use the app,
 and press Ctrl+C there to stop it. On a Mac you can also double-click `start.command`. (If macOS
-refuses the first time, right-click it and choose Open.)
+refuses to open it, choose **Open Anyway** in System Settings > Privacy & Security.)
 
 Your notes are saved in `Documents/Canvas Notes` in your home folder. For another folder:
 `node server.js --open --vault "/path/to/folder"`
@@ -295,9 +295,8 @@ without such comments opens as one text box.
 - Deleted pages go to the trash. Saves are written to a new file first, so a crash does not leave half
   a note.
 
-Found a security problem? Please use
-[a private report](https://github.com/dok9612/canva_notes/security/advisories/new) instead of an
-issue.
+Found a security problem? Please open an issue that only says so, without the details, so that they
+can be sorted out in private first.
 
 ## With Claude Duet, on a Mac
 
