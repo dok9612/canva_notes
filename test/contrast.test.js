@@ -46,7 +46,7 @@ for (const [theme, letter, css] of [['light', 'l', plain], ['dark', 'd', plain],
     need(4.5, ['text', 'muted'], { 'a row that is pointed at': hovered });
     need(4.5, ['text', 'muted', ...Object.keys(c).filter((name) => name.startsWith('tok-'))], { ...pick('code'), 'the line of the cursor': activeLine });
     need(4.5, Object.keys(c).filter((name) => name.startsWith('tok-')), { 'the same word elsewhere': sameWord });
-    need(4.5, ['danger'], { 'its button, pointed at': mix(c.danger, hover, c.bg) });
+    for (const name of ['accent', 'danger']) need(4.5, [name], { 'its button, pointed at': mix(c[name], hover, c.bg), 'its button on a label, pointed at': mix(c[name], hover, c.soft) });
     need(4.5, ['text'], pick('mark'));
     need(4.5, ['on-accent'], pick('accent'));
     need(4.5, ['bg'], pick('text')); // messages

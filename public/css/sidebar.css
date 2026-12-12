@@ -31,7 +31,9 @@
 
 /* ---------- the top ---------- */
 .sidebar-head { justify-content: flex-start; gap: 2px; }
-.sidebar-head .brand { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* "Canvas Notes", "Canvas" or nothing: a word without room goes to a second line, out of sight. */
+.sidebar-head .brand { flex: 1; min-width: 0; height: 1lh; overflow: hidden; }
+.sidebar-head .brand::before { content: ""; display: inline-block; }
 .sidebar-head .btn { padding-inline: 10px; }
 .filter::placeholder { color: var(--muted); opacity: 1; }
 

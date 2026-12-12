@@ -54,7 +54,6 @@
   .app.drawer-open .drawer-backdrop { opacity: 1; pointer-events: auto; }
   .drawer-toggle, .drawer-close { display: inline-grid; }
   .sidebar-head { padding-inline-start: 6px; justify-content: flex-start; }
-  .sidebar-head > .drawer-close + * { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .sidebar-head .btn { padding-inline: 12px; }
   .topbar { gap: 4px; padding-inline: calc(6px + env(safe-area-inset-left, 0px)) calc(6px + env(safe-area-inset-right, 0px)); }
   .page-title { font-size: 1.2rem; }
@@ -85,8 +84,7 @@
 /* ---------- small screens: messages and dialogs ---------- */
 @media (max-width: 520px) {
   .toast { left: 12px; right: 12px; width: fit-content; max-width: none; margin-inline: auto; translate: none; }
-  dialog { --pad-y: 18px; --pad-x: 16px; max-width: calc(100vw - 24px); padding: var(--pad-y) var(--pad-x); }
-  dialog form:not(.settings-form) { flex-wrap: wrap; }
+  dialog { --pad-y: 18px; --pad-x: 16px; max-width: calc(100vw - 24px); }
   .trash-item { flex-wrap: wrap; justify-content: flex-end; }
   .trash-about { flex-basis: 100%; }
 }
@@ -137,30 +135,22 @@
   }
   .menu-pop button { padding: 8px 14px; }
   .setting { gap: 0; }
-  .setting label, .setting-check { min-height: 44px; padding-block: 6px; align-items: center; }
-  .setting label:has(select) { flex-wrap: wrap; gap: 4px 12px; }
-  .setting input, .setting-check input { width: 22px; height: 22px; margin: 0; flex-shrink: 0; }
+  dialog label { padding-block: 9.2px; } /* 44px with one line of text */
+  dialog label:has(select) { flex-wrap: wrap; gap: 4px 12px; }
+  dialog label input { width: 22px; height: 22px; translate: 0 5px; }
 
   /* Clear of the round button, and of the row of keys. */
   .toast { bottom: calc(86px + env(safe-area-inset-bottom, 0px) + 100dvh - var(--app-height, 100dvh)); }
 }
-/* A dialog keeps clear of the clock, of the line at the bottom of an iPhone and of the keyboard.
-   The way out of a long one stays in view: of the settings, and of all on a phone held sideways. */
+/* A dialog keeps clear of the clock, of the line at the bottom of an iPhone and of the keyboard. */
 @media (pointer: coarse) {
   dialog:modal {
     top: calc(var(--app-top, 0px) + env(safe-area-inset-top, 0px));
     bottom: calc(100dvh - var(--app-top, 0px) - var(--app-height, 100dvh) + env(safe-area-inset-bottom, 0px));
     max-height: calc(var(--app-height, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 24px);
   }
-  #settings .dialog-actions { position: sticky; border-top: 1px solid var(--line); }
-  dialog .dialog-actions {
-    bottom: calc(-1 * var(--pad-y, 20px)); margin: 0 calc(-1 * var(--pad-x, 22px)) calc(-1 * var(--pad-y, 20px));
-    padding: 10px var(--pad-x, 22px) var(--pad-y, 20px); background: var(--bg);
-  }
 }
-@media (pointer: coarse) and (max-height: 540px) {
-  dialog .dialog-actions { position: sticky; padding-bottom: 10px; border-top: 1px solid var(--line); }
-}
+@media (pointer: coarse) and (max-height: 540px) { dialog { --pad-y: 12px; } }
 
 /* ---------- boxes under a finger ---------- */
 /* Holding a finger on something opens its menu (js/touch/hold.js) instead of selecting text.

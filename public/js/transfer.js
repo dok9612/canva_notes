@@ -63,7 +63,7 @@ dialog.innerHTML = `
       <label><input type="radio" name="conflict" value="replace">
         <span>Replace mine <small>The new page takes the place of yours, which goes to the trash.</small></span></label>
     </fieldset>
-    <div class="transfer-actions">
+    <div class="dialog-actions">
       <button type="button" class="btn" data-do="attach">Attach to this page instead</button>
       <button type="button" class="btn" data-do="close">Cancel</button>
       <button class="btn primary" data-part="go"></button>
@@ -72,7 +72,7 @@ dialog.innerHTML = `
 
   <section data-view="progress" hidden>
     <div class="transfer-bar"><progress aria-labelledby="transfer-title"></progress> <span data-part="percent"></span></div>
-    <div class="transfer-actions">
+    <div class="dialog-actions">
       <button type="button" class="btn" data-do="stop">Stop</button>
       <button type="button" class="btn primary" data-do="close">Hide</button>
     </div>
@@ -82,7 +82,7 @@ dialog.innerHTML = `
     <p data-part="summary" tabindex="-1"></p>
     <ul class="transfer-failed" data-part="failed" aria-label="What could not be imported"></ul>
     <ul class="transfer-pages" data-part="pages" aria-label="New pages"></ul>
-    <div class="transfer-actions">
+    <div class="dialog-actions">
       <button type="button" class="btn" data-do="more">Import more</button>
       <button type="button" class="btn primary" data-do="close">Done</button>
     </div>

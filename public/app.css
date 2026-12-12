@@ -173,6 +173,7 @@ select { padding: 5px 8px; border: 1px solid var(--field); border-radius: 8px; b
 .main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .topbar {
   display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line);
+  container: topbar / inline-size;
 }
 .page-title {
   flex: 1; min-width: 0; font-size: 1.333rem; font-weight: 650; padding: 4px 6px; text-overflow: ellipsis;
@@ -369,13 +370,13 @@ select { padding: 5px 8px; border: 1px solid var(--field); border-radius: 8px; b
 
 /* ---------- dialog, toast, hints ---------- */
 dialog {
-  border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; max-width: min(29.33rem, 90vw);
+  border: 1px solid var(--line); border-radius: 14px; max-width: min(29.33rem, 90vw);
+  --pad-y: 20px; --pad-x: 22px; padding: var(--pad-y) var(--pad-x);
   background: var(--bg); color: var(--text); box-shadow: 0 16px 48px rgb(0 0 0 / .3);
 }
 dialog h1 { font-size: 1.2rem; margin: 0 0 8px; }
 dialog p { margin: 0 0 18px; color: var(--muted); }
-dialog form { display: flex; justify-content: flex-end; gap: 8px; }
-dialog form.settings-form { display: grid; gap: 16px; justify-content: stretch; }
+.settings-form { display: grid; gap: 16px; }
 .setting { margin: 0; padding: 0; border: 0; display: grid; gap: 6px; }
 .setting legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
 /* A choice with its text, which may take more than one line: the first line and the box go together. */
@@ -383,7 +384,12 @@ dialog label { display: flex; align-items: baseline; gap: 8px; cursor: pointer; 
 dialog label input { flex-shrink: 0; margin: 0; translate: 0 1px; }
 dialog label small { color: var(--muted); font-size: .867rem; }
 .setting select { margin-inline-start: auto; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* The way out of a long dialog stays in view. What scrolls under it fades. */
+.dialog-actions {
+  position: sticky; bottom: calc(-1 * var(--pad-y)); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px;
+  margin: -12px calc(-1 * var(--pad-x)) calc(-1 * var(--pad-y)); padding: 12px var(--pad-x) var(--pad-y);
+  background: linear-gradient(transparent, var(--bg) 12px);
+}
 /* Both rules keep the page behind a modal from scrolling. */
 dialog:modal { overscroll-behavior: contain; }
 dialog::backdrop { background: rgb(0 0 0 / .4); overflow: hidden; overscroll-behavior: contain; }

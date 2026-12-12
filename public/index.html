@@ -173,7 +173,7 @@
 <dialog id="folder-picker" closedby="any" aria-labelledby="folder-picker-title">
   <h1 id="folder-picker-title"></h1>
   <ul class="folder-choices" id="folder-picker-list"></ul>
-  <form method="dialog"><button value="cancel" class="btn">Cancel</button></form>
+  <form method="dialog" class="dialog-actions"><button value="cancel" class="btn">Cancel</button></form>
 </dialog>
 
 <dialog id="trash" closedby="any" aria-labelledby="trash-title">
@@ -181,7 +181,7 @@
   <ul class="trash-list" id="trash-list"></ul>
   <p id="trash-none" role="status">The trash is empty.</p>
   <p class="trash-problem" id="trash-problem" role="alert"></p>
-  <form method="dialog">
+  <form method="dialog" class="dialog-actions">
     <button type="button" class="btn danger" id="trash-empty">Empty trash</button>
     <button value="done" class="btn primary" id="trash-done" autofocus>Done</button>
   </form>
@@ -190,7 +190,7 @@
 <dialog id="confirm" closedby="any" aria-labelledby="confirm-title">
   <h1 id="confirm-title"></h1>
   <p id="confirm-text"></p>
-  <form method="dialog">
+  <form method="dialog" class="dialog-actions">
     <button value="cancel" class="btn" autofocus>Cancel</button>
     <button value="ok" class="btn danger" id="confirm-ok"></button>
   </form>

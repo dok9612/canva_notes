@@ -118,7 +118,10 @@ run('everyone', { pages, settings: { suggest: true } }, async (t) => {
     const r = el.getBoundingClientRect();
     if (!r.width || el.closest('svg, bdi, .visually-hidden') || !el.checkVisibility({ checkVisibilityCSS: true })) return false;
     const style = getComputedStyle(el);
-    const wide = el.scrollWidth > el.clientWidth + 1 && el.clientWidth && style.overflowX !== 'auto' && style.textOverflow !== 'ellipsis' && style.display !== 'inline';
+    // The foot of a dialog reaches into its padding on purpose, so there the dialog itself counts.
+    const dialog = el.matches('dialog, :has(> .dialog-actions)') && el.closest('dialog');
+    const wide = dialog ? dialog.scrollWidth > dialog.clientWidth + 1
+      : el.scrollWidth > el.clientWidth + 1 && el.clientWidth && style.overflowX !== 'auto' && style.textOverflow !== 'ellipsis' && style.display !== 'inline';
     return wide || r.left < -1 || r.right > innerWidth + 1;
   }).map((el) => `${el.localName}.${el.className}#${el.id}`).slice(0, 5).join(', '));
   check('nothing is cut off in the bar and the list', !(await cutOff()), await cutOff());
