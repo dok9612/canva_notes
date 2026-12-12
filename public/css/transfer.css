@@ -50,8 +50,6 @@
 
 /* What is going on: beside Done in the first view, in the others under the title. */
 #transfer h1 { order: -2; }
-.transfer-foot { align-items: center; }
-.transfer-note { flex: 1; overflow-wrap: anywhere; }
 #transfer .transfer-note.problem { color: var(--danger); }
 #transfer:not([data-shows="home"]) .transfer-foot { order: -1; position: static; margin: 0; padding: 0; }
 #transfer:not([data-shows="home"]) .transfer-foot .btn { display: none; }

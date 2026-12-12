@@ -74,7 +74,6 @@ function offerSignOut() {
   button.textContent = 'Sign out';
   const note = document.createElement('small');
   note.setAttribute('role', 'status');
-  Object.assign(note.style, { flex: '1', alignSelf: 'center', padding: '0 12px', color: 'var(--danger)' });
   button.addEventListener('click', () => signOut(button, note));
   row.prepend(button, note);
 }
